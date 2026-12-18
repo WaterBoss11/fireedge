@@ -30,7 +30,8 @@ const checkpoints = (() => {
     valid,
     get,
     recent,
-    save: (id, seconds) => local.set({ [prefix + id]: { seconds, saved: Date.now() } }),
+    save: (id, seconds, paused) =>
+      local.set({ [prefix + id]: { seconds, paused, saved: Date.now() } }),
     forget: (id) => local.remove(prefix + id),
   };
 })();

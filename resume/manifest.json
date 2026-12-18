@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "FoxEdge Resume",
-  "version": "1.0.0",
-  "description": "Resume regular YouTube videos after a reload. Keep playback checkpoints only on this device.",
+  "version": "1.1.0",
+  "description": "Pick up where you left off on YouTube. Playback positions stay on this device.",
   "permissions": ["storage"],
   "icons": { "16": "edge-16.png", "32": "edge-32.png", "48": "edge-48.png", "128": "edge-128.png" },
   "action": { "default_title": "FoxEdge Resume", "default_popup": "popup.html" },

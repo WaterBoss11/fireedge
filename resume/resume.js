@@ -53,10 +53,31 @@
       .then((item) => {
         if (current !== s) return;
         s.target = item?.seconds || 0;
+        // Older saves have no pause flag. Treat those as unfinished playback.
+        if (item && !s.explicit && !s.interacted && !s.manualPlayback) {
+          s.pendingPlayback = item.paused === true ? 'pause' : 'play';
+        }
         s.ready = true;
         update('ready');
       })
       .catch(() => {});
+  }
+  function restorePlayback(s, video) {
+    if (!s.pendingPlayback || s.manualPlayback || s.interacted || s.finished) return;
+    if (s.pendingPlayback === 'pause') {
+      if (!video.paused) {
+        s.pendingPlayback = null;
+        video.pause();
+      }
+      return;
+    }
+    if (document.hidden) {
+      if (!video.paused) video.pause();
+      return;
+    }
+    // A browser autoplay rejection must not cause repeated attempts or unmuting.
+    s.pendingPlayback = null;
+    if (video.paused) video.play().catch(() => {});
   }
   function update(kind, source) {
     if (pendingNavigation || !chrome.runtime?.id) return;
@@ -72,6 +93,7 @@
     const t = v.currentTime;
     if (!Number.isFinite(t) || t < 0) return;
     if (kind === 'ended' || v.ended) {
+      s.pendingPlayback = null;
       if (!s.finished) checkpoints.forget(s.id).catch(() => {});
       s.finished = true;
       s.restored = true;
@@ -95,6 +117,7 @@
     }
     if (!s.restored) {
       if (kind === 'pause' || kind === 'pagehide' || kind === 'hidden') return;
+      if (s.target >= v.duration - 1) s.pendingPlayback = null;
       if (
         !s.explicit &&
         !s.interacted &&
@@ -108,6 +131,7 @@
           s.seekTarget = s.target;
           s.seekStart = performance.now();
           v.currentTime = s.target;
+          if (!v.seeking) restorePlayback(s, v);
           return;
         } catch {
           s.restored = false;
@@ -121,6 +145,8 @@
         return;
       s.seekTarget = 0;
     }
+    if (kind !== 'pause' && kind !== 'pagehide' && kind !== 'hidden') restorePlayback(s, v);
+    if (s.pendingPlayback && v.paused) return;
     if (s.finished && t > v.duration - 1) return;
     if (s.interacted && kind === 'seeked' && t < 1) {
       s.target = 0;
@@ -137,15 +163,16 @@
       return;
     if (!v.paused) s.played = true;
     const seconds = Math.floor(t);
-    if (s.lastTime === seconds && s.wrote) return;
+    if (s.lastTime === seconds && s.lastPaused === v.paused && s.wrote) return;
     s.finished = false;
     s.lastTime = seconds;
+    s.lastPaused = v.paused;
     s.lastWrite = performance.now();
     s.wrote = true;
     const initialSave = !s.cleaned;
     s.cleaned = true;
     checkpoints
-      .save(s.id, seconds)
+      .save(s.id, seconds, v.paused)
       .then(() => {
         if (initialSave) return checkpoints.recent();
       })
@@ -190,24 +217,34 @@
   document.addEventListener(
     'pointerdown',
     (e) => {
-      if (current && e.target?.closest?.('.ytp-progress-bar')) current.interacted = true;
+      if (current && e.target?.closest?.('.ytp-progress-bar')) {
+        current.interacted = true;
+        current.pendingPlayback = null;
+      }
+      if (current && e.target?.closest?.('video,.ytp-play-button,.ytp-large-play-button')) {
+        current.manualPlayback = true;
+        current.pendingPlayback = null;
+      }
     },
     true,
   );
   document.addEventListener(
     'keydown',
     (e) => {
-      if (
-        current &&
-        /^(ArrowRight|ArrowLeft|Home|End|j|l|[0-9])$/.test(e.key) &&
-        !e.target?.closest?.('input,textarea,[contenteditable]')
-      )
+      if (e.target?.closest?.('input,textarea,[contenteditable]')) return;
+      if (current && [' ', 'k', 'K', 'MediaPlayPause'].includes(e.key)) {
+        current.manualPlayback = true;
+        current.pendingPlayback = null;
+      }
+      if (current && /^(ArrowRight|ArrowLeft|Home|End|j|l|[0-9])$/.test(e.key)) {
         current.interacted = true;
+        current.pendingPlayback = null;
+      }
     },
     true,
   );
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) update('hidden');
+    update(document.hidden ? 'hidden' : 'visible');
   });
   window.addEventListener('pagehide', () => update('pagehide'));
   window.addEventListener('pageshow', settle);

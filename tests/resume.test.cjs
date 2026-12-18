@@ -28,6 +28,15 @@ async function openPage(data = {}, id = A, opts = {}) {
     readyState: 4,
     seekable: { length: 1, end: () => 600 },
     tagName: 'VIDEO',
+    plays: 0,
+    async play() {
+      this.plays++;
+      if (opts.blocked) throw new Error('Autoplay blocked');
+      this.paused = false;
+    },
+    pause() {
+      this.paused = true;
+    },
     ...opts.media,
   };
   const player = {
@@ -53,7 +62,7 @@ async function openPage(data = {}, id = A, opts = {}) {
     addEventListener: listen,
     getElementById: () => player,
     wasDiscarded: !!opts.discarded,
-    hidden: true,
+    hidden: opts.hidden ?? false,
   };
   const context = {
     location,
@@ -74,7 +83,7 @@ async function openPage(data = {}, id = A, opts = {}) {
     events[name]?.({ target });
   };
   await flush();
-  return { video, classes, fire, data, location, player, events };
+  return { video, classes, fire, data, location, player, events, document };
 }
 test('a hard stop with no pagehide restores the last committed second', async () => {
   const data = {};
@@ -90,11 +99,78 @@ test('a hard stop with no pagehide restores the last committed second', async ()
   after.fire('seeked', 34, 40);
   after.fire('timeupdate', 39);
   assert.equal(data[key(A)].seconds, 39);
-  assert.deepEqual(Object.keys(data[key(A)]).sort(), ['saved', 'seconds']);
+  assert.deepEqual(Object.keys(data[key(A)]).sort(), ['paused', 'saved', 'seconds']);
+});
+for (const options of [
+  { nav: 'navigate' },
+  { nav: 'reload' },
+  { discarded: true },
+  { nav: 'back_forward' },
+]) {
+  test('playing video resumes on ' + (options.nav || 'discard restore'), async () => {
+    const p = await openPage();
+    p.fire('playing', 96);
+    const next = await openPage(p.data, A, { ...options, hidden: false, media: { paused: true } });
+    assert.equal(next.video.currentTime, 96);
+    assert.equal(next.video.plays, 1);
+    next.video.paused = true;
+    next.fire('pause', 97);
+    next.fire('canplay', 97);
+    assert.equal(next.video.plays, 1);
+  });
+}
+test('old checkpoints work and hidden tabs wait until visible', async () => {
+  const p = await openPage(seeded(), A, { hidden: true, media: { paused: true } });
+  p.fire('seeked', 128);
+  assert.equal(p.video.plays, 0);
+  assert.equal(p.data[key(A)].paused, undefined);
+  p.document.hidden = false;
+  p.fire('visibilitychange');
+  assert.equal(p.video.plays, 1);
+});
+test('a pause in the same second survives even if YouTube starts playback', async () => {
+  const p = await openPage();
+  p.fire('playing', 45.3);
+  p.video.paused = true;
+  p.fire('pause', 45.5, 200);
+  assert.equal(p.data[key(A)].paused, true);
+  const next = await openPage(p.data, A, { hidden: false, media: { paused: true } });
+  assert.equal(next.video.currentTime, 45);
+  next.video.paused = false;
+  next.fire('playing', 45);
+  assert.equal(next.video.paused, true);
+  assert.equal(next.video.plays, 0);
+});
+test('autoplay denial leaves the position intact and is never retried', async () => {
+  const p = await openPage(seeded(), A, { hidden: false, blocked: true, media: { paused: true } });
+  p.fire('seeked', 128);
+  p.fire('canplay', 128);
+  p.fire('visibilitychange');
+  assert.equal(p.video.plays, 1);
+  assert.equal(p.video.currentTime, 128);
+  assert.equal(p.video.paused, true);
+});
+test('no autoplay for timestamp links, new videos, ads or manual input', async () => {
+  for (const opts of [
+    { href: url(A) + '&t=5s' },
+    { classes: ['ad-showing'] },
+    { media: { readyState: 0 } },
+    { fresh: true },
+  ]) {
+    const p = await openPage(opts.fresh ? {} : seeded(), A, {
+      ...opts,
+      hidden: false,
+      media: { paused: true, ...opts.media },
+    });
+    p.events.keydown({ key: 'k' });
+    p.video.readyState = 4;
+    p.fire('canplay');
+    assert.equal(p.video.plays, 0);
+  }
 });
 for (const kind of ['pause', 'seeked', 'pagehide', 'visibilitychange']) {
   test(kind + ' writes between regular saves and survives reload', async () => {
-    const page = await openPage();
+    const page = await openPage({}, A, { hidden: kind === 'visibilitychange' });
     page.fire('playing', 12);
     page.video.paused = kind === 'pause' || kind === 'seeked';
     page.fire(kind, 47.8, 100);
@@ -205,6 +281,9 @@ test('older paused tab does not overwrite progress when it closes', async () => 
   p.fire('pause', 43);
   const next = await openPage(p.data);
   next.fire('seeked', 43);
+  assert.equal(next.video.paused, true);
+  await next.video.play();
+  next.fire('playing', 43);
   next.fire('timeupdate', 90);
   p.fire('pagehide', 43);
   assert.equal(p.data[key(A)].seconds, 90);
