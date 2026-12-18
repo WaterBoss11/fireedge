@@ -1,0 +1,358 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+[assembly: AssemblyTitle("FoxEdge")]
+[assembly: AssemblyProduct("FoxEdge")]
+[assembly: AssemblyVersion("1.2.0.0")]
+
+internal sealed partial class Browser : Form {
+    readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
+    readonly string profile;
+    readonly Panel body = new Panel(), strip = new Panel(), toolbar = new Panel(), track = new Panel();
+    readonly TextBox address = new TextBox();
+    readonly ToolTip hints = new ToolTip();
+    readonly List<WebView2> tabs = new List<WebView2>();
+    readonly Color dark = Color.FromArgb(16,15,19), surface = Color.FromArgb(34,32,39),
+        accent = Color.FromArgb(255,147,93), ink = Color.FromArgb(242,241,246);
+    Button back, next, plus, overflow;
+    WebView2 active;
+    CoreWebView2Environment env;
+    string home, resume;
+    bool creating;
+
+    [DllImport("dwmapi.dll")]
+    static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+
+    [STAThread]
+    static int Main(string[] args) {
+        SetProcessDPIAware();
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+#if SMOKE
+        return Smoke(args);
+#else
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "FoxEdge","DesktopProfile");
+        try {
+            Application.Run(new Browser(root));
+            return 0;
+        } catch(Exception error) {
+            MessageBox.Show(error.Message,"FoxEdge",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            return 1;
+        }
+#endif
+    }
+
+    Button Tool(Control parent, string glyph, string description, Action action) {
+        var b = new Button { Text=glyph, AccessibleName=description, FlatStyle=FlatStyle.Flat,
+            ForeColor=ink, BackColor=parent.BackColor, Cursor=Cursors.Hand, TabStop=false,
+            Font=new Font("Segoe MDL2 Assets",11), UseMnemonic=false };
+        b.FlatAppearance.BorderSize=0;
+        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(65,60,70);
+        b.Click += delegate { if (!IsDisposed) action(); };
+        hints.SetToolTip(b,description);
+        parent.Controls.Add(b);
+        return b;
+    }
+
+    Browser(string dataFolder) {
+        profile=dataFolder;
+        Text="FoxEdge";
+        Font=new Font("Segoe UI",10);
+        BackColor=dark;
+        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        StartPosition=FormStartPosition.CenterScreen;
+        Size=new Size(1240,820);
+        MinimumSize=new Size(600,400);
+        AutoScaleMode=AutoScaleMode.None;
+        int on=1;
+        DwmSetWindowAttribute(Handle,20,ref on,4);
+        strip.BackColor=dark;
+        toolbar.BackColor=surface;
+        track.BackColor=Color.FromArgb(18,17,21);
+        body.BackColor=Color.Black;
+        Controls.AddRange(new Control[]{body,strip,toolbar});
+        var logo=new PictureBox {Image=Icon.ToBitmap(),SizeMode=PictureBoxSizeMode.Zoom};
+        strip.Controls.Add(logo);
+        plus=Tool(strip,"\uE710","New tab (Ctrl+T)",()=>NewTab(null));
+        plus.ForeColor=accent;
+        overflow=Tool(strip,"\uE70D","All tabs",ShowTabs);
+        back=Tool(toolbar,"\uE72B","Back (Alt+Left)",()=>{if(Core!=null&&Core.CanGoBack) Core.GoBack();});
+        next=Tool(toolbar,"\uE72A","Forward (Alt+Right)",()=>{if(Core!=null&&Core.CanGoForward) Core.GoForward();});
+        var reload=Tool(toolbar,"\uE72C","Reload (Ctrl+R)",()=>{if(Core!=null) Core.Reload();});
+        var start=Tool(toolbar,"\uE80F","Home (Alt+Home)",()=>Navigate(home));
+        var saved=Tool(toolbar,"\uE768","Resume last video (Ctrl+Shift+Y)",()=>NewTab(resume));
+        saved.ForeColor=accent;
+        var downloads=Tool(toolbar,"\uE896","Downloads (Ctrl+J)",Downloads);
+        toolbar.Controls.Add(track);
+        track.Controls.Add(address);
+        address.AccessibleName="Address and Google search";
+        address.BorderStyle=BorderStyle.None;
+        address.BackColor=track.BackColor;
+        address.ForeColor=ink;
+        address.Font=new Font("Segoe UI",10.5f);
+        address.ShortcutsEnabled=true;
+        address.KeyDown += (s,e)=>{
+            if(e.KeyCode==Keys.Escape){UpdateBar();if(active!=null)active.Focus();e.SuppressKeyPress=true;}
+            if(e.KeyCode==Keys.Enter){
+                e.SuppressKeyPress=true;
+                string target=Destination(address.Text);
+                if(target==null){address.SelectAll();System.Media.SystemSounds.Beep.Play();return;}
+                Navigate(target);
+            }
+        };
+        address.Enter += delegate { address.SelectAll(); };
+        var tools=new[]{back,next,reload,start};
+        Action layout=delegate {
+            int w=ClientSize.Width,h=ClientSize.Height;
+            int row=ScalePx(40),bar=ScalePx(52),gap=ScalePx(8);
+            strip.SetBounds(0,0,w,row);
+            logo.SetBounds(gap,gap,row-2*gap,row-2*gap);
+            toolbar.SetBounds(0,row,w,bar);
+            for(int i=0;i<tools.Length;i++)tools[i].SetBounds(gap+i*row,gap,row,bar-2*gap);
+            saved.SetBounds(w-2*row-gap,gap,row,bar-2*gap);
+            downloads.SetBounds(w-row-gap,gap,row,bar-2*gap);
+            track.SetBounds(2*gap+row*4,gap,Math.Max(24,w-6*row-4*gap),bar-2*gap);
+            address.SetBounds(2*gap,(track.Height-address.PreferredHeight)/2,Math.Max(12,track.Width-4*gap),address.PreferredHeight);
+            body.SetBounds(0,row+bar,w,Math.Max(1,h-row-bar));
+            LayoutTabs();
+        };
+        Resize+=delegate {layout();};
+        layout();
+#if !SMOKE
+        Shown += async delegate {
+            try { await Initialize(); }
+            catch (Exception e) {
+                if(IsDisposed)return;
+                MessageBox.Show(this,"FoxEdge could not start. Check that the Microsoft Edge WebView2 Runtime is installed.\n\n"+e.Message,"FoxEdge");
+                Close();
+            }
+        };
+#endif
+        FormClosed += delegate {hints.Dispose();};
+    }
+
+    int ScalePx(int value) {return (int)Math.Round(value*Font.Height/17.0);}
+    CoreWebView2 Core {get{return active==null||active.IsDisposed?null:active.CoreWebView2;}}
+
+    static bool Web(string url) {
+        Uri u;
+        return Uri.TryCreate(url,UriKind.Absolute,out u) &&
+            (u.Scheme=="https" || u.Scheme=="http") && u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host);
+    }
+    static string Destination(string input) {
+        string text=input.Trim();
+        if(text.Length==0 || text.Length>8192 || text.Contains("\\") || text.Any(Char.IsControl))return null;
+        if(Web(text))return new Uri(text).AbsoluteUri;
+        if(text.Contains("://") || (text.Contains("@") && text.Contains(":")))return null;
+        Uri target;
+        if(!text.Any(Char.IsWhiteSpace) && Uri.TryCreate("https://"+text,UriKind.Absolute,out target)
+            && String.IsNullOrEmpty(target.UserInfo) && (target.Host.Contains(".")||target.Host=="localhost"||target.Host.Contains(":")))
+            return target.AbsoluteUri;
+        return "https://www.google.com/search?q="+Uri.EscapeDataString(text);
+    }
+    bool Allowed(string url) {
+        return !String.IsNullOrEmpty(url) && (url==home || url==resume || Web(url));
+    }
+    void Navigate(string url) {
+        if(Core==null||!Allowed(url))return;
+        active.Focus();
+        Core.Navigate(url);
+    }
+    async Task Initialize() {
+        var options=new CoreWebView2EnvironmentOptions {AreBrowserExtensionsEnabled=true};
+        env=await CoreWebView2Environment.CreateAsync(null,profile,options);
+        if(!IsDisposed)await AddTab(null);
+    }
+    async void NewTab(string url) {
+        if(creating || home==null)return;
+        try {await AddTab(url);}
+        catch(Exception e){if(!IsDisposed) MessageBox.Show(this,e.Message,"Could not open tab");}
+    }
+    async Task AddTab(string url) {
+        creating=true;
+        var view=new WebView2 {Dock=DockStyle.Fill,DefaultBackgroundColor=Color.Black,Visible=false};
+        body.Controls.Add(view);
+        try {
+            await view.EnsureCoreWebView2Async(env);
+            if(IsDisposed)return;
+            var c=view.CoreWebView2;
+            c.Settings.AreHostObjectsAllowed=false;
+            c.Settings.IsWebMessageEnabled=false;
+            c.Settings.IsPasswordAutosaveEnabled=false;
+            c.Settings.IsGeneralAutofillEnabled=false;
+            c.Settings.IsReputationCheckingRequired=true;
+            if(home==null){
+                c.Profile.PreferredTrackingPreventionLevel=CoreWebView2TrackingPreventionLevel.Strict;
+                c.Profile.PreferredColorScheme=CoreWebView2PreferredColorScheme.Dark;
+                var ext=(await c.Profile.GetBrowserExtensionsAsync()).FirstOrDefault(x=>x.Name=="FoxEdge Desktop");
+                if(ext==null)ext=await c.Profile.AddBrowserExtensionAsync(pages);
+                if(!ext.IsEnabled)throw new InvalidOperationException("FoxEdge pages are disabled.");
+                home="chrome-extension://"+ext.Id+"/index.html";
+                resume="chrome-extension://"+ext.Id+"/popup.html";
+            }
+            if(IsDisposed)return;
+            c.NavigationStarting+=(s,e)=>{if(!Allowed(e.Uri))e.Cancel=true;};
+            c.LaunchingExternalUriScheme+=(s,e)=>{e.Cancel=true;};
+            c.NewWindowRequested+=(s,e)=>{
+                e.Handled=true;
+                var target=e.Uri;
+                if(e.IsUserInitiated&&Web(target)) BeginInvoke(new Action(()=>NewTab(target)));
+            };
+            c.SourceChanged+=delegate {if(active==view)UpdateBar();};
+            c.HistoryChanged+=delegate {if(active==view)UpdateHistory();};
+            c.DocumentTitleChanged+=delegate { UpdateTitles(); };
+            view.KeyDown+=(s,e)=>{
+                // Leave the native input callback before switching or disposing a WebView.
+                var key=e.KeyData;
+                if (!BrowserKey(key))return;
+                e.Handled=true;
+                BeginInvoke(new Action(()=>{if(active==view&&!IsDisposed)Shortcut(key);}));
+            };
+#if SMOKE
+            MockNetwork(c);
+#endif
+            tabs.Add(view);
+            var chip=Tool(strip,"","Tab",()=>SelectTab(view));
+            chip.Tag=view;
+            chip.Font=new Font("Segoe UI",9.5f);
+            chip.TextAlign=ContentAlignment.MiddleLeft;
+            chip.AutoEllipsis=true;
+            chip.MouseUp+=(s,e)=>{if(e.Button==MouseButtons.Middle)CloseTab(view);};
+            var close=Tool(strip,"\uE711","Close tab",()=>CloseTab(view));
+            close.Tag=view;
+            close.Font=new Font("Segoe MDL2 Assets",8);
+            SelectTab(view);
+            Navigate(url??home);
+        } catch {
+            if(!tabs.Contains(view))view.Dispose();
+            throw;
+        } finally {creating=false;}
+    }
+    void UpdateHistory(){
+        back.Enabled=Core!=null&&Core.CanGoBack;
+        next.Enabled=Core!=null&&Core.CanGoForward;
+    }
+    void UpdateBar(){
+        if(Core==null)return;
+        var url=Core.Source;
+        address.Text=url==home?"":url==resume?"FoxEdge Resume":url;
+        address.SelectionStart=0;
+        address.ScrollToCaret();
+        UpdateHistory();
+        UpdateTitles();
+    }
+    string Caption(WebView2 v) {
+        var c=v.CoreWebView2;
+        if(c.Source==home || String.IsNullOrWhiteSpace(c.DocumentTitle))return "New tab";
+        return c.DocumentTitle;
+    }
+    void UpdateTitles(){
+        if(Core==null)return;
+        Text=Caption(active)+"  |  FoxEdge";
+        foreach(Button b in strip.Controls.OfType<Button>().Where(b=>b.AccessibleName=="Tab")){
+            var view=(WebView2)b.Tag;
+            b.Text="  "+Caption(view);
+            hints.SetToolTip(b,Caption(view));
+        }
+    }
+    void ShowTabs() {
+        var menu=new ContextMenuStrip {ShowImageMargin=false,BackColor=surface,ForeColor=ink};
+        foreach(var view in tabs){
+            var item=new ToolStripMenuItem(Caption(view).Replace("&","&&"));
+            item.Click+=delegate{SelectTab(view);};
+            menu.Items.Add(item);
+        }
+        menu.Closed+=delegate{menu.Dispose();};
+        menu.Show(overflow, new Point(0,overflow.Height),ToolStripDropDownDirection.BelowLeft);
+    }
+    void LayoutTabs(){
+        int x=ScalePx(41),available=Math.Max(80,strip.Width-x-ScalePx(84));
+        int capacity=Math.Max(1,available/ScalePx(102));
+        overflow.Visible=tabs.Count>capacity;
+        overflow.SetBounds(strip.Width-ScalePx(40),2,ScalePx(36),strip.Height-3);
+        int start=Math.Max(0,tabs.IndexOf(active)-capacity+1);
+        int width=Math.Min(ScalePx(206),available/Math.Max(1,Math.Min(capacity,tabs.Count)));
+        int right=x;
+        foreach(var b in strip.Controls.OfType<Button>().Where(b=>b.Tag is WebView2)){
+            int index=tabs.IndexOf((WebView2)b.Tag)-start;
+            b.Visible=index>=0&&index<capacity;
+            if(!b.Visible)continue;
+            int left=x+width*index,close=ScalePx(31);
+            b.BackColor=b.Tag==active?surface:dark;
+            b.ForeColor=b.Tag==active?ink:Color.FromArgb(184,178,193);
+            if(b.AccessibleName=="Tab")b.SetBounds(left,ScalePx(4),width-close,strip.Height-ScalePx(4));
+            else b.SetBounds(left+width-close,ScalePx(4),close-2,strip.Height-ScalePx(4));
+            right=Math.Max(right,left+width);
+        }
+        plus.SetBounds(right,2,ScalePx(37),strip.Height-3);
+    }
+    void SelectTab(WebView2 view) {
+        if(!tabs.Contains(view))return;
+        if(active!=null&&active!=view)active.Visible=false;
+        active=view;
+        active.Visible=true;
+        active.BringToFront();
+        active.Focus();
+        LayoutTabs();
+        UpdateBar();
+    }
+    void CloseTab(WebView2 view){
+        int i=tabs.IndexOf(view);
+        if(i<0)return;
+        if(tabs.Count==1){Close();return;}
+        tabs.RemoveAt(i);
+        foreach(var control in strip.Controls.OfType<Button>().Where(b=>b.Tag==view).ToArray())control.Dispose();
+        if(active==view){active=null;SelectTab(tabs[Math.Min(i,tabs.Count-1)]);}
+        view.Dispose();
+        LayoutTabs();
+    }
+    void Downloads(){
+        if(Core==null)return;
+        if(Core.IsDefaultDownloadDialogOpen)Core.CloseDefaultDownloadDialog();
+        else Core.OpenDefaultDownloadDialog();
+    }
+    static bool BrowserKey(Keys key) {
+        switch(key) {
+            case Keys.Control|Keys.T: case Keys.Control|Keys.W: case Keys.Control|Keys.L:
+            case Keys.Control|Keys.R: case Keys.F5: case Keys.Control|Keys.J:
+            case Keys.Alt|Keys.Left: case Keys.Alt|Keys.Right: case Keys.Alt|Keys.Home:
+            case Keys.Control|Keys.Shift|Keys.Y: case Keys.Control|Keys.Tab:
+            case Keys.Control|Keys.Shift|Keys.Tab: return true;
+            default:return false;
+        }
+    }
+    bool Shortcut(Keys k){
+        if(Core==null)return false;
+        switch(k){
+            case Keys.Control|Keys.T: NewTab(null);break;
+            case Keys.Control|Keys.W: CloseTab(active);break;
+            case Keys.Control|Keys.L: address.Focus();address.SelectAll();break;
+            case Keys.Control|Keys.R: case Keys.F5: Core.Reload();break;
+            case Keys.Control|Keys.J: Downloads();break;
+            case Keys.Alt|Keys.Left: if(Core.CanGoBack)Core.GoBack();break;
+            case Keys.Alt|Keys.Right: if(Core.CanGoForward)Core.GoForward();break;
+            case Keys.Alt|Keys.Home: Navigate(home);break;
+            case Keys.Control|Keys.Shift|Keys.Y: NewTab(resume);break;
+            case Keys.Control|Keys.Tab:
+            case Keys.Control|Keys.Shift|Keys.Tab:
+                SelectTab(tabs[(tabs.IndexOf(active)+((k&Keys.Shift)!=0?-1:1)+tabs.Count)%tabs.Count]);break;
+            default:return false;
+        }
+        return true;
+    }
+    protected override bool ProcessCmdKey(ref Message msg, Keys keyData) {
+        return Shortcut(keyData)||base.ProcessCmdKey(ref msg,keyData);
+    }
+}
