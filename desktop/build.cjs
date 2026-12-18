@@ -74,7 +74,7 @@ for (const name of ['resume.js', 'storage.js', 'popup.css', 'popup.js', 'popup.h
 const manifest = {
   ...resume,
   name: 'FoxEdge Desktop',
-  version: '1.2.0',
+  version: '1.2.1',
   content_security_policy: home.content_security_policy,
 };
 delete manifest.action;
@@ -148,10 +148,10 @@ if (process.argv.includes('--smoke')) {
     ['desktop/Browser.cs', 'desktop/Smoke.cs'],
     [...appRefs, '/define:SMOKE'],
   );
-  for (const name of ['smoke.txt', 'reopen.txt']) {
-    const log = path.resolve(dir, name);
+  function smoke(app, folder, name) {
+    const log = path.resolve(folder, name);
     try {
-      execFileSync(path.resolve(payload, 'Smoke.exe'), [log], {
+      execFileSync(path.resolve(app, 'Smoke.exe'), [log], {
         windowsHide: true,
         timeout: 45000,
       });
@@ -159,6 +159,32 @@ if (process.argv.includes('--smoke')) {
       if (fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8'));
     }
     assert.match(fs.readFileSync(log, 'utf8'), /PASS/);
+  }
+  for (const name of ['smoke.txt', 'reopen.txt']) smoke(payload, dir, name);
+  if (process.argv.includes('--upgrade-from')) {
+    const old = path.resolve(process.argv[process.argv.indexOf('--upgrade-from') + 1]);
+    assert.equal(digest(old), '69f87cb7f599b52ff22630db1c99662196767f1ae931633828f409cfc6dad8df');
+    const root = path.resolve(dir, 'upgrade-check');
+    const app = path.join(root, 'Local', '1.2.0');
+    run(old, ['--extract', app]);
+    const probe = path.join(app, 'Smoke.exe');
+    fs.copyFileSync(payload + '/Smoke.exe', probe);
+    smoke(app, root, 'smoke.txt');
+    fs.unlinkSync(probe);
+    const upgrade = () => run(path.resolve(shortcutTest), [root]);
+    const custom = path.join(app, 'Pages', 'resume.js');
+    const original = fs.readFileSync(custom);
+    fs.appendFileSync(custom, '\n// local customization');
+    assert.throws(upgrade, (e) => e.status === 1);
+    assert.match(fs.readFileSync(custom, 'utf8'), /local customization$/);
+    fs.writeFileSync(custom, original);
+    upgrade();
+    upgrade();
+    for (const n of names) assert.equal(digest(path.join(app, n)), digest(payload + '/' + n));
+    assert.equal(fs.readdirSync(path.dirname(app)).filter(n => n.startsWith('backup-')).length, 1);
+    fs.copyFileSync(payload + '/Smoke.exe', probe);
+    smoke(app, root, 'reopen.txt');
+    console.log('Verified 1.2.0 upgrade, backup, modified-file protection and playback recovery.');
   }
 }
 const filename = path.basename(exe);

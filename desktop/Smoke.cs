@@ -69,7 +69,11 @@ internal sealed partial class Browser {
         await Initialize();
         await WaitFor("document.querySelectorAll('a.tile').length===4");
         Note("New tab ready");
+        if(plus.Right>minimize.Left || exit.Right!=strip.Width || strip.Top!=0 || back.Enabled || next.Enabled)
+            throw new Exception("Tab strip and navigation layout");
         if (log.EndsWith("reopen.txt")) {
+            await WaitFor("document.documentElement.classList.contains('flat')");
+            Note("New tab preferences survived process restart");
             await AddTab(resume);
             await WaitFor("document.querySelector('#resume')?.href.includes('Abc_def-123&t=57s')");
             Note("Saved position survived process restart");
@@ -81,8 +85,16 @@ internal sealed partial class Browser {
         await Core.ExecuteScriptAsync("document.querySelector('#tune').click(); document.querySelector('#glow').click();");
         Core.Reload();
         await WaitFor("document.documentElement.classList.contains('flat')");
-        await Core.ExecuteScriptAsync("document.querySelector('#glow').click()");
         Note("Preferences persisted");
+        Navigate(resume);
+        await WaitFor("document.querySelector('#resume')");
+        if(!back.Enabled || next.Enabled)throw new Exception("Back arrow");
+        back.PerformClick();
+        await WaitFor("document.querySelector('#q')");
+        if(!next.Enabled)throw new Exception("Forward arrow");
+        next.PerformClick();
+        await WaitFor("document.querySelector('#resume')");
+        Note("Integrated tab row and history navigation passed");
         Navigate(Watch);
         await WaitFor("document.querySelector('video')?.readyState>=2");
         await Core.ExecuteScriptAsync("var v=document.querySelector('video');v.currentTime=33;v.play();");

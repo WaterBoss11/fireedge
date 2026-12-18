@@ -34,6 +34,15 @@ clear.addEventListener('click', async () => {
   await chrome.storage.local.clear();
   await show();
 });
-show().catch(() => {
-  statusLine.textContent = 'Could not read saved progress.';
+function refresh() {
+  if (document.hidden) return;
+  show().catch(() => {
+    statusLine.textContent = 'Could not read saved progress.';
+  });
+}
+// In FoxEdge Desktop the panel can stay open in another tab during playback.
+document.addEventListener('visibilitychange', refresh);
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && Object.keys(changes).some((key) => key.startsWith('yt:'))) refresh();
 });
+refresh();

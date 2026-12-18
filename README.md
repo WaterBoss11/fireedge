@@ -6,6 +6,8 @@ I wanted a black new tab with just my shortcuts and a search box. I also wanted 
 
 Run **FoxEdge-Setup.exe** once. It opens FoxEdge and adds **FoxEdge Desktop** to Start. No Developer mode, folder picker or admin access required.
 
+**Updating from 1.2.0?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
+
 ![FoxEdge new tab with Google search and four shortcuts on a black background](docs/new-tab.png)
 
 ## First run
@@ -23,7 +25,11 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 and the [Microsoft WebVi
 | Last unfinished video | Ctrl+Shift+Y |
 | Return home | Alt+Home |
 
-Files go in `%LOCALAPPDATA%\FoxEdge\Desktop\1.2.0`. To uninstall, close FoxEdge and remove that folder and the **FoxEdge Desktop** Start menu shortcut. The separate `%LOCALAPPDATA%\FoxEdge\DesktopProfile` folder holds local site data, sign-ins and preferences. Delete it only if you want to erase that data.
+The window controls sit beside the tabs. Drag the empty space to move the window, or double-click it to maximize or restore. Back and Forward are white when available and light gray otherwise.
+
+New installs go in `%LOCALAPPDATA%\FoxEdge\Desktop\App`. Upgrades keep the original `Desktop\1.2.0` path so WebView2 can find your saved data. Setup backs up the old app in a sibling folder and stops if it finds unrecognized changes.
+
+To uninstall, close FoxEdge and remove the app folder and the **FoxEdge Desktop** Start menu shortcut. The separate `%LOCALAPPDATA%\FoxEdge\DesktopProfile` folder holds local site data, sign-ins and preferences. Delete it only if you want to erase that data.
 
 <details>
 <summary>Prefer the original extension inside regular Microsoft Edge?</summary>
@@ -71,7 +77,7 @@ Resume runs on `www.youtube.com`. It stores the video ID, playback position, pau
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, Downloads and video recovery across two app launches. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from the [original 1.2.0 installer](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

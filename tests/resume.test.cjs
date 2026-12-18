@@ -141,6 +141,24 @@ test('a pause in the same second survives even if YouTube starts playback', asyn
   assert.equal(next.video.paused, true);
   assert.equal(next.video.plays, 0);
 });
+test('YouTube starting twice after a seek respects pause until the user plays', async () => {
+  const data = seeded(271);
+  data[key(A)].paused = true;
+  const p = await openPage(data, A, { nav: 'reload' });
+  assert.equal(p.video.paused, true);
+  p.video.paused = false;
+  p.fire('play', 271, 500);
+  assert.equal(p.video.paused, true);
+  p.video.paused = false;
+  p.fire('playing', 271, 650);
+  assert.equal(p.video.paused, true);
+  assert.equal(p.data[key(A)].paused, true);
+  p.events.keydown({ key: 'k' });
+  p.video.paused = false;
+  p.fire('playing', 271, 100);
+  assert.equal(p.video.paused, false);
+  assert.equal(p.data[key(A)].paused, false);
+});
 test('autoplay denial leaves the position intact and is never retried', async () => {
   const p = await openPage(seeded(), A, { hidden: false, blocked: true, media: { paused: true } });
   p.fire('seeked', 128);
@@ -282,6 +300,7 @@ test('older paused tab does not overwrite progress when it closes', async () => 
   const next = await openPage(p.data);
   next.fire('seeked', 43);
   assert.equal(next.video.paused, true);
+  next.events.keydown({ key: 'k' });
   await next.video.play();
   next.fire('playing', 43);
   next.fire('timeupdate', 90);
@@ -299,10 +318,12 @@ test('clear and resume-last popup work without a network request', async () => {
       },
       querySelector: el,
     });
+  let onChange;
   const context = {
-    document: { getElementById: el, querySelector: el },
+    document: { getElementById: el, querySelector: el, addEventListener: el('panel').addEventListener },
     chrome: {
       storage: {
+        onChanged: { addListener: (fn) => { onChange = fn; } },
         local: {
           get: async () => data,
           clear: async () => {
@@ -316,6 +337,19 @@ test('clear and resume-last popup work without a network request', async () => {
   await flush();
   assert.equal(el('resume').href, url(A) + '&t=3661s');
   assert.equal(el('time').textContent, '1:01:01');
+  context.document.hidden = true;
+  data[key(A)].seconds = 293;
+  onChange({ [key(A)]: {} }, 'local');
+  await flush();
+  assert.equal(el('time').textContent, '1:01:01');
+  context.document.hidden = false;
+  el('panel').visibilitychange();
+  await flush();
+  assert.equal(el('resume').href, url(A) + '&t=293s');
+  data[key(A)].seconds = 297;
+  onChange({ [key(A)]: {} }, 'local');
+  await flush();
+  assert.equal(el('time').textContent, '04:57');
   await el('button').click();
   assert.ok(data[key(A)]);
   await el('button').click();

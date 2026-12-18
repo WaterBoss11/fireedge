@@ -12,18 +12,18 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
     readonly string profile;
-    readonly Panel body = new Panel(), strip = new Panel(), toolbar = new Panel(), track = new Panel();
+    readonly Panel body = new Panel(), strip = new TabStrip(), toolbar = new Panel(), track = new Panel();
     readonly TextBox address = new TextBox();
     readonly ToolTip hints = new ToolTip();
     readonly List<WebView2> tabs = new List<WebView2>();
     readonly Color dark = Color.FromArgb(16,15,19), surface = Color.FromArgb(34,32,39),
         accent = Color.FromArgb(255,147,93), ink = Color.FromArgb(242,241,246);
-    Button back, next, plus, overflow;
+    Button back, next, plus, overflow, minimize, maximize, exit;
     WebView2 active;
     CoreWebView2Environment env;
     string home, resume;
@@ -33,6 +33,46 @@ internal sealed partial class Browser : Form {
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int value, int size);
     [DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")]
+    static extern bool IsZoomed(IntPtr hwnd);
+
+    const int WM_NCHITTEST=0x84, WM_NCCALCSIZE=0x83;
+    const int HTTRANSPARENT=-1, HTCAPTION=2, HTTOP=12, HTTOPLEFT=13, HTTOPRIGHT=14;
+    sealed class TabStrip : Panel {
+        protected override void WndProc(ref Message m) {
+            // Pass the empty part of the row to the form. Child buttons keep their own input.
+            if(m.Msg==WM_NCHITTEST){m.Result=new IntPtr(HTTRANSPARENT);return;}
+            base.WndProc(ref m);
+        }
+    }
+    protected override void WndProc(ref Message m) {
+        if(m.Msg==WM_NCCALCSIZE && m.LParam!=IntPtr.Zero){
+            // Both forms of NCCALCSIZE start with a RECT. Keep the native resize
+            // frame on three sides and reclaim just the caption. A maximized
+            // window extends past the work area by the frame thickness.
+            int top=Marshal.ReadInt32(m.LParam,4), bottom=Marshal.ReadInt32(m.LParam,12);
+            base.WndProc(ref m);
+            int inset=IsZoomed(m.HWnd)?Math.Max(0,bottom-Marshal.ReadInt32(m.LParam,12)):0;
+            Marshal.WriteInt32(m.LParam,4,top+inset);
+            m.Result=IntPtr.Zero;
+            return;
+        }
+        if(m.Msg==WM_NCHITTEST && strip!=null){
+            Point p=PointToClient(new Point(unchecked((int)m.LParam.ToInt64())));
+            if(p.Y>=0 && p.Y<strip.Height){
+                if(!IsZoomed(m.HWnd) && p.Y<ScalePx(5)){
+                    int corner=ScalePx(10);
+                    m.Result=new IntPtr(p.X<corner?HTTOPLEFT:p.X>=ClientSize.Width-corner?HTTOPRIGHT:HTTOP);
+                    return;
+                }
+                if(p.X>=0 && p.X<ClientSize.Width){
+                    m.Result=new IntPtr(HTCAPTION);
+                    return;
+                }
+            }
+        }
+        base.WndProc(ref m);
+    }
 
     [STAThread]
     static int Main(string[] args) {
@@ -66,6 +106,28 @@ internal sealed partial class Browser : Form {
         return b;
     }
 
+    Button HistoryButton(bool forward, string description, Action action) {
+        // WinForms replaces disabled glyphs with a nearly black system color.
+        // Draw the arrow ourselves while keeping the button genuinely disabled.
+        var button=Tool(toolbar,"",description,action);
+        button.Enabled=false;
+        button.Paint+=(sender,e)=>{
+            float x=button.ClientSize.Width/2f, y=button.ClientSize.Height/2f;
+            float dx=ScalePx(7)*(forward?1:-1);
+            var color=button.Enabled?Color.White:Color.FromArgb(171,175,190);
+            using(var pen=new Pen(color,Math.Max(1.7f,Math.Abs(dx)*0.23f))){
+                var g=e.Graphics;
+                g.SmoothingMode=System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+                pen.StartCap=pen.EndCap=System.Drawing.Drawing2D.LineCap.Round;
+                pen.LineJoin=System.Drawing.Drawing2D.LineJoin.Round;
+                g.DrawLine(pen,x-dx,y,x+dx,y);
+                g.DrawLines(pen,new[]{new PointF(x+dx*0.2f,y-dx*0.8f),
+                    new PointF(x+dx,y),new PointF(x+dx*0.2f,y+dx*0.8f)});
+            }
+        };
+        return button;
+    }
+
     Browser(string dataFolder) {
         profile=dataFolder;
         Text="FoxEdge";
@@ -88,8 +150,18 @@ internal sealed partial class Browser : Form {
         plus=Tool(strip,"\uE710","New tab (Ctrl+T)",()=>NewTab(null));
         plus.ForeColor=accent;
         overflow=Tool(strip,"\uE70D","All tabs",ShowTabs);
-        back=Tool(toolbar,"\uE72B","Back (Alt+Left)",()=>{if(Core!=null&&Core.CanGoBack) Core.GoBack();});
-        next=Tool(toolbar,"\uE72A","Forward (Alt+Right)",()=>{if(Core!=null&&Core.CanGoForward) Core.GoForward();});
+        minimize=Tool(strip,"\uE921","Minimize",()=>WindowState=FormWindowState.Minimized);
+        maximize=Tool(strip,"\uE922","Maximize",()=>WindowState=
+            IsZoomed(Handle)?FormWindowState.Normal:FormWindowState.Maximized);
+        exit=Tool(strip,"\uE8BB","Close window (Alt+F4)",Close);
+        foreach(var control in new[]{minimize,maximize,exit}){
+            control.Cursor=Cursors.Default;
+            control.Font=new Font("Segoe MDL2 Assets",8);
+        }
+        exit.FlatAppearance.MouseOverBackColor=Color.FromArgb(196,43,28);
+        exit.FlatAppearance.MouseDownBackColor=Color.FromArgb(160,34,23);
+        back=HistoryButton(false,"Back (Alt+Left)",()=>{if(Core!=null&&Core.CanGoBack) Core.GoBack();});
+        next=HistoryButton(true,"Forward (Alt+Right)",()=>{if(Core!=null&&Core.CanGoForward) Core.GoForward();});
         var reload=Tool(toolbar,"\uE72C","Reload (Ctrl+R)",()=>{if(Core!=null) Core.Reload();});
         var start=Tool(toolbar,"\uE80F","Home (Alt+Home)",()=>Navigate(home));
         var saved=Tool(toolbar,"\uE768","Resume last video (Ctrl+Shift+Y)",()=>NewTab(resume));
@@ -128,7 +200,7 @@ internal sealed partial class Browser : Form {
             body.SetBounds(0,row+bar,w,Math.Max(1,h-row-bar));
             LayoutTabs();
         };
-        Resize+=delegate {layout();};
+        Resize+=delegate {if(WindowState!=FormWindowState.Minimized)layout();};
         layout();
 #if !SMOKE
         Shown += async delegate {
@@ -278,10 +350,19 @@ internal sealed partial class Browser : Form {
         menu.Show(overflow, new Point(0,overflow.Height),ToolStripDropDownDirection.BelowLeft);
     }
     void LayoutTabs(){
-        int x=ScalePx(41),available=Math.Max(80,strip.Width-x-ScalePx(84));
+        bool zoomed=IsZoomed(Handle);
+        int top=zoomed?0:ScalePx(5), button=ScalePx(45), end=strip.Width-3*button;
+        minimize.SetBounds(end,top,button,strip.Height-top);
+        maximize.SetBounds(end+button,top,button,strip.Height-top);
+        exit.SetBounds(end+2*button,top,button,strip.Height-top);
+        maximize.Text=zoomed?"\uE923":"\uE922";
+        maximize.AccessibleName=zoomed?"Restore down":"Maximize";
+        hints.SetToolTip(maximize,maximize.AccessibleName);
+        // Reserve a draggable gap even when the tab list overflows.
+        int x=ScalePx(41),available=Math.Max(80,end-x-ScalePx(120));
         int capacity=Math.Max(1,available/ScalePx(102));
         overflow.Visible=tabs.Count>capacity;
-        overflow.SetBounds(strip.Width-ScalePx(40),2,ScalePx(36),strip.Height-3);
+        overflow.SetBounds(end-ScalePx(40),top,ScalePx(36),strip.Height-top);
         int start=Math.Max(0,tabs.IndexOf(active)-capacity+1);
         int width=Math.Min(ScalePx(206),available/Math.Max(1,Math.Min(capacity,tabs.Count)));
         int right=x;
@@ -292,11 +373,11 @@ internal sealed partial class Browser : Form {
             int left=x+width*index,close=ScalePx(31);
             b.BackColor=b.Tag==active?surface:dark;
             b.ForeColor=b.Tag==active?ink:Color.FromArgb(184,178,193);
-            if(b.AccessibleName=="Tab")b.SetBounds(left,ScalePx(4),width-close,strip.Height-ScalePx(4));
-            else b.SetBounds(left+width-close,ScalePx(4),close-2,strip.Height-ScalePx(4));
+            if(b.AccessibleName=="Tab")b.SetBounds(left,top,width-close,strip.Height-top);
+            else b.SetBounds(left+width-close,top,close-2,strip.Height-top);
             right=Math.Max(right,left+width);
         }
-        plus.SetBounds(right,2,ScalePx(37),strip.Height-3);
+        plus.SetBounds(right,top,ScalePx(37),strip.Height-top);
     }
     void SelectTab(WebView2 view) {
         if(!tabs.Contains(view))return;

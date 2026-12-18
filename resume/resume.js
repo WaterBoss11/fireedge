@@ -65,10 +65,11 @@
   function restorePlayback(s, video) {
     if (!s.pendingPlayback || s.manualPlayback || s.interacted || s.finished) return;
     if (s.pendingPlayback === 'pause') {
-      if (!video.paused) {
-        s.pendingPlayback = null;
-        video.pause();
-      }
+      // YouTube can call play again as it finishes buffering the initial seek.
+      // Keep the saved pause through startup. Explicit user input cancels it.
+      s.pauseUntil ??= performance.now() + 8000;
+      if (performance.now() >= s.pauseUntil) s.pendingPlayback = null;
+      else if (!video.paused) video.pause();
       return;
     }
     if (document.hidden) {
@@ -182,6 +183,7 @@
   }
   // Capture media events because they do not bubble. No polling or background worker.
   for (const kind of [
+    'play',
     'playing',
     'timeupdate',
     'loadeddata',
@@ -221,7 +223,10 @@
         current.interacted = true;
         current.pendingPlayback = null;
       }
-      if (current && e.target?.closest?.('video,.ytp-play-button,.ytp-large-play-button')) {
+      if (
+        current &&
+        e.target?.closest?.('video,.ytp-play-button,.ytp-large-play-button,.html5-video-container')
+      ) {
         current.manualPlayback = true;
         current.pendingPlayback = null;
       }

@@ -3,11 +3,12 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 
 [assembly: AssemblyTitle("FoxEdge for Windows")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.2.0.0")]
+[assembly: AssemblyVersion("1.2.1.0")]
 
 static class Install {
     static readonly Assembly Source = typeof(Install).Assembly;
@@ -19,12 +20,29 @@ static class Install {
             throw new IOException("The FoxEdge folder is a link. Setup stopped.");
     }
 
-    static void Extract(string path) {
+    // Only these files changed since the original 1.2.0 release and its local preview.
+    // Every other installed file must match the new package byte for byte.
+    static bool KnownPreviousFile(string name, byte[] data) {
+        string hash;
+        using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");
+        switch (name) {
+            case "FoxEdge.exe":
+                return hash=="596C18780249508D466B799F709C1DDCAF838663FD32B7FE5E6C695BC9B91B66" ||
+                       hash=="E8F7ADAD8CD26A9D925972213BE093096B9416BC14680A5F67D90B66EF72D278";
+            case "manifest.json": return hash=="34BB0FF82E1B27650252642ED781FE8DE25F247838F73CE456AD4BAEDE2BF5FA";
+            case "popup.js": return hash=="33F99AEF2CCEFAD4AFE4531D8CF7F29080ECF060441948B905E35750C74C0B44";
+            case "resume.js": return hash=="A323BB7DA6EE2606D04954F15735E4BCFD1E23570EB6341B7749A52191FDFF7B";
+            default: return false;
+        }
+    }
+
+    static void Extract(string path, bool allowUpgrade=false) {
         string target = Path.GetFullPath(path);
         string parent = Path.GetDirectoryName(target);
         Directory.CreateDirectory(parent);
         CheckDirectory(parent);
         bool existing = Directory.Exists(target);
+        bool upgrade = false;
         string folder = existing ? target : Path.Combine(parent, "staging-" + Guid.NewGuid().ToString("N"));
         string pages = Path.Combine(folder, "Pages");
         if (!existing) Directory.CreateDirectory(pages);
@@ -45,10 +63,14 @@ static class Install {
             using (var stream = Source.GetManifestResourceStream(resource)) {
                 if (existing) {
                     if (!File.Exists(file) || (File.GetAttributes(file) & FileAttributes.ReparsePoint) != 0 ||
-                        new FileInfo(file).Length != stream.Length) throw new IOException(changed);
+                        new FileInfo(file).Length > Math.Max(stream.Length, 1024*1024)) throw new IOException(changed);
                     using (var expected = new MemoryStream()) {
                         stream.CopyTo(expected);
-                        if (!expected.ToArray().SequenceEqual(File.ReadAllBytes(file))) throw new IOException(changed);
+                        byte[] bytes = File.ReadAllBytes(file);
+                        if (!expected.ToArray().SequenceEqual(bytes)) {
+                            if (!allowUpgrade || !KnownPreviousFile(name,bytes)) throw new IOException(changed);
+                            upgrade = true;
+                        }
                     }
                 } else {
                     using (var output = new FileStream(file,FileMode.CreateNew,FileAccess.Write))
@@ -57,6 +79,33 @@ static class Install {
             }
         }
         if (!existing) Directory.Move(folder,target);
+        if (!upgrade) return;
+        string next = Path.Combine(parent,"update-" + Guid.NewGuid().ToString("N"));
+        string backup = Path.Combine(parent,"backup-1.2.0-" + Guid.NewGuid().ToString("N"));
+        Extract(next);
+        Directory.Move(target,backup);
+        try { Directory.Move(next,target); }
+        catch { Directory.Move(backup,target); throw; }
+    }
+
+    static string InstallTo(string root) {
+        // Moving the unpacked WebView2 pages changes their ID and hides existing saves.
+        string legacy = Path.Combine(root,"1.2.0");
+        string app = Path.Combine(root,"App");
+        if (!Directory.Exists(app) && Directory.Exists(legacy)) app=legacy;
+        string exe = Path.Combine(app,"FoxEdge.exe");
+        foreach (var process in Process.GetProcessesByName("FoxEdge")) {
+            using (process) {
+                string running;
+                try { running=process.MainModule.FileName; }
+                catch (InvalidOperationException) { continue; }
+                catch (System.ComponentModel.Win32Exception) { continue; }
+                if (String.Equals(running,exe,StringComparison.OrdinalIgnoreCase))
+                    throw new IOException("Close FoxEdge and run setup again. Your open tabs were left alone.");
+            }
+        }
+        Extract(app,app==legacy);
+        return exe;
     }
 
     static void Shortcut(string app, string programs) {
@@ -77,9 +126,7 @@ static class Install {
         try {
 #if VERIFY
             string temp=Path.GetFullPath(args[0]);
-            string app=Path.Combine(temp,"Local","1.2.0");
-            Extract(app);
-            string stub=Path.Combine(app,"FoxEdge.exe");
+            string stub=InstallTo(Path.Combine(temp,"Local"));
             Shortcut(stub,temp);
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             dynamic shortcut=shell.CreateShortcut(Path.Combine(temp,"FoxEdge Desktop.lnk"));
@@ -90,13 +137,11 @@ static class Install {
                 return 0;
             }
             if (args.Length != 0) return 2;
-            string path = Path.Combine(Root,"1.2.0");
-            Extract(path);
-            string exe = Path.Combine(path,"FoxEdge.exe");
+            string exe = InstallTo(Root);
             try { Shortcut(exe,Environment.GetFolderPath(Environment.SpecialFolder.Programs)); } catch (Exception) {
                 MessageBox.Show("Windows couldn't create the Start shortcut. You can reopen FoxEdge from\n"+exe,"FoxEdge");
             }
-            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = path, UseShellExecute = false });
+            Process.Start(new ProcessStartInfo(exe) { WorkingDirectory = Path.GetDirectoryName(exe), UseShellExecute = false });
             return 0;
 #endif
         } catch(Exception ex) {
