@@ -1,0 +1,50 @@
+name: Publish FoxEdge 1.2.1
+on:
+  push:
+    branches: ['release/desktop-1.2.1']
+    paths: ['.github/workflows/publish-1.2.1.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.repository == 'WaterBoss11/fireedge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    env:
+      SOURCE: 'a93c22cc2c1869fe8af53261ba5eb47d85d36437'
+      INSTALLER: '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759'
+      CHECKSUM: '879696e6973ff88f794664b1c9bd60608a57fc8fcc50f79bfa3def9eb2218ad2'
+    steps:
+      - name: Check the tested draft and publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=repos/WaterBoss11/fireedge
+          release=$api/releases/487434236
+          test "$(gh api "$api/commits/main" --jq .sha)" = "$SOURCE"
+          gh api "$release" | jq -e '
+            .draft and (.prerelease == false) and .tag_name == "v1.2.1" and
+            .target_commitish == env.SOURCE and (.assets | length == 2) and
+            any(.assets[]; .name == "FoxEdge-Setup.exe" and .digest == ("sha256:" + env.INSTALLER)) and
+            any(.assets[]; .name == "SHA256SUMS.txt" and .digest == ("sha256:" + env.CHECKSUM))'
+          gh api -X PATCH "$release" -F draft=false -f make_latest=true --jq .html_url
+      - name: Verify both public downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/WaterBoss11/fireedge/releases/latest/download
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL "$url/FoxEdge-Setup.exe" -o FoxEdge-Setup.exe &&
+               curl -fsSL "$url/SHA256SUMS.txt" -o SHA256SUMS.txt &&
+               echo "$INSTALLER  FoxEdge-Setup.exe" | sha256sum -c - &&
+               echo "$CHECKSUM  SHA256SUMS.txt" | sha256sum -c -; then
+              sha256sum -c SHA256SUMS.txt
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
