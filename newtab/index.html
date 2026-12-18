@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <title>FoxEdge</title>
+    <link rel="icon" href="edge-32.png" />
+    <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="style.css" />
+    <script defer src="address.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <section id="home" aria-label="FoxEdge">
+        <h1>
+          <img src="edge-256.png" alt="" width="104" height="104" />
+          <span>Fox<span class="tint">Edge</span></span>
+        </h1>
+        <form id="search" role="search" autocomplete="off">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <circle cx="10.5" cy="10.5" r="7.25" />
+            <path d="m16 16 5.4 5.4" />
+          </svg>
+          <input
+            id="q"
+            type="text"
+            aria-label="Search Google or enter a URL"
+            placeholder="Search Google or enter a URL"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="8192"
+          />
+          <button class="go" aria-label="Go" title="Go">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7" /></svg>
+          </button>
+        </form>
+        <nav id="links" aria-label="Shortcuts"></nav>
+      </section>
+    </main>
+    <button id="tune" class="circle" title="Customize FoxEdge" aria-label="Customize FoxEdge">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M3 7h4m5 0h9M3 17h10m5 0h3" />
+        <circle cx="9.5" cy="7" r="2.5" />
+        <circle cx="15.5" cy="17" r="2.5" />
+      </svg>
+    </button>
+    <dialog id="settings" aria-labelledby="prefsTitle">
+      <header>
+        <h2 id="prefsTitle">Customize FoxEdge</h2>
+        <button class="close circle" aria-label="Close">×</button>
+      </header>
+      <label class="setting">
+        Font
+        <select id="font">
+          <option value="manrope">Manrope</option>
+          <option value="system">Segoe UI</option>
+          <option value="mono">Consolas</option>
+        </select>
+      </label>
+      <label class="setting">
+        Sunset glow
+        <input id="glow" type="checkbox" />
+      </label>
+      <label class="setting">
+        Show shortcuts
+        <input id="show" type="checkbox" />
+      </label>
+      <div id="manage">
+        <div id="rows"></div>
+        <button id="more" class="solid">Add shortcut</button>
+      </div>
+    </dialog>
+    <dialog id="editor" aria-labelledby="editorTitle">
+      <header>
+        <h2 id="editorTitle">Add shortcut</h2>
+        <button class="close circle" aria-label="Close">×</button>
+      </header>
+      <form id="edit" autocomplete="off">
+        <label>
+          Name
+          <input id="name" maxlength="24" placeholder="My site" required />
+        </label>
+        <label>
+          Web address
+          <input id="url" maxlength="2048" placeholder="example.com" spellcheck="false" required />
+        </label>
+        <div class="actions">
+          <button id="remove" type="button">Remove</button>
+          <button class="solid" type="submit">Save</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="notice" role="status" hidden></div>
+  </body>
+</html>

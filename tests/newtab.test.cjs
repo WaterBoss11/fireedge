@@ -1,0 +1,61 @@
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const vm = require('node:vm');
+const fs = require('node:fs');
+const path = require('node:path');
+const source = fs.readFileSync(path.join(__dirname, '..', 'newtab', 'address.js'), 'utf8');
+const { webAddress, destination } = vm.runInNewContext(source + '\n;({webAddress,destination})', {
+  URL,
+});
+test('open web addresses directly and preserve ports and timestamps', () => {
+  assert.equal(destination(' example.org/docs '), 'https://example.org/docs');
+  assert.equal(destination('http://localhost:3000'), 'http://localhost:3000/');
+  assert.equal(destination('localhost:8000'), 'https://localhost:8000/');
+  assert.equal(
+    destination('https://www.youtube.com/watch?v=Abc_def-123&t=42s'),
+    'https://www.youtube.com/watch?v=Abc_def-123&t=42s',
+  );
+});
+test('search terms stay in a single query parameter', () => {
+  assert.equal(destination('   '), null);
+  const query = 'C++ & Rust #1';
+  const url = new URL(destination(query));
+  assert.equal(url.origin, 'https://www.google.com');
+  assert.deepEqual([...url.searchParams], [['q', query]]);
+});
+test('reject unsafe shortcut schemes', () => {
+  for (const input of [
+    'javascript:alert(1)',
+    'data:text/html,test',
+    'file:///tmp/test',
+    'example.com\\unsafe',
+    'chrome://settings',
+    'a word',
+  ])
+    assert.equal(webAddress(input), null);
+});
+test('rejected URLs with credentials do not become searches', () => {
+  for (const input of [
+    'https://user:pass@example.org',
+    'user:pass@example.org',
+    'https://guest@example.org',
+    'https://user:pass@bad host/',
+  ])
+    assert.equal(destination(input), null);
+});
+test('the two extensions keep separate permissions', () => {
+  const home = require('../newtab/manifest.json');
+  const resume = require('../resume/manifest.json');
+  assert.equal(home.chrome_url_overrides.newtab, 'index.html');
+  assert.deepEqual(home.permissions ?? [], []);
+  assert.deepEqual(home.content_scripts ?? [], []);
+  assert.deepEqual(resume.permissions, ['storage']);
+  assert.deepEqual(
+    resume.content_scripts.flatMap((c) => c.matches),
+    ['https://www.youtube.com/*'],
+  );
+  for (const m of [home, resume]) {
+    assert.deepEqual(m.host_permissions ?? [], []);
+    assert.match(m.content_security_policy.extension_pages, /connect-src 'none'/);
+  }
+});

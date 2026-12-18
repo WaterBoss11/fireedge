@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "FoxEdge",
+  "short_name": "FoxEdge",
+  "version": "1.0.0",
+  "description": "A quiet, black new tab with Google search and shortcuts you choose. All settings stay on this device.",
+  "icons": {
+    "16": "edge-16.png",
+    "32": "edge-32.png",
+    "48": "edge-48.png",
+    "128": "edge-128.png"
+  },
+  "chrome_url_overrides": {
+    "newtab": "index.html"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}

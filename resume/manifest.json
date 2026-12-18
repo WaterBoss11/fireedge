@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "FoxEdge Resume",
+  "version": "1.0.0",
+  "description": "Resume regular YouTube videos after a reload. Keep playback checkpoints only on this device.",
+  "permissions": ["storage"],
+  "icons": { "16": "edge-16.png", "32": "edge-32.png", "48": "edge-48.png", "128": "edge-128.png" },
+  "action": { "default_title": "FoxEdge Resume", "default_popup": "popup.html" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["storage.js", "resume.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'none'; base-uri 'none'; form-action 'none'"
+  }
+}
