@@ -33,7 +33,7 @@ function Measure-WindowTraffic {
         }
         if ($t -contains $c.OwningProcess -and ![Net.IPAddress]::IsLoopback([ipaddress]$c.RemoteAddress)) { $script:relay++ }
     }
-    if (Get-DnsClientCache -ErrorAction SilentlyContinue | Where-Object { $_.Entry -eq $site }) { $script:dns++ }
+    if (Get-DnsClientCache -ErrorAction Stop | Where-Object { $_.Entry -eq $site }) { $script:dns++ }
     $script:samples++
 }
 function Get-ConnectButton {
@@ -77,12 +77,55 @@ try {
     $button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Write-Output 'Selected Connect in the verified Tor Browser window.'
     Start-Sleep -Seconds 9
+    # Only compare the disposable runner's normal egress to the check site's
+    # public response in memory. Do not log, persist or send either address.
+    try {
+        $baseline = Invoke-RestMethod 'https://check.torproject.org/api/ip' -TimeoutSec 15 -UseBasicParsing
+        if ($baseline.IsTor -ne $false -or !$baseline.IP) {throw 'No baseline'}
+        $normal = [ipaddress]$baseline.IP
+    } catch {throw 'No non-Tor test runner baseline available'}
     Open-TestPage 'https://check.torproject.org/'
     $check=Wait-TestPage 'Congratulations.*(use Tor|using Tor|configured)' 90
     Write-Output "Tor Project positive check page: $check"
+    $different=$false
+    if ($check) {
+        Start-Sleep -Seconds 1
+        try {
+            Send-TestKey '^a'
+            Send-TestKey '^c'
+            $text=[Windows.Forms.Clipboard]::GetText()
+            $match=[regex]::Match($text,'(?i)IP address appears to be:\s*([0-9a-f.:]+)')
+            $observed=$null
+            $parsed=$match.Success -and [ipaddress]::TryParse($match.Groups[1].Value,[ref]$observed)
+            $different=$parsed -and !$normal.Equals($observed)
+        } finally {
+            [Windows.Forms.Clipboard]::Clear()
+            $text=$match=$baseline=$observed=$normal=$null
+        }
+    }
+    Write-Output "Tor check shows a different public IP from the Windows runner: $different"
     Open-TestPage "http://$site/"
     $onion=Wait-TestPage 'Tor Project\s*(\||-|—)|The Tor Project|Tor Project.*(privacy|online)' 65
+    $hostOK=$false
+    if($onion) {
+        Start-Sleep -Seconds 2
+        try {
+            Send-TestKey '^l'
+            Send-TestKey '^c'
+            $location=[Windows.Forms.Clipboard]::GetText()
+            $hostOK=$location -match ('^(?:https?://)?'+[regex]::Escape($site)+'(?:/|$)')
+        } finally { [Windows.Forms.Clipboard]::Clear() }
+    }
     Write-Output "Official Tor Project onion homepage loaded: $onion"
+    Write-Output "Final host matches the published v3 onion address: $hostOK"
+    # A local no-network fixture only checks API availability, never makes a peer connection.
+    $fixture=Join-Path $env:RUNNER_TEMP 'foxedge-webrtc.html'
+    $html='<html><head><title>Feature test</title></head><body><script>document.title = (typeof RTCPeerConnection === "undefined" && typeof mozRTCPeerConnection === "undefined") ? "Peer API unavailable" : "Peer API available";</script></body></html>'
+    [IO.File]::WriteAllText($fixture,$html)
+    Open-TestPage ([uri]::new($fixture).AbsoluteUri)
+    $rtc=Wait-TestPage 'Peer API unavailable' 12
+    Write-Output "Local fixture reports no WebRTC peer API: $rtc"
+    if(!$different -or !$hostOK -or !$rtc) {throw 'Browser evidence incomplete. See test flags above.'}
     if (!$check -or !$onion) {throw 'Could not verify both page titles'}
     if (!$local -or !$relay -or $external -or $dns) {throw 'Unexpected socket or DNS result'}
 } finally {

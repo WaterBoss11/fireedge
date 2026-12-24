@@ -155,6 +155,7 @@ if (process.argv.includes('--smoke')) {
     try {
       execFileSync(path.resolve(app, 'Smoke.exe'), [log], {
         windowsHide: true,
+        stdio: process.env.FOXEDGE_LIVE_TEST === '1' ? 'inherit' : 'pipe',
         timeout: process.env.FOXEDGE_COMPONENT_TEST === '1' ? 390000 : 45000,
       });
     } finally {

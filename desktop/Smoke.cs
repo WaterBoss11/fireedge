@@ -97,6 +97,12 @@ internal sealed partial class Browser {
         if(Web("https://test.onion/") || Destination("x.ONION./")!=null ||
             Destination("test.onion extra")!=null || Destination("https://x.onion")!=null ||
             Destination("example%2Eonion")!=null)throw new Exception("Onion input guard");
+        foreach(string blocked in new[]{"example.%6Fnion","example%252e%256fnion","example.on\u200bion",
+            "example.ｏｎｉｏｎ","example%EF%BC%8Eonion","example.on\tion","https://example.net/?next=test%2e%6fnion"}){
+            if(Destination(blocked)!=null)throw new Exception("Onion search guard");
+        }
+        if(Destination("onion soup 50% off")!="https://www.google.com/search?q=onion%20soup%2050%25%20off")
+            throw new Exception("Normal search changed");
         string temp=Path.Combine(Path.GetDirectoryName(log),"Preview Test");
         bool rejected=false;
         try{using(var bad=new MemoryStream(new byte[]{1,2,3}))TorPackage.CheckFile(bad);}

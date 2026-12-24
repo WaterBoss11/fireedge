@@ -227,8 +227,20 @@ internal sealed partial class Browser : Form {
     CoreWebView2 Core {get{return active==null||active.IsDisposed?null:active.CoreWebView2;}}
 
     static bool OnionInput(string text) {
-        return System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:[.\u3002\uff0e\uff61]|%2e)onion(?![a-z0-9-])",
-            System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        // Only normalize the privacy check. Never rewrite user input for navigation.
+        string probe=text;
+        try{
+            for(int layer=0;layer<3;layer++){
+                probe=System.Text.RegularExpressions.Regex.Replace(
+                    probe.Normalize(System.Text.NormalizationForm.FormKC),@"[\p{Cf}\x00-\x1f\x7f]","");
+                if(System.Text.RegularExpressions.Regex.IsMatch(probe,@"[.\u3002]onion(?![a-z0-9-])",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant))return true;
+                if(probe.IndexOf('%')<0)break;
+                probe=Uri.UnescapeDataString(probe);
+            }
+            return false;
+        }catch(ArgumentException){return true;}
+        catch(UriFormatException){return true;}
     }
     static bool Web(string url) {
         Uri u;
@@ -242,7 +254,7 @@ internal sealed partial class Browser : Form {
         if(text.Contains("://") || (text.Contains("@") && text.Contains(":")))return null;
         Uri target;
         if(!text.Any(Char.IsWhiteSpace) && Uri.TryCreate("https://"+text,UriKind.Absolute,out target)
-            && String.IsNullOrEmpty(target.UserInfo) && (target.Host.Contains(".")||target.Host=="localhost"||target.Host.Contains(":")))
+            && String.IsNullOrEmpty(target.UserInfo) && !OnionInput(target.Host) && (target.Host.Contains(".")||target.Host=="localhost"||target.Host.Contains(":")))
             return target.AbsoluteUri;
         return "https://www.google.com/search?q="+Uri.EscapeDataString(text);
     }
