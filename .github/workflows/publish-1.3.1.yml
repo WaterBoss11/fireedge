@@ -1,0 +1,85 @@
+name: FoxEdge Desktop 1.3.1
+on:
+  push:
+    branches: ['release/desktop-1.3.1']
+    paths: ['.github/workflows/publish-1.3.1.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    if: github.repository == 'WaterBoss11/fireedge'
+    runs-on: windows-2022
+    timeout-minutes: 12
+    env:
+      SOURCE: 'beaa224be3fb057f81885f5408bbd02c2eabf663'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - name: Test the desktop sources
+        run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Verify 1.2.0 upgrade
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.2.0/FoxEdge-Setup.exe -o original.exe
+          if ($LASTEXITCODE) {throw 'Download failed'}
+          node desktop/build.cjs --smoke --upgrade-from original.exe
+      - name: Verify 1.2.1 upgrade
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.2.1/FoxEdge-Setup.exe -o interim.exe
+          if ($LASTEXITCODE) {throw 'Download failed'}
+          node desktop/build.cjs --smoke --upgrade-from interim.exe
+          if ($LASTEXITCODE) {throw 'Upgrade test failed'}
+      - name: Build and test the shipping installer and 1.3.0 upgrade
+        run: |
+          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.3.0/FoxEdge-Setup.exe -o previous.exe
+          if ($LASTEXITCODE) {throw 'Download failed'}
+          node desktop/build.cjs --smoke --upgrade-from previous.exe
+      - name: Publish the checked files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=WaterBoss11/fireedge
+          test "$(git rev-parse HEAD)" = "$SOURCE"
+          test "$(gh api "repos/$repo/commits/main" --jq .sha)" = "$SOURCE"
+          test "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" = v1.3.0
+          cd dist/standalone
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'END'
+          ## Boss AI Check
+
+          Close FoxEdge and run **FoxEdge-Setup.exe**. Open the gear at the right of the toolbar or press **Ctrl+,**.
+
+          1. Turn on **Boss AI Check**. It starts off, and turning it on saves only your preference.
+          2. Click **Run Privacy Check** to see strict tracking prevention, site reputation checks, password autosave and form autofill.
+          3. Review the text. If you want to share it, choose **Copy results** and paste it into a message yourself.
+
+          The check uses local rules. It does not call an AI service, scan the PC, send activation signals or upload reports. The preview contains no browsing history, IP address or device identifiers. Turning the setting off clears the preview. Text you copied can remain on the clipboard.
+
+          FoxEdge does not hide your public IP. The check cannot verify a VPN or tell you what a site recorded.
+
+          [Settings guide](https://github.com/WaterBoss11/fireedge#boss-ai-check) · Windows 10/11 x64 · .NET Framework 4.8 · WebView2 Evergreen. Setup is unsigned and Windows may display a publisher warning.
+          END
+          gh release create v1.3.1 FoxEdge-Setup.exe SHA256SUMS.txt --repo "$repo" --target "$SOURCE" --draft --title 'FoxEdge Desktop 1.3.1 | Optional local privacy check' --notes-file notes.md
+          id=$(gh api "repos/$repo/releases" --jq '.[] | select(.tag_name=="v1.3.1" and .draft) | .id')
+          for name in FoxEdge-Setup.exe SHA256SUMS.txt; do
+            hash=$(sha256sum "$name" | cut -d' ' -f1)
+            remote=$(gh api "repos/$repo/releases/$id" --jq ".assets[] | select(.name==\"$name\") | .digest")
+            test "$remote" = "sha256:$hash"
+          done
+          gh release edit v1.3.1 --repo "$repo" --draft=false --latest
+      - name: Test public download links
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/WaterBoss11/fireedge/releases/latest/download
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL "$url/FoxEdge-Setup.exe" -o FoxEdge-Setup.exe &&
+               curl -fsSL "$url/SHA256SUMS.txt" -o SHA256SUMS.txt &&
+               cmp dist/standalone/SHA256SUMS.txt SHA256SUMS.txt &&
+               sha256sum -c SHA256SUMS.txt; then exit 0; fi
+            sleep 5
+          done
+          exit 1
