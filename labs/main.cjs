@@ -18,6 +18,42 @@ const optout=path.join(root,'history.off');
 let win,sites,active,panel='',popup,visits=[],locked=false,serial=0;
 const tabs=[],closed=[],downloads=[];
 const valid=url=>typeof url==='string'&&url.length<=8192&&/^https?:\/\//i.test(url)&&!!webAddress(url);
+const {sessionStore,siteOrigin,mediaAllowed}=require('./daily.cjs');
+const saved=sessionStore(root,safeStorage,valid);
+const updates=require('./updates.cjs').updater(root,notify,app.getVersion(),storeBuild);
+let restoring=true,sessionError=false,lastSnapshot='';
+function checkpoint(){
+  if(restoring||locked||sessionError||fs.existsSync(optout)||!saved.enabled())return;
+  const snapshot=JSON.stringify([active?.id,...tabs.map(t=>t.committed)]);
+  if(lastSnapshot===snapshot)return;
+  try{saved.save(tabs,active);lastSnapshot=snapshot}
+  catch{sessionError=true}
+}
+function mediaSite(t){
+  const w=t?.view?.webContents;
+  if(!w||w.isDestroyed()||w.isLoadingMainFrame()||t.error||!valid(w.getURL()))return '';
+  return siteOrigin(w.getURL());
+}
+async function changeMedia(t,kind){
+  if(panel!=='privacy'||!['audio','video','stop'].includes(kind))return;
+  const origin=mediaSite(t),view=t.view,epoch=t.epoch;
+  if(kind==='stop'||t.grant?.[kind]){
+    if(!t.grant)return;
+    // Destroying the document also terminates already-open streams.
+    const address=t.committed;
+    drop(t);
+    if(valid(address))go(address);else home();
+    return;
+  }
+  if(!origin)return;
+  const device=kind==='video'?'camera':'microphone';
+  const choice=await dialog.showMessageBox(win,{type:'question',message:'Allow '+device+' access for this page?',
+    detail:origin+'\nAccess can continue in a background tab. Reloading or leaving this page ends access.',
+    buttons:['Block','Allow this page'],defaultId:0,cancelId:0,noLink:true});
+  if(choice.response!==1||active!==t||panel!=='privacy'||t.view!==view||epoch!==t.epoch||mediaSite(t)!==origin)return;
+  t.grant={...t.grant,origin,[kind]:true};
+  notify();
+}
 // Windows passes a link, never a search or a file. Apply the same policy
 // on both sides of the single-instance handoff.
 function externalLink(value){
@@ -75,7 +111,9 @@ function notify(){
   if(!win||win.isDestroyed()||!active)return;
   const w=active.view?.webContents;
   win.webContents.send('state',{
-    tabs:tabs.map(t=>({id:t.id,title:t.title})),current:active.id,
+    tabs:tabs.map(t=>({id:t.id,title:t.title,granted:!!t.grant,sleeping:!!t.pending})),current:active.id,
+    mediaSite:mediaSite(active),grant:active.grant,restoreTabs:saved.enabled(),sessionError,
+    updates:updates.state,engine:process.versions.chrome,version:app.getVersion(),
     home:!w,storeBuild,panel,url:active.url,error:active.error,
     canBack:!!w,canNext:!!w?.navigationHistory.canGoForward()||!!active.forward,
     recording:!fs.existsSync(optout),locked,
@@ -91,11 +129,14 @@ function display(t,screen=''){
   if(active?.view)active.view.setVisible(false);
   if(panel==='welcome'&&screen!=='welcome')library.close();
   active=t;panel=screen;
+  if(t.pending&&!panel){const url=t.pending;delete t.pending;go(url);return}
+  checkpoint();
   if(t.view&&!panel&&!t.error){size();t.view.setVisible(true);t.view.webContents.focus()}
   else win.webContents.focus();
   notify();
 }
 function drop(t){
+  delete t.grant;
   if(!t.view)return;
   const view=t.view;
   t.view=null;
@@ -115,12 +156,12 @@ function remove(t){
   drop(t);tabs.splice(pos,1);
   if(!tabs.length)tab();
   else if(t===active)display(tabs[Math.min(pos,tabs.length-1)]);
-  else notify();
+  else{checkpoint();notify()}
 }
 function home(){
   const t=active;
   t.forward=t.url;drop(t);
-  Object.assign(t,{title:'New tab',url:'',error:''});display(t);
+  Object.assign(t,{title:'New tab',url:'',committed:'',error:''});display(t);
 }
 function shortcut(w){
   w.on('before-input-event',(event,input)=>{
@@ -161,10 +202,15 @@ function newView(t){
     t.url=url===popup?'Resume':url;
     t.title=url===popup?'YouTube resume':valid(url)?new URL(url).host:'Page';
     t.error='';
-    if(record)saveVisit(w,url);
+    if(record){t.committed=valid(url)?url:'';saveVisit(w,url);checkpoint()}
     notify();
   }
-  w.on('did-start-navigation',e=>{if(e.isMainFrame&&(valid(e.url)||e.url===popup))update(e.url,false)});
+  w.on('did-start-navigation',e=>{
+    if(!alive()||!e.isMainFrame)return;
+    if(!e.isSameDocument){delete t.grant;t.epoch=(t.epoch||0)+1}
+    if(valid(e.url)||e.url===popup)update(e.url,false);
+  });
+  w.on('did-stop-loading',()=>{if(alive())notify()});
   w.on('did-navigate',(_e,url,code)=>update(url,code>=200&&code<400));
   w.on('did-navigate-in-page',(_e,url,main)=>{if(main)update(url,true)});
   w.on('page-title-updated',(_e,title)=>{if(alive()){t.title=title.slice(0,100);notify()}});
@@ -174,7 +220,7 @@ function newView(t){
     view.setVisible(false);notify();
   };
   w.on('did-fail-load',(_e,code,_message,_url,main)=>{if(main&&code!==-3)error()});
-  w.on('render-process-gone',error);
+  w.on('render-process-gone',()=>{if(alive()){delete t.grant;error()}});
   return w;
 }
 function go(url){
@@ -212,10 +258,25 @@ async function dispatch(name,value){
         await require('electron').shell.openExternal('ms-settings:defaultapps?registeredAppUser=FoxEdge%20Labs');
       break;
     case 'getVisits':return visits;
+    case 'autoUpdates':if(panel==='privacy')updates.automatic(value);break;
+    case 'checkUpdates':if(panel==='privacy')await updates.check();break;
+    case 'installUpdate':{
+      if(panel!=='privacy'||!updates.state.ready||updates.state.busy)return;
+      if(downloads.some(d=>!['completed','cancelled','interrupted'].includes(d.state)))return failed();
+      const answer=await dialog.showMessageBox(win,{message:'Restart to install this verified Labs update?',
+        detail:'Unsaved work in open tabs will be lost.',buttons:['Cancel','Restart and install'],defaultId:0,cancelId:0});
+      if(answer.response===1&&panel==='privacy'&&await updates.install())app.quit();
+      break;
+    }
+    case 'media':return changeMedia(t,value);
+    case 'restoreTabs':
+      if(panel!=='privacy'||typeof value!=='boolean'||(value&&(fs.existsSync(optout)||locked)))return;
+      saved.configure(value);lastSnapshot='';sessionError=false;checkpoint();notify();break;
     case 'record':
       if(value===false){
         fs.writeFileSync(optout,'');
         closed.length=0;
+        saved.configure(false);lastSnapshot='';sessionError=false;
       }else if(value===true)fs.rmSync(optout,{force:true});
       notify();break;
     case 'clearHistory':case 'clearCookies':{
@@ -224,7 +285,11 @@ async function dispatch(name,value){
         buttons:['Cancel','Clear'],defaultId:0,cancelId:0});
       if(choice.response!==1)return false;
       if(cookies){await sites.clearStorageData({storages:['cookies']});await sites.cookies.flushStore()}
-      else{fs.rmSync(historyFile,{force:true});fs.rmSync(historyFile+'.tmp',{force:true});visits=[];closed.length=0;locked=false}
+      else{
+        saved.clear();lastSnapshot='';sessionError=false;
+        for(const item of tabs)delete item.committed;
+        fs.rmSync(historyFile,{force:true});fs.rmSync(historyFile+'.tmp',{force:true});visits=[];closed.length=0;locked=false;
+      }
       notify();return true;
     }
     case 'tor':
@@ -242,8 +307,13 @@ async function dispatch(name,value){
   }
 }
 function restrict(s){
-  s.setPermissionRequestHandler((_wc,_perm,reply)=>reply(false));
-  s.setPermissionCheckHandler(()=>false);
+  function allow(w,permission,origin,details,kinds){
+    if(s!==sites||!w||w.isDestroyed()||w.session!==sites||panel||!win?.isFocused())return false;
+    if(active?.view?.webContents!==w||!mediaSite(active))return false;
+    return mediaAllowed(active.grant,permission,w.getURL(),origin,details,kinds);
+  }
+  s.setPermissionRequestHandler((w,p,reply,d)=>reply(allow(w,p,d?.requestingUrl,d,d?.mediaTypes)));
+  s.setPermissionCheckHandler((w,p,origin,d)=>allow(w,p,origin,d,[d?.mediaType]));
   s.setDevicePermissionHandler(()=>false);
   s.setDisplayMediaRequestHandler((_request,respond)=>respond({}));
   s.setSpellCheckerEnabled(false);
@@ -303,11 +373,28 @@ async function boot(){
   win.on('closed',()=>{library.close();for(const t of tabs)t.view?.webContents.close();win=null;app.quit()});
   await win.loadURL(ui);
   const firstVisit=!fs.existsSync(welcome);
-  tab(firstVisit?undefined:pendingLinks.shift());
+  let previous;
+  try{
+    if(fs.existsSync(optout))saved.configure(false);
+    else if(!locked&&!firstVisit)previous=saved.read();
+  }catch{sessionError=true}
+  if(previous){
+    const answer=await dialog.showMessageBox(win,{message:'Restore '+previous.urls.length+' saved web tabs?',
+      detail:'Only the selected saved tab will connect now. Choose Discard to forget the saved tabs.',
+      buttons:['Quit and keep tabs','Restore tabs','Discard'],defaultId:0,cancelId:0});
+    if(answer.response===1){
+      for(const url of previous.urls)tabs.push({id:++serial,pending:url,committed:url,url,title:new URL(url).host});
+      display(tabs[previous.index]);
+    }else if(answer.response===2)saved.clear();
+    else{app.quit();return}
+  }
+  if(!tabs.length)tab(firstVisit?undefined:pendingLinks.shift());
+  restoring=false;checkpoint();notify();
   if(firstVisit)display(active,'welcome');
   acceptingLinks=true;
   deliverLinks();
   win.show();
+  updates.start();
 }
 const initialLink=launchLink(process.argv);
 if(!app.requestSingleInstanceLock({link:initialLink}))app.quit();

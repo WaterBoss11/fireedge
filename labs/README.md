@@ -46,7 +46,7 @@ Right-click any tile to edit or remove it. Settings lets you pause or clear the 
 
 ## Test limits
 
-Labs is a test build. No stable updater, automatic engine patching or verified FoxEdge Windows publisher is included. Site permission requests are denied, so features such as camera, microphone and location can fail. Some sites restrict embedded Chromium. Use the stable app for daily browsing. Do not rely on this preview for sensitive accounts.
+Labs is a test build. No stable updater, automatic engine patching or verified FoxEdge Windows publisher is included. Site permissions start blocked. Location, notifications and screen sharing remain blocked. Some sites restrict embedded Chromium. Use the stable app for daily browsing. Do not rely on this preview for sensitive accounts.
 
 To build from a clean Windows checkout, install Node 24 and use PowerShell 7 to run `./labs/build.ps1` at the repository root. The script checks the Windows Electron ZIP against a pinned SHA-256 before extraction. The hosted Windows job makes a clean copy first, then tests a disposable copy with synthetic export files and a local test site.
 
@@ -59,3 +59,13 @@ This branch includes an offline, receive-only panel for **test addresses**. Sele
 - The app never needs a private key or recovery phrase. Closing the panel clears the input and QR. Clipboard history, screenshots and memory can retain data. Do not use this test build with real funds.
 
 The build uses locked @scure/base and @noble/hashes packages with install scripts disabled. The QR encoder comes from a pinned revision of Kazuhiko Arase's qrcode-generator and is checked against a fixed digest. MIT notices ship with the modules. The runtime loads these modules only when the panel opens.
+
+## Daily browsing tests
+
+Open Settings with **Ctrl+,**. To use a camera or microphone, visit an HTTPS site, open Settings and allow the device for the current page. A dot on the tab indicates permission, even if the device is idle. Sites cannot grant themselves access. Switch back to Settings and choose **Stop access and reload** to end both grants. Reloading or navigating away ends access. Other tabs and embedded frames do not inherit permission.
+
+Turn on **Offer to restore open tabs** to recover after a restart or unexpected exit. This uses Windows data protection and requires history. A maximum of 32 web tabs are saved, including the selected web tab. Only the selected one opens immediately. Paths are kept, queries and fragments are dropped. Links that depend on them may reopen on a different page. Forms and page state are not restored. Disabling history turns recovery off and clears the snapshot.
+
+## Update verification
+
+The desktop updater is locked in unsigned builds. Enabling it requires a reviewed signing change with a pinned publisher fingerprint and version-matched signed Library helper and installer. It accepts only newer 2.x alpha releases from this project's GitHub repository. The complete app update includes the pinned Chromium runtime. Automatic checks and downloads default on in publisher-enabled builds. Installation requires an explicit restart. Keep the signing and release workflows separate from these tests. Never enable the updater based on an unsigned checksum alone.

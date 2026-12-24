@@ -70,6 +70,7 @@ payload/resources/app/CODE_SIGNING.md
 payload/resources/app/LICENSE.txt
 payload/resources/app/Library.exe
 payload/resources/app/PRIVACY.md
+payload/resources/app/daily.cjs
 payload/resources/app/import.cjs
 payload/resources/app/index.html
 payload/resources/app/main.cjs
@@ -100,6 +101,7 @@ payload/resources/app/resume/resume.js
 payload/resources/app/resume/storage.js
 payload/resources/app/ui.css
 payload/resources/app/ui.js
+payload/resources/app/updates.cjs
 payload/resources/app/wallet/BASE-LICENSE.txt
 payload/resources/app/wallet/HASHES-LICENSE.txt
 payload/resources/app/wallet/QR-LICENSE.txt

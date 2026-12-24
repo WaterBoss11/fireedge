@@ -28,3 +28,11 @@ Use [GitHub issues](https://github.com/WaterBoss11/fireedge/issues) for general 
 ## FireEdge Wallet test branch
 
 The receive-only panel checks a public address and generates a QR code locally. It does not store the address in profile settings or contact a blockchain provider. Leaving the panel clears the visible data. Copying an address exposes it to the Windows clipboard and potentially clipboard history. Use public test data only.
+
+## Labs daily browsing tests
+
+Tab recovery is optional. It saves up to 32 recent open web addresses and the selected position using Windows data protection, without queries, fragments, titles or page contents. Address paths may contain identifying information. Closing the browser keeps the snapshot. Disabling recovery, pausing history, clearing recent visits or choosing Discard removes it. Selecting Restore contacts the active site and loads the others when selected.
+
+Camera and microphone access starts blocked. An explicit choice in Settings allows the current top-level page to request a device. A permitted page can keep using it in the background. Stop access in Settings, reload or close the tab to end access. Permission choices stay in memory.
+
+The unsigned Labs build has its updater locked and makes no update requests. A future publisher-enabled desktop build will check the project's GitHub releases after startup and every six hours and download matching Labs updates automatically. GitHub receives the connection IP. Automatic checks can be disabled in Settings. Restarting to install requires approval.

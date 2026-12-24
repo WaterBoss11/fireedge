@@ -44,6 +44,35 @@ document.addEventListener('keydown',e=>{
 });
 $('form').onsubmit=e=>{e.preventDefault();call('address',addr.value)};
 $('#record').onchange=e=>call('record',e.target.checked);
+$('#restoreTabs').onchange=e=>call('restoreTabs',e.target.checked);
+$('#updateAuto').onchange=e=>call('autoUpdates',e.target.checked);
+$('#camera').onclick=()=>call('media','video');
+$('#mic').onclick=()=>call('media','audio');
+$('#revoke').onclick=()=>call('media','stop');
+const restoreDetails=$('#restoreDetails').textContent;
+function settings(s){
+  $('#siteLabel').textContent=s.mediaSite?
+    s.mediaSite+' · This page only. Access can continue in the background until you reload, leave the page or stop it.':
+    'Open a secure website to manage access for that page. Both devices are blocked by default.';
+  $('#siteLabel').title=s.mediaSite;
+  for(const [id,type,name] of [['camera','video','camera'],['mic','audio','microphone']]){
+    const button=$('#'+id);
+    button.disabled=!s.mediaSite||!!s.grant?.[type];
+    button.textContent=s.grant?.[type]?name+' allowed':'Allow '+name;
+  }
+  $('#revoke').hidden=!s.grant;
+  $('#restoreTabs').checked=s.restoreTabs;
+  $('#restoreTabs').disabled=!s.recording||s.locked;
+  $('#restoreDetails').textContent=s.sessionError?'Could not read or save these tabs. Turn recovery off to clear the saved copy.':restoreDetails;
+  $('#updates').hidden=s.storeBuild;
+  $('#buildInfo').textContent='FoxEdge Labs '+s.version+' · Chromium '+s.engine;
+  $('#updateStatus').textContent=s.updates.status;
+  $('#updateAuto').checked=s.updates.auto;
+  $('#updateAuto').disabled=!s.updates.enabled;
+  $('[data-do=checkUpdates]').disabled=!s.updates.enabled||s.updates.busy||s.updates.ready;
+  $('[data-do=installUpdate]').hidden=!s.updates.ready;
+  $('[data-do=installUpdate]').disabled=s.updates.busy;
+}
 function showList(){
   const list=$('ul');list.replaceChildren();
   const filter=$('#search').value.toLowerCase();
@@ -70,6 +99,12 @@ fox.onChange(async s=>{
     for(const t of s.tabs){
       const slot=document.createElement('div'),label=document.createElement('button'),text=document.createElement('span'),close=document.createElement('button');
       slot.className='tab'+(s.current===t.id?' active':'');
+      if(t.granted){
+        const badge=document.createElement('strong');
+        badge.textContent='●';badge.title='Camera or microphone allowed · Manage in Settings';
+        slot.append(badge);
+      }
+      if(t.sleeping)slot.classList.add('sleeping');
       text.textContent=t.title;label.append(text);label.title=t.title;
       label.onclick=()=>call('tab',t.id);close.textContent='×';close.title='Close tab';
       close.onclick=()=>call('close',t.id);
@@ -96,6 +131,7 @@ fox.onChange(async s=>{
     downloads:'This session only. Files stay in the folder you chose.',error:s.error})[page];
   $('#privacy').hidden=page!=='privacy';$('#record').checked=s.recording;
   $('#webLinks').hidden=s.storeBuild;
+  if(page==='privacy')settings(s);
   $('#history').hidden=page!=='history';
   $('ul').hidden=!['history','downloads'].includes(page);
   if(page==='history'){

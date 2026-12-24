@@ -16,7 +16,7 @@ New-Item $folder -ItemType Directory | Out-Null
 & "$PWD\labs\wallet\build.ps1" -OutputFolder $folder
 Copy-Item LICENSE "$folder\LICENSE.txt"
 Copy-Item docs\CODE_SIGNING.md,docs\PRIVACY.md $folder
-Copy-Item labs\main.cjs,labs\import.cjs,labs\preload.cjs,labs\ui.js,labs\ui.css,labs\index.html,labs\package.json $folder
+Copy-Item labs\main.cjs,labs\daily.cjs,labs\updates.cjs,labs\import.cjs,labs\preload.cjs,labs\ui.js,labs\ui.css,labs\index.html,labs\package.json $folder
 Copy-Item welcome,newtab,resume $folder -Recurse
 Copy-Item newtab\edge-*.png "$folder\resume"
 Add-Content "$folder\newtab\address.js" -Value 'if(typeof module!=="undefined")module.exports={destination,webAddress,onionInput};'

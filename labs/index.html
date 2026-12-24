@@ -51,6 +51,19 @@
       <p>Checksums catch typing errors. They cannot prove ownership. The QR contains only the address. This panel clears after two minutes. Clipboard history can retain copies.</p>
     </section>
     <div id="privacy" hidden>
+      <section id="devices" class="card">
+        <strong>Camera and microphone</strong>
+        <p id="siteLabel"></p>
+        <div class="actions">
+          <button id="camera">Allow camera</button><button id="mic">Allow microphone</button>
+          <button id="revoke">Stop access and reload</button>
+        </div>
+      </section>
+      <section class="card">
+        <strong>On startup</strong>
+        <label><input id="restoreTabs" type="checkbox"> Offer to restore open tabs</label>
+        <p id="restoreDetails">Keep up to 32 encrypted addresses without queries or fragments. Requires history. Only the selected tab loads at first.</p>
+      </section>
       <section id="webLinks" hidden>
         <strong>Open web links in FoxEdge Labs</strong>
         <p>Choose FoxEdge Labs for HTTP and HTTPS in Windows. This preview does not update automatically. Use it for testing only.</p>
@@ -63,6 +76,12 @@
       <button data-do="clearHistory">Clear recent visits</button>
       <p>Sites can keep cookies in this profile. A site decides how long its cookies last.</p>
       <button data-do="clearCookies">Clear Labs cookies</button>
+      <section class="card" id="updates">
+        <strong id="buildInfo"></strong>
+        <p role="status" id="updateStatus"></p>
+        <label><input type="checkbox" id="updateAuto"> Automatically check GitHub and download verified updates</label>
+        <div class="actions"><button data-do="checkUpdates">Check now</button><button data-do="installUpdate" hidden>Restart and install</button></div>
+      </section>
     </div>
     <div id="history" hidden><input id="search" placeholder="Find an address" aria-label="Search history"><button data-do="clearHistory">Clear visits</button></div>
     <ul></ul>

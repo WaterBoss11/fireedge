@@ -11,6 +11,8 @@ $link="$programs\FoxEdge Labs.lnk"
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FoxEdgeLabsAlpha1'
 $exe="$install\FoxEdge Labs.exe"
 $setup=(Resolve-Path dist\FoxEdge-Labs-Setup.exe).Path
+node labs/daily.test.cjs "$setup"
+if($LASTEXITCODE){throw "Daily browser checks failed"}
 $client='Software\Clients\StartMenuInternet\FoxEdgeLabs'
 $handler='HKCU:\Software\Classes\FoxEdgeLabs.URL'
 $registered='HKCU:\Software\RegisteredApplications'

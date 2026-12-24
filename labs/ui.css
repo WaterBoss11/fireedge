@@ -63,3 +63,11 @@ nav [data-do=wallet],#wallet strong,#walletStatus{color:#ffb788}
 #wallet button{justify-content:center}
 #wallet button:enabled:is(#walletCheck,#walletCopy){background:#ffb788;color:#271817;font-weight:750}
 #walletClear{max-width:90px}
+.tab strong{color:#ff9669;margin-right:6px;font-size:12px}
+.tab.sleeping span{color:#b2adbf;font-style:italic}
+.card{margin:18px 0;padding:18px 20px;border:1px solid #383640;background:#19181f;border-radius:16px}
+.card p{margin:7px 0 10px;overflow-wrap:anywhere}
+.card .actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions button{width:auto;min-height:38px;margin:0;background:#302b36;padding:9px 14px}
+.actions button:enabled{color:#ffbd93}
+#siteLabel{unicode-bidi:isolate}

@@ -2,6 +2,13 @@
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const log=message=>fs.appendFileSync(process.env.LABS_LOG,message+'\n');
+if(process.env.LABS_PASS==='5')app.commandLine.appendSwitch('use-fake-device-for-media-stream');
+let recoveryPrompts=0;
+if(process.env.LABS_PASS==='6')dialog.showMessageBox=async(_win,options)=>{
+  assert.equal(options.message,'Restore 3 saved web tabs?');
+  recoveryPrompts++;
+  return {response:1};
+};
 dialog.showErrorBox=(_t,body)=>{log("Boot failed "+body);app.exit(1)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const js=code=>win.webContents.executeJavaScript(code,true);
@@ -74,14 +81,115 @@ async function checkReceivePanel(){
 }
 async function test(){
   let requests=0;
+  const requested=[];
   const server=http.createServer((req,res)=>{
     requests++;
+    requested.push(req.url);
+    if(req.url==='/app'){
+      res.setHeader('Content-Type','text/html');
+      return res.end('<title>Offline fixture</title><form><input name="text"><button>Save</button></form><script>document.querySelector("form").onsubmit=e=>{e.preventDefault();localStorage.setItem("item",new FormData(e.target).get("text"));history.pushState({},"","/app/next")}</script>');
+    }
+    if(req.url==='/redirect'){res.writeHead(302,{Location:'/target'});return res.end()}
+    if(req.url==='/json'){res.setHeader('Content-Type','application/json');return res.end('{"ok":true}')}
     if(req.url==='/set')res.setHeader('Set-Cookie','demo=ok; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax');
     res.end('<title>Test link</title><p>'+(req.headers.cookie==='demo=ok'?'cookie ok':'empty')+'</p>');
   });
   await new Promise(r=>server.listen(27189,'127.0.0.1',r));
   const local='http://127.0.0.1:27189';
+  const readyPage=url=>wait(()=>active?.url===url&&active.view?.webContents.getURL()===url&&!active.view.webContents.isLoading(),'page loaded');
+  if(process.env.LABS_PASS==='6'){
+    await readyPage(local+'/target');
+    assert.equal(recoveryPrompts,1);
+    assert.equal(tabs.length,3);
+    assert.equal(active,tabs[1]);
+    assert.equal(tabs.filter(t=>t.view).length,1);
+    assert.ok(!requested.some(url=>url.startsWith('/sleep')));
+    await dispatch('prevTab');await readyPage(local+'/sleep-one');
+    assert.equal(tabs.filter(t=>t.view).length,2);
+    assert.ok(!requested.includes('/sleep-two'));
+    await dispatch('privacy');
+    await dispatch('record',false);
+    assert.equal(saved.enabled(),false);
+    assert.ok(!fs.existsSync(path.join(root,'tabs.bin')));
+    await dispatch('restoreTabs',true);
+    assert.equal(saved.enabled(),false);
+    await dispatch('back');await dispatch('nextTab');
+    assert.ok(!fs.existsSync(path.join(root,'tabs.bin')));
+    log('PASS Abrupt exit recovery, restored active tab, deferred background loads and opt-out purge');
+    return finish();
+  }
   await wait(()=>win&&active&&js('document.querySelectorAll(".tab").length===1'),'initial tab');
+  if(process.env.LABS_PASS==='5'){
+    assert.ok(!saved.enabled());
+    await dispatch('privacy');
+    await wait(()=>js('document.querySelector("#updateAuto").disabled && document.querySelector("[data-do=checkUpdates]").disabled'),'unsigned build locked');
+    assert.equal(updates.state.enabled,false);
+    await dispatch('checkUpdates');assert.equal(await updates.install(),false);
+    log('PASS Unsigned Labs prevents live update checks and install');
+    await dispatch('back');
+    const started=performance.now();
+    await dispatch('visit',local+'/app');await readyPage(local+'/app');
+    const page=active.view.webContents;
+    assert.equal(await page.executeJavaScript('fetch("/json").then(r=>r.json()).then(b=>b.ok)'),true);
+    await page.executeJavaScript('document.querySelector("input").value="demo";document.querySelector("button").click()');
+    await readyPage(local+'/app/next');
+    assert.equal(await page.executeJavaScript('localStorage.getItem("item")'),'demo');
+    await dispatch('back');await readyPage(local+'/app');
+    await dispatch('next');await readyPage(local+'/app/next');
+    log('PASS Form submission, SPA routing, back/forward, JSON fetch and site storage');
+    await dispatch('visit',local+'/redirect');await readyPage(local+'/target');
+    for(let i=0;i<5;i++){
+      await dispatch('newLink',local+'/extra'+i);await readyPage(local+'/extra'+i);
+    }
+    const metrics=app.getAppMetrics();
+    log('PERF 6 local tabs including fixture navigation '+Math.round(performance.now()-started)+' ms, summed working sets '+Math.round(metrics.reduce((n,m)=>n+m.memory.workingSetSize,0)/1024)+' MiB');
+    for(let i=0;i<5;i++)await dispatch('close');
+    assert.equal(tabs.length,1);assert.equal(active.view.webContents,page);
+    const capture=kind=>page.executeJavaScript('(async()=>{try{const stream=await navigator.mediaDevices.getUserMedia('+JSON.stringify(kind)+');const kinds=stream.getTracks().map(t=>t.kind).sort().join(",");stream.getTracks().forEach(t=>t.stop());return kinds}catch(e){return e.name}})()',true);
+    const camera={video:true},mic={audio:true};
+    assert.equal(await capture(camera),'NotAllowedError');
+    await dispatch('privacy');
+    await wait(()=>js('!document.querySelector("#camera").disabled'),'device settings');
+    const prompt=dialog.showMessageBox;
+    let consent=0;
+    dialog.showMessageBox=async(_,opts)=>{
+      assert.equal(opts.defaultId,0);assert.ok(opts.detail.startsWith(local+'\n'));
+      return {response:consent};
+    };
+    await dispatch('media','video');assert.ok(!active.grant);
+    consent=1;
+    await dispatch('media','video');assert.ok(active.grant.video);
+    await dispatch('back');
+    await wait(()=>win.isFocused(),'window focus for simulated devices');
+    assert.equal(await capture(camera),'video');
+    assert.equal(await capture(mic),'NotAllowedError');
+    await dispatch('newLink',local+'/second');await readyPage(local+'/second');
+    assert.ok(!active.grant);
+    assert.equal(await active.view.webContents.executeJavaScript('navigator.permissions.query({name:"camera"}).then(p=>p.state)'),'denied');
+    await dispatch('close');
+    await dispatch('privacy');await dispatch('media','audio');await dispatch('back');
+    assert.equal(await capture({audio:true,video:true}),'audio,video');
+    await dispatch('privacy');await dispatch('media','stop');
+    await readyPage(local+'/target');
+    assert.ok(page.isDestroyed());assert.ok(!active.grant);
+    await dispatch('privacy');await dispatch('media','video');await dispatch('back');
+    await dispatch('visit',local+'/leave');await readyPage(local+'/leave');
+    assert.ok(!active.grant);
+    dialog.showMessageBox=prompt;
+    log('PASS Fake camera and microphone, denial, cancellation, per-device consent, tab isolation, revocation and navigation');
+    await dispatch('privacy');await dispatch('record',true);
+    await dispatch('restoreTabs',true);
+    await dispatch('visit',local+'/sleep-one?omit=1#private');await readyPage(local+'/sleep-one?omit=1#private');
+    await dispatch('newLink',local+'/target');await readyPage(local+'/target');
+    await dispatch('newLink',local+'/sleep-two');await readyPage(local+'/sleep-two');
+    await dispatch('prevTab');
+    assert.deepEqual(saved.read(),{index:1,urls:['/sleep-one','/target','/sleep-two'].map(p=>local+p)});
+    assert.ok(!fs.readFileSync(path.join(root,'tabs.bin')).includes('sleep-one'));
+    log('PASS Encrypted tab snapshot before abrupt exit');
+    log('PASS');
+    app.exit(0);
+    return;
+  }
   win.webContents.on('console-message',(_,info)=>{if(info.level==='error')log('UI '+info.message)});
   const homeJS=s=>js('document.querySelector("#home").contentWindow.'+s);
   const wiz=s=>js('document.querySelector("#wizard").contentDocument.'+s);
