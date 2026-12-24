@@ -96,7 +96,7 @@ async function test(){
   });
   await new Promise(r=>server.listen(27189,'127.0.0.1',r));
   const local='http://127.0.0.1:27189';
-  const readyPage=url=>wait(()=>active?.url===url&&active.view?.webContents.getURL()===url&&!active.view.webContents.isLoading(),'page loaded');
+  const readyPage=url=>wait(()=>active?.url===url&&active.view?.webContents.getURL()===url&&!active.view.webContents.isLoading(),'page loaded '+new URL(url).pathname);
   if(process.env.LABS_PASS==='6'){
     await readyPage(local+'/target');
     assert.equal(recoveryPrompts,1);
@@ -131,8 +131,17 @@ async function test(){
     await dispatch('visit',local+'/app');await readyPage(local+'/app');
     const page=active.view.webContents;
     assert.equal(await page.executeJavaScript('fetch("/json").then(r=>r.json()).then(b=>b.ok)'),true);
-    await page.executeJavaScript('document.querySelector("input").value="demo";document.querySelector("button").click()');
+    // Exercise user-initiated history, including Chromium's history-skip rules.
+    const point=await page.executeJavaScript(`(()=>{
+      document.querySelector('input').value='demo';
+      const b=document.querySelector('button'),r=b.getBoundingClientRect();
+      b.addEventListener('click',e=>window.trustedClick=e.isTrusted&&navigator.userActivation.isActive);
+      return {x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};
+    })()`);
+    for(const type of ['mouseDown','mouseUp'])page.sendInputEvent({type,...point,button:'left',clickCount:1});
     await readyPage(local+'/app/next');
+    assert.equal(await page.executeJavaScript('window.trustedClick'),true);
+    assert.equal(page.navigationHistory.canGoBack(),true);
     assert.equal(await page.executeJavaScript('localStorage.getItem("item")'),'demo');
     await dispatch('back');await readyPage(local+'/app');
     await dispatch('next');await readyPage(local+'/app/next');
