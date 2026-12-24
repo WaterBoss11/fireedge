@@ -103,10 +103,15 @@ async function test(){
   await wait(()=>js('!document.querySelector("#walletCheck").disabled'),'wallet module');
   await js('document.querySelector("#publicAddress").value="4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";document.querySelector("#walletCheck").click()');
   assert.ok(await js('!document.querySelector("#walletResult").hidden && document.querySelector("#walletCode").width>100 && document.querySelector("#walletCopy").disabled'));
+  assert.equal(await js('document.querySelector("#walletCode").hidden'),true);
   const resetWallet=()=>js('!document.querySelector("#walletText").value && !document.querySelector("#walletCode").width && document.querySelector("#walletCopy").disabled && !document.querySelector("#compared").checked && document.querySelector("#walletResult").hidden');
   const sampleAddress=await js('document.querySelector("#publicAddress").value');
   await js('document.querySelector("#compared").click()');
   assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
+  assert.equal(await js('document.querySelector("#walletCode").hidden'),false);
+  await js('document.querySelector("#compared").click()');
+  assert.ok(await js('document.querySelector("#walletCode").hidden && document.querySelector("#walletCopy").disabled'));
+  await js('document.querySelector("#compared").click()');
   await js('document.querySelector("#chain").value="BTC";document.querySelector("#chain").dispatchEvent(new Event("change"))');
   assert.ok(await resetWallet());
   assert.equal(await js('document.querySelector("#publicAddress").value.length'),0);

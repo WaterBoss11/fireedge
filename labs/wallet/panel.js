@@ -4,7 +4,11 @@ import qr from './qr.js';
 const id=name=>document.getElementById(name);
 const network=id('chain'), field=id('publicAddress'), status=id('walletStatus');
 const output=id('walletResult'), canvas=id('walletCode'), text=id('walletText');
+let checkedNetwork='',expiry;
 function clear(){
+  clearTimeout(expiry);
+  checkedNetwork='';
+  canvas.hidden=true;
   output.hidden=true;
   id('walletCopy').disabled=true;
   id('compared').checked=false;
@@ -23,7 +27,14 @@ function reset(){
   })[network.value];
 }
 network.onchange=reset;
-field.oninput=clear;
+function limitExposure(){
+  clearTimeout(expiry);
+  if(field.value)expiry=setTimeout(()=>{
+    reset();
+    status.textContent='Address cleared after two minutes. Check it again to share.';
+  },120000);
+}
+field.oninput=()=>{clear();limitExposure()};
 field.onpaste=e=>{
   const pasted=e.clipboardData?.getData('text/plain');
   if(!pasted||pasted.length>106||/[^A-Za-z0-9]/.test(pasted)){
@@ -42,12 +53,21 @@ id('walletCheck').onclick=()=>{
   context.fillStyle='black';
   for(let y=0;y<n;y++)for(let x=0;x<n;x++)if(code.isDark(y,x))context.fillRect((x+4)*scale,(y+4)*scale,scale,scale);
   text.value=data;
+  checkedNetwork=network.value;
   output.hidden=false;
+  limitExposure();
   status.textContent=network.selectedOptions[0].textContent+' · '+kind+' · Checksum passed';
 };
-id('compared').onchange=e=>{id('walletCopy').disabled=!e.target.checked};
+function current(){
+  return !output.hidden&&checkedNetwork===network.value&&text.value===field.value&&!!check(network.value,text.value);
+}
+id('compared').onchange=e=>{
+  if(!current()){reset();return}
+  canvas.hidden=id('walletCopy').disabled=!e.target.checked;
+  limitExposure();
+};
 id('walletCopy').onclick=()=>{
-  if(!id('compared').checked||output.hidden||text.value!==field.value||!check(network.value,text.value))return;
+  if(!id('compared').checked||canvas.hidden||!current()){reset();return}
   text.focus();text.select();
   let ok=false;try{ok=document.execCommand('copy')}catch{}
   status.textContent=ok?'Copied. Verify the complete address again after pasting.':'Press Ctrl+C to copy the selected address.';

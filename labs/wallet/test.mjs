@@ -33,3 +33,48 @@ assert.equal(check('BTC',witness('bc',1,20)),null);
 assert.equal(check('BTC',witness('tb',0,20)),null);
 assert.equal(check('LTC',b58(5)),null);
 console.log('PASS Wallet formats, network separation, checksum rejection, test networks and QR generation');
+
+// Check the inactivity timer in the actual panel module without sleeping in CI.
+// Neither OS clipboard nor a real profile is attached to this fixture.
+const controls=new Map(),clock=new Map();
+let nextTimer=0;
+function element(id){
+  if(!controls.has(id))controls.set(id,{value:'',focus(){},select(){}});
+  return controls.get(id);
+}
+globalThis.document={getElementById:element,execCommand(){throw Error('Unexpected clipboard access')}};
+globalThis.window={addEventListener(){}};
+element('chain').value='XMR';
+element('chain').selectedOptions=[{textContent:'Monero'}];
+element('walletCode').getContext=()=>({fillRect(){}});
+const realSet=globalThis.setTimeout,realClear=globalThis.clearTimeout;
+await load('panel.js');
+try{
+  globalThis.setTimeout=(callback,ms)=>{clock.set(++nextTimer,{callback,ms});return nextTimer};
+  globalThis.clearTimeout=id=>clock.delete(id);
+  element('publicAddress').value=example;
+  element('publicAddress').oninput();
+  element('walletCheck').onclick();
+  assert.equal(element('walletCode').hidden,true);
+  const confirm=element('compared');
+  confirm.checked=true;confirm.onchange({target:confirm});
+  assert.equal(element('walletCode').hidden,false);
+  assert.equal(element('walletCopy').disabled,false);
+  assert.equal(clock.size,1);
+  const task=[...clock.values()][0];
+  assert.equal(task.ms,120000);
+  task.callback();
+  assert.equal(element('walletCode').width,0);
+  assert.equal(element('walletCode').hidden,true);
+  assert.equal(element('walletCopy').disabled,true);
+  assert.equal(confirm.checked,false);
+  assert.equal(element('publicAddress').value,'');
+  assert.equal(element('walletText').value,'');
+  assert.equal(clock.size,0);
+  console.log('PASS Wallet QR confirmation, timer reset and two-minute expiry with simulated clock');
+}finally{
+  globalThis.setTimeout=realSet;
+  globalThis.clearTimeout=realClear;
+  delete globalThis.document;
+  delete globalThis.window;
+}

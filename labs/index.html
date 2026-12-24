@@ -41,14 +41,14 @@
       <div class="walletButtons"><button id="walletCheck" disabled>Check address</button><button id="walletClear">Clear</button></div>
       <p id="walletStatus" role="status"></p>
       <div id="walletResult" hidden>
-        <canvas id="walletCode" aria-label="QR code containing only the receiving address"></canvas>
+        <canvas hidden id="walletCode" aria-label="QR code containing only the receiving address"></canvas>
         <div>
           <textarea aria-label="Address encoded in QR" rows="4" readonly spellcheck="false" id="walletText"></textarea>
-          <label><input id="compared" type="checkbox">I checked the full address and network against my wallet.</label>
+          <label><input id="compared" type="checkbox">I verified the full address and network in my wallet. Show QR and enable copying.</label>
           <button id="walletCopy" disabled>Copy address</button>
         </div>
       </div>
-      <p>Checksums catch typing errors. They cannot prove ownership. The QR contains the address only. Clipboard history can retain copies.</p>
+      <p>Checksums catch typing errors. They cannot prove ownership. The QR contains only the address. This panel clears after two minutes. Clipboard history can retain copies.</p>
     </section>
     <div id="privacy" hidden>
       <button data-do="welcome">Import browser data <kbd>Ctrl Shift I</kbd></button>

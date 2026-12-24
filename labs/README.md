@@ -46,7 +46,7 @@ To build from a clean Windows checkout, install Node 24 and use PowerShell 7 to 
 
 ## FireEdge Wallet
 
-This branch includes an offline, receive-only panel for **test addresses**. Select the wallet icon in the toolbar, choose a network, paste a public address and select **Check address**. Compare every character and the network with your external wallet. The QR contains just the address. Ownership, funds and network availability are never verified. The panel cannot sign, send, generate keys, check balances or confirm receipts.
+This branch includes an offline, receive-only panel for **test addresses**. Select the wallet icon in the toolbar, choose a network, paste a public address and select **Check address**. Compare every character and the network with your external wallet. Check the confirmation box to display the QR and enable copying. The panel clears after two minutes of inactivity. The QR contains just the address. Ownership, funds and network availability are never verified. The panel cannot sign, send, generate keys, check balances or confirm receipts.
 
 - Monero mainnet accepts standard, subaddress and integrated formats. Prefer a fresh subaddress.
 - Bitcoin accepts Base58Check, SegWit v0 and Taproot. Litecoin accepts L, M and ltc1q. Dogecoin accepts Base58Check. Ethereum requires EIP-55. EVM addresses can be identical on different networks.
