@@ -16,12 +16,19 @@ static class Library {
         Application.SetCompatibleTextRenderingDefault(false);
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
-        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FoxEdge Labs");
+#if STORE
+        const string directory="FoxEdge Labs Store";
+#else
+        const string directory="FoxEdge Labs";
+#endif
+        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),directory);
         Directory.CreateDirectory(root);
+#if !STORE
         if(args.Length==1 && args[0]=="tor"){
             using(var window=new TorWindow(root))window.ShowDialog();
             return 0;
         }
+#endif
         string file=Path.Combine(root,"Library.dpapi");
         try {
             using(var lease=new FileStream(file+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){

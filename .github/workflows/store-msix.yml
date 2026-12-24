@@ -1,0 +1,53 @@
+name: Validate FoxEdge Labs Store package
+on:
+  push:
+    branches: [test/store-labs-msix]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Build Windows app and validate the MSIX with a test identity
+        shell: pwsh
+        run: |
+          . ./labs/build.ps1 -Store
+          & ./store/package.ps1 -TestIdentity
+      - name: Run the two-launch browser test and capture listing screenshots
+        shell: pwsh
+        run: |
+          $dest="$PWD\dist\FoxEdge-Labs"
+          $Store=$true
+          $compiler="$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe"
+          $common=@('/nologo','/platform:x64','/codepage:65001','/optimize+','/define:STORE',
+            '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.Net.Http.dll',
+            '/reference:System.Runtime.Serialization.dll','/reference:System.Security.dll',
+            'desktop\ChromeImport.cs','desktop\ImportWindow.cs')
+          . ./labs/test.ps1
+          Add-Type -AssemblyName System.Drawing
+          $shots=Get-ChildItem dist\run.log.*.png
+          if($shots.Count -ne 4){throw 'Expected four screenshots'}
+          foreach($shot in $shots){
+            $image=[Drawing.Image]::FromFile($shot.FullName)
+            try{
+              if($image.Width -lt 1366 -or $image.Height -lt 768){throw 'Screen capture too small'}
+              Write-Host "PASS $($shot.Name) $($image.Width)x$($image.Height)"
+            }finally{$image.Dispose()}
+          }
+      - name: Keep only listing images, no test packages or certificates
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-Labs-Store-images
+          path: |
+            dist/run.log.*.png
+            dist/StoreIcon.png
+          if-no-files-found: error
+          retention-days: 30
+      - name: Check an isolated local signature and launch the packaged browser
+        shell: powershell
+        run: ./store/test-package.ps1

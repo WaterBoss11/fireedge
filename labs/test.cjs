@@ -29,8 +29,10 @@ async function test(){
   log('Chromium '+process.versions.chrome+' / Electron '+process.versions.electron);
   if(process.env.LABS_PASS==='1'){
     await wait(()=>wiz('querySelectorAll(".option").length===3'),'first run');
+    if(storeBuild)win.setContentSize(1440,900);
     await click('.option');await sleep(1000);
     const shot=await win.webContents.capturePage();
+    if(storeBuild)fs.writeFileSync(process.env.LABS_LOG+'.welcome.png',shot.toPNG());
     fs.writeFileSync(process.env.LABS_LOG+'.jpg',shot.resize({width:880}).toJPEG(75));
     await click('.option:nth-child(2)');await sleep(150);await click('.option:nth-child(3)');await sleep(150);await click('#next');await sleep(300);
     await click('.option');
@@ -47,6 +49,17 @@ async function test(){
     assert.ok(!fs.readFileSync(path.join(root,'Library.dpapi')).includes('private-demo'));
     await click('#next');await wait(()=>!panel,'finish');
     log('Welcome, category selection, native preview, explicit commit and DPAPI passed');
+    if(storeBuild){
+      await sleep(500);
+      fs.writeFileSync(process.env.LABS_LOG+'.home.png',(await win.webContents.capturePage()).toPNG());
+      await homeJS('document.getElementById("tune").click()');
+      await sleep(420);
+      fs.writeFileSync(process.env.LABS_LOG+'.shortcuts.png',(await win.webContents.capturePage()).toPNG());
+      await homeJS('document.getElementById("settings").close()');
+      await dispatch('privacy');await sleep(420);
+      fs.writeFileSync(process.env.LABS_LOG+'.settings.png',(await win.webContents.capturePage()).toPNG());
+      await dispatch('back');await sleep(150);
+    }
     await homeJS('pinSite({title:"Test link",url:"'+local+'/set"})');
     await homeJS('document.querySelector("#edit").requestSubmit()');
   }else{

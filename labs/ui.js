@@ -50,6 +50,7 @@ function showList(){
 $('#search').oninput=showList;
 fox.onChange(async s=>{
   const prev=last;last=s;
+  if(s.storeBuild&&!prev)$('[data-do=tor]').firstChild.textContent='About Tor Browser ';
   if(document.activeElement!==addr||s.current!==prev?.current||s.url!==prev?.url)addr.value=s.url;
   if(JSON.stringify(s.tabs)!==JSON.stringify(prev?.tabs)||prev?.current!==s.current){
     const tabs=$('#tabs');tabs.replaceChildren();

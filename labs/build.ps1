@@ -1,4 +1,5 @@
 # From the repository root on a fresh Windows x64 checkout.
+param([switch]$Store)
 $ErrorActionPreference='Stop'
 $version='45.8.2'
 $hash='995589212d0daceb6e37e828dcc565765c343aba9bf2b7acbc4f912c8b1be3b3'
@@ -24,6 +25,11 @@ $common=@('/nologo','/platform:x64','/codepage:65001','/optimize+','/win32icon:d
   '/reference:System.Drawing.dll','/reference:System.Windows.Forms.dll','/reference:System.Net.Http.dll',
   '/reference:System.Runtime.Serialization.dll','/reference:System.Security.dll',
   'desktop\ChromeImport.cs','desktop\ImportWindow.cs','desktop\TorWindow.cs')
+if($Store){
+  $common=@($common | Where-Object {$_ -ne 'desktop\TorWindow.cs'})+@('/define:STORE')
+  Copy-Item store\PRIVACY.md "$folder\PRIVACY.md"
+  Set-Content "$folder\store-build.json" '{"store":true}'
+}
 & $compiler /target:winexe "/out:$folder\Library.exe" @common labs\Library.cs
 if($LASTEXITCODE){throw 'Library compilation failed'}
 if(Get-ChildItem $dest -Recurse -Filter '*WebView2*'){throw 'Unexpected WebView2 file'}

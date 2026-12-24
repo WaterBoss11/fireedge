@@ -5,8 +5,9 @@ const {webAddress,destination,onionInput}=require('./newtab/address.js');
 const library=require('./import.cjs');
 app.enableSandbox();
 app.setName('FoxEdge Labs');
-const root=path.join(process.env.LOCALAPPDATA,'FoxEdge Labs');
-const existing=fs.existsSync(path.join(process.env.LOCALAPPDATA,'FoxEdge','DesktopProfile'));
+const storeBuild=fs.existsSync(path.join(__dirname,'store-build.json'));
+const root=path.join(process.env.LOCALAPPDATA,storeBuild?'FoxEdge Labs Store':'FoxEdge Labs');
+const existing=!storeBuild&&fs.existsSync(path.join(process.env.LOCALAPPDATA,'FoxEdge','DesktopProfile'));
 fs.mkdirSync(path.join(root,'Profile'),{recursive:true});
 app.setPath('userData',path.join(root,'Profile'));
 app.setPath('sessionData',app.getPath('userData'));
@@ -46,7 +47,7 @@ function notify(){
   const w=active.view?.webContents;
   win.webContents.send('state',{
     tabs:tabs.map(t=>({id:t.id,title:t.title})),current:active.id,
-    home:!w,panel,url:active.url,error:active.error,
+    home:!w,storeBuild,panel,url:active.url,error:active.error,
     canBack:!!w,canNext:!!w?.navigationHistory.canGoForward()||!!active.forward,
     recording:!fs.existsSync(optout),locked,
     downloads:panel==='downloads'?downloads:[],maximized:win.isMaximized()
@@ -188,7 +189,16 @@ async function dispatch(name,value){
       else{fs.rmSync(historyFile,{force:true});fs.rmSync(historyFile+'.tmp',{force:true});visits=[];closed.length=0;locked=false}
       notify();return true;
     }
-    case 'library':case 'tor':{const url=await library.show(name);if(valid(url))tab(url);break}
+    case 'tor':
+      if(storeBuild){
+        const answer=await dialog.showMessageBox(win,{message:'Tor Browser is a separate application. This preview does not install it or route tabs through Tor.',
+          detail:'Open the Tor Project website over your normal internet connection? No site address or other tabs will be forwarded.',
+          buttons:['Cancel','Visit website'],defaultId:0,cancelId:0});
+        if(answer.response===1)tab('https://www.torproject.org/');
+        break;
+      }
+      // The standalone edition includes the existing optional component dialog.
+    case 'library':{const url=await library.show(name);if(valid(url))tab(url);break}
     case 'pick':case 'drop':case 'commit':if(panel==='welcome')return library.request(name,value);break;
     case 'finish':if(panel==='welcome'){fs.writeFileSync(welcome,'1');display(t)}break;
   }
