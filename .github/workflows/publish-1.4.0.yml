@@ -1,0 +1,102 @@
+name: FoxEdge Desktop 1.4.0
+on:
+  push:
+    branches: ['release/desktop-1.4.0']
+    paths: ['.github/workflows/publish-1.4.0.yml']
+permissions:
+  contents: read
+env:
+  SOURCE: '502f340fb3f91b17659fce118993485aa65991ad'
+jobs:
+  windows:
+    if: github.repository == 'WaterBoss11/fireedge'
+    strategy:
+      fail-fast: false
+      matrix:
+        prior: ['1.2.0', '1.2.1', '1.3.0', '1.3.1']
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: ${{ env.SOURCE }}
+          persist-credentials: false
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Verify Windows setup and upgrade
+        env:
+          PRIOR: ${{ matrix.prior }}
+          FOXEDGE_COMPONENT_TEST: ${{ matrix.prior == '1.3.1' && '1' || '0' }}
+          FOXEDGE_UPDATE_TEST: ${{ matrix.prior == '1.3.1' && '1' || '0' }}
+        run: |
+          curl.exe -fsSL --retry 3 "https://github.com/WaterBoss11/fireedge/releases/download/v$env:PRIOR/FoxEdge-Setup.exe" -o prior.exe
+          if ($LASTEXITCODE) {throw 'Download failed'}
+          node desktop/build.cjs --smoke --upgrade-from prior.exe
+      - name: Keep the installer tested with 1.3.1
+        if: matrix.prior == '1.3.1'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: tested-installer
+          path: |
+            dist/standalone/FoxEdge-Setup.exe
+            dist/standalone/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 2
+  release:
+    needs: windows
+    permissions:
+      contents: write
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: tested-installer
+          path: dist/standalone
+      - name: Publish the checked files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo=WaterBoss11/fireedge
+          test "$(gh api "repos/$repo/commits/main" --jq .sha)" = "$SOURCE"
+          test "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" = v1.3.1
+          cd dist/standalone
+          grep -Eq "^[a-f0-9]{64}  FoxEdge-Setup[.]exe$" SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 1
+          sha256sum -c SHA256SUMS.txt
+          cat > notes.md <<'END'
+          ## FoxEdge 1.4.0 for Windows
+
+          Close FoxEdge and run **FoxEdge-Setup.exe**. This updates the stable desktop app in place. If you used FoxEdge Preview, that profile remains separate.
+
+          **New Tor window** · Press **Ctrl+Shift+P** or choose **Settings → New Tor window**. The first time, choose **Install & open** to download Tor Browser 16.0.4 from the Tor Project (about 127 MB) using your normal connection. FoxEdge checks the current version and package hash before installation. If the version changes, use an updated FoxEdge installer or [get Tor Browser directly](https://www.torproject.org/download/).
+
+          Connect in the separate Tor Browser window before entering an onion address. Ordinary FoxEdge tabs and other applications keep their normal connection. FoxEdge blocks onion addresses in its normal search fields. Keep Tor Browser up to date with its own prompts.
+
+          **Update checks** · Open **Settings → Updates** for **Check now**. Automatic checks are optional and off by default. When enabled, FoxEdge checks GitHub at startup and every 30 minutes while open. GitHub sees the connection IP. No device ID, remote control or silent installation. To update, download the installer, verify it in Settings, close FoxEdge and run it.
+
+          Windows 10/11 x64 · .NET Framework 4.8 · WebView2 Evergreen. The installer is unsigned and Windows may show a publisher warning.
+          END
+          gh release create v1.4.0 FoxEdge-Setup.exe SHA256SUMS.txt --repo "$repo" --target "$SOURCE" --draft --title 'FoxEdge Desktop 1.4.0 | Tor Browser and update checks' --notes-file notes.md
+          id=$(gh api "repos/$repo/releases" --jq '.[] | select(.tag_name=="v1.4.0" and .draft) | .id')
+          for name in FoxEdge-Setup.exe SHA256SUMS.txt; do
+            hash=$(sha256sum "$name" | cut -d' ' -f1)
+            remote=$(gh api "repos/$repo/releases/$id" --jq ".assets[] | select(.name==\"$name\") | .digest")
+            test "$remote" = "sha256:$hash"
+          done
+          gh release edit v1.4.0 --repo "$repo" --draft=false --latest
+      - name: Test public download links
+        shell: bash
+        run: |
+          set -euo pipefail
+          url=https://github.com/WaterBoss11/fireedge/releases/latest/download
+          for i in 1 2 3 4 5 6; do
+            if curl -fsSL "$url/FoxEdge-Setup.exe" -o FoxEdge-Setup.exe &&
+               curl -fsSL "$url/SHA256SUMS.txt" -o SHA256SUMS.txt &&
+               cmp dist/standalone/SHA256SUMS.txt SHA256SUMS.txt &&
+               sha256sum -c SHA256SUMS.txt; then exit 0; fi
+            sleep 5
+          done
+          exit 1
