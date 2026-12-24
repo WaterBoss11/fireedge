@@ -137,8 +137,19 @@ internal sealed partial class Browser {
                             catch(System.ComponentModel.Win32Exception){continue;}
                             seen=true;
                             Note("Official Tor Browser window opened without any supplied URL");
-                            app.CloseMainWindow();
-                            if(!await Task.Run(()=>app.WaitForExit(15000)))throw new Exception("Tor window did not close");
+                            // Wait for first-run browser initialization before posting WM_CLOSE.
+                            await Task.Delay(6500);
+                            app.Refresh();
+                            if(app.HasExited || app.MainWindowHandle==IntPtr.Zero || !app.Responding)
+                                throw new Exception("Tor Browser window did not become ready");
+                            Note("Ready: "+app.MainWindowTitle);
+                            for(int attempt=0;attempt<3 && !app.HasExited;attempt++){
+                                app.Refresh();
+                                if(app.MainWindowHandle!=IntPtr.Zero)app.CloseMainWindow();
+                                if(await Task.Run(()=>app.WaitForExit(8000)))break;
+                            }
+                            if(!app.HasExited)throw new Exception("Tor window did not close");
+                            Note("Tor Browser closed normally");
                         }
                     }
                 }
