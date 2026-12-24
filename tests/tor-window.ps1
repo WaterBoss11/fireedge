@@ -131,3 +131,5 @@ try {
 } finally {
     Write-Output "Samples=$samples browserLoopbackObservations=$local browserExternalObservations=$external torExternalObservations=$relay onionCacheHits=$dns"
 }
+
+Write-Output 'LIVE_CHECK_OK'

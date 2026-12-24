@@ -153,11 +153,20 @@ internal sealed partial class Browser {
                             if(Environment.GetEnvironmentVariable("FOXEDGE_LIVE_TEST")=="1"){
                                 var script=new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
                                     @"-NoProfile -NonInteractive -STA -File tests\tor-window.ps1 -WindowProcess "+app.Id){
-                                    UseShellExecute=false,CreateNoWindow=true
+                                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
                                 };
                                 using(var test=System.Diagnostics.Process.Start(script)){
+                                    var reader=test.StandardOutput.ReadToEndAsync();
                                     if(!await Task.Run(()=>test.WaitForExit(235000)))throw new Exception("Live check timeout");
                                     liveResult=test.ExitCode;
+                                    string evidence=await reader;
+                                    foreach(string line in evidence.Split('\n')){
+                                        if(line.StartsWith("Samples=") || line.StartsWith("Tor Project positive") ||
+                                           line.StartsWith("Tor check shows") || line.StartsWith("Official Tor Project onion") ||
+                                           line.StartsWith("Final host matches") || line.StartsWith("Local fixture reports"))
+                                            Note(line.Trim());
+                                    }
+                                    if(!evidence.Contains("LIVE_CHECK_OK"))liveResult=1;
                                 }
                             }
                             for(int attempt=0;attempt<3 && !app.HasExited;attempt++){

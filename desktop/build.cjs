@@ -155,7 +155,6 @@ if (process.argv.includes('--smoke')) {
     try {
       execFileSync(path.resolve(app, 'Smoke.exe'), [log], {
         windowsHide: true,
-        stdio: process.env.FOXEDGE_LIVE_TEST === '1' ? 'inherit' : 'pipe',
         timeout: process.env.FOXEDGE_COMPONENT_TEST === '1' ? 390000 : 45000,
       });
     } finally {
@@ -166,12 +165,15 @@ if (process.argv.includes('--smoke')) {
   for (const name of ['smoke.txt', 'reopen.txt']) smoke(payload, dir, name);
   if (process.argv.includes('--upgrade-from')) {
     const old = path.resolve(process.argv[process.argv.indexOf('--upgrade-from') + 1]);
-    const recent = digest(old) === 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7' ||
+    const recent = digest(old) === '5cd842e7d64abda502c255136ee6ed12dda9fed2e99fa351b8e5b2407e77ccf2' ||
+      digest(old) === 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7' ||
       digest(old) === '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759';
     if (!recent) assert.equal(digest(old), '69f87cb7f599b52ff22630db1c99662196767f1ae931633828f409cfc6dad8df');
     const root = path.resolve(dir, 'upgrade-check');
     const app = path.join(root, 'Local', recent ? 'App' : '1.2.0');
     run(old, ['--extract', app]);
+    // The optional Tor component was tested on the fresh profile above.
+    delete process.env.FOXEDGE_COMPONENT_TEST;
     const probe = path.join(app, 'Smoke.exe');
     fs.copyFileSync(payload + '/Smoke.exe', probe);
     smoke(app, root, 'smoke.txt');

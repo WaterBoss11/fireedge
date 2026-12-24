@@ -5,6 +5,7 @@ on:
     branches: [test/tor-window-privacy]
 permissions:
   contents: read
+  actions: read
 jobs:
   windows:
     runs-on: windows-2022
@@ -14,8 +15,32 @@ jobs:
         with:
           persist-credentials: false
       - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
-      - name: Test the isolated preview, first use and restart
+      - name: Check the known earlier Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51566776993 -n FoxEdge-Preview-Windows-x64 -D old
+          if ($LASTEXITCODE -or (Get-FileHash old/FoxEdge-Preview-Setup.exe).Hash -ne '5cd842e7d64abda502c255136ee6ed12dda9fed2e99fa351b8e5b2407e77ccf2') {throw 'Unexpected test installer'}
+      - name: Verify Tor Browser, privacy and preview upgrade
         env:
           FOXEDGE_COMPONENT_TEST: '1'
           FOXEDGE_LIVE_TEST: '1'
-        run: node desktop/build.cjs --smoke
+        run: node desktop/build.cjs --smoke --upgrade-from old/FoxEdge-Preview-Setup.exe
+      - name: Prepare the separate preview installer
+        shell: pwsh
+        run: |
+          cd dist/standalone
+          $hash = (Get-FileHash FoxEdge-Setup.exe).Hash.ToLowerInvariant()
+          if ((Get-Content SHA256SUMS.txt -Raw).Trim() -ne "$hash  FoxEdge-Setup.exe") {throw 'Checksum mismatch'}
+          Rename-Item FoxEdge-Setup.exe FoxEdge-Preview-Setup.exe
+          "$hash  FoxEdge-Preview-Setup.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - name: Save Windows test build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-Preview-Windows-x64
+          path: |
+            dist/standalone/FoxEdge-Preview-Setup.exe
+            dist/standalone/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

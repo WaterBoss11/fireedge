@@ -2,9 +2,15 @@
 
 This branch is a test build. The [public 1.3.1 release](https://github.com/WaterBoss11/fireedge/releases/tag/v1.3.1) stays separate. The preview uses a fresh profile and a separate Start menu shortcut.
 
-1. Sign in to GitHub and open the latest successful [Windows preview run](https://github.com/WaterBoss11/fireedge/actions/workflows/windows.yml?query=branch%3Afeature%2Ftor-browser-launcher).
+1. Sign in to GitHub and open the latest successful [Windows preview run](https://github.com/WaterBoss11/fireedge/actions/workflows/windows.yml?query=branch%3Atest%2Ftor-window-privacy).
 2. Download **FoxEdge-Preview-Windows-x64** under **Artifacts**. Unzip it and check the installer against the SHA-256 value in the build log. The preview installer is unsigned.
 3. Run **FoxEdge-Preview-Setup.exe** and open **FoxEdge Preview** from Start.
+
+## What the privacy test covers
+
+On the disposable Windows runner, the live test opens the official Tor Browser window, clicks Connect and visits the Tor Project checker and its published onion homepage. It compares the runner's direct and Tor-facing addresses in memory, verifies the final hostname and checks whether a local page can access the WebRTC peer API. It samples TCP connections and the Windows DNS cache. No addresses are written to the test report.
+
+This is a limited integration check. Short connections, other protocols and conditions on your network can differ. The live script only runs on GitHub-hosted test machines and is excluded from the installer. Your installation does not report usage or run these tests.
 
 ## Using onion sites
 
