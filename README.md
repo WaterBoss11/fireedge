@@ -1,12 +1,28 @@
-# FoxEdge
+# FoxEdge for Windows
 
-I wanted a black new tab with just my shortcuts and a search box. I also wanted YouTube to remember where I was when a video reloaded at 0:00. FoxEdge does both in its own Windows app.
+A black new tab with your shortcuts, YouTube playback recovery and a separate Tor Browser window when you need one.
 
-**[Download FoxEdge for Windows x64](https://github.com/WaterBoss11/fireedge/releases/latest/download/FoxEdge-Setup.exe)** · [Checksums](https://github.com/WaterBoss11/fireedge/releases/latest/download/SHA256SUMS.txt) · [Wallpaper](docs/foxedge.png)
+**[Download FoxEdge for Windows x64](https://github.com/WaterBoss11/fireedge/releases/latest/download/FoxEdge-Setup.exe)** · [Checksums](https://github.com/WaterBoss11/fireedge/releases/latest/download/SHA256SUMS.txt) · [Release notes](https://github.com/WaterBoss11/fireedge/releases/latest) · [Wallpaper](docs/foxedge.png)
 
-Run **FoxEdge-Setup.exe** once. It opens FoxEdge and adds **FoxEdge Desktop** to Start. No Developer mode, folder picker or admin access required.
+Close FoxEdge and run **FoxEdge-Setup.exe**. Setup opens FoxEdge and adds **FoxEdge Desktop** to Start. Windows may warn about the unsigned installer. No admin access or Developer mode needed.
 
-**Updating from 1.2.x or 1.3.0?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
+Moving from 1.2.x or 1.3.x? Install 1.4.0 once using the download above. Your stable profile stays in place. Anyone who tried **FoxEdge Preview** can keep it alongside the public version. The two profiles stay separate.
+
+## Updates
+
+Open **Settings → Updates → Check now**. To get notifications, enable **Check GitHub at startup and every 30 minutes while open**. It starts off. The Settings icon changes when an update is available. Closing FoxEdge stops the checks.
+
+Choose **Download** to open the versioned GitHub installer link in your default browser. Choose **Verify file** and select the downloaded file to compare its SHA-256 against GitHub’s release metadata. If it matches, close FoxEdge and run the installer. The check verifies the download against GitHub, and the installer remains unsigned.
+
+Checks use a normal HTTPS connection to GitHub, even with a Tor window open. GitHub sees the requesting IP address. The checker sends no unique ID, login, history or privacy report. There is no remote control channel or automatic installation.
+
+## Using onion sites
+
+Press **Ctrl+Shift+P** or use **Settings → New Tor window**. Choose **Install & open** on first use. This contacts the Tor Project through your regular connection for the release metadata and the official Windows portable installer (about 127 MB). It checks the exact version and SHA-256 before installing the unmodified package. If the current version has changed, FoxEdge stops the new installation. Use an updated build or [download Tor Browser directly](https://www.torproject.org/download/).
+
+Wait for Tor Browser to connect. Choose **Connect** if prompted, then type your address in that window. FoxEdge passes no URL, saved login, cookies or browsing history. Normal FoxEdge tabs stay on WebView2. The address bar and new tab reject .onion input without submitting it to search. Only the Tor Browser window uses Tor. This does not provide a system VPN.
+
+Keep Tor Browser up to date with its own update prompts. Read the [security levels guide](https://support.torproject.org/tor-browser/features/security-levels/) before selecting Safest. Some sites need features that Safest disables. FoxEdge is independent of the Tor Project.
 
 ![FoxEdge new tab with Google search and four shortcuts on a black background](docs/new-tab.png)
 
@@ -24,6 +40,7 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 and the [Microsoft WebVi
 | Import from Chrome or find a saved item | Ctrl+Shift+I |
 | Downloads | Ctrl+J |
 | Settings | Ctrl+, |
+| Tor Browser window | Ctrl+Shift+P |
 | Last unfinished video | Ctrl+Shift+Y |
 | Return home | Alt+Home |
 
@@ -39,9 +56,9 @@ The report contains no IP, device ID, browsing history, passwords or URLs. FoxEd
 
 ### Installation folders
 
-New installs go in `%LOCALAPPDATA%\FoxEdge\Desktop\App`. Upgrades keep the original `Desktop\1.2.0` path so WebView2 can find your saved data. Setup backs up the old app in a sibling folder and stops if it finds unrecognized changes.
+FoxEdge lives under `%LOCALAPPDATA%\FoxEdge`. The application, the ordinary profile and the Tor Browser component are in separate subfolders called **Desktop**, **DesktopProfile** and **Tor Browser**.
 
-To uninstall, close FoxEdge and remove the app folder and the **FoxEdge Desktop** Start menu shortcut. The separate `%LOCALAPPDATA%\FoxEdge\DesktopProfile` folder holds local site data, sign-ins and preferences. Delete it only if you want to erase that data.
+To uninstall, close FoxEdge and Tor Browser. Remove the **FoxEdge Desktop** Start menu shortcut and the app folder. Keep **DesktopProfile** and **Tor Browser** if you want to preserve their data. Deleting either folder erases that profile.
 
 <details>
 <summary>Prefer the original extension inside regular Microsoft Edge?</summary>
@@ -103,11 +120,15 @@ FoxEdge opens a fresh tab on startup. To find your last unfinished video, click 
 
 Resume runs on `www.youtube.com`. It stores the video ID, playback position, pause state and save time locally. Anyone with access to your browser profile could see that history. Cleanup keeps the latest 100 videos and drops entries after 30 days. To erase them sooner, pause playback and choose **Clear progress** in the popup, then confirm.
 
+## Privacy checks in the test build
+
+The [Windows privacy test](https://github.com/WaterBoss11/fireedge/actions/runs/51568378245) exercised the Tor Browser component on a disposable runner. It compared the runner’s public IP with the one reported through Tor, checked the final onion hostname, tested WebRTC API availability and sampled TCP connections and the Windows DNS cache. It cannot verify your own network. The test script is excluded from the installer.
+
 ## Working on it
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from [1.2.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0), [1.2.1](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.1) or [1.3.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.3.0). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. Use `FOXEDGE_UPDATE_TEST=1` for a live read of the public GitHub release feed. Add `--upgrade-from path/to/FoxEdge-Setup.exe` for a checked upgrade from 1.2.0, 1.2.1, 1.3.0 or 1.3.1. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

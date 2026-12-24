@@ -23,4 +23,5 @@ jobs:
         env:
           FOXEDGE_COMPONENT_TEST: '1'
           FOXEDGE_UPDATE_TEST: '1'
+          FOXEDGE_LIVE_TEST: '1'
         run: node desktop/build.cjs --smoke --upgrade-from prior.exe

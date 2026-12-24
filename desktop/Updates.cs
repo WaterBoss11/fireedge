@@ -18,12 +18,16 @@ internal sealed class Updates : IDisposable {
     const string Downloads="https://github.com/WaterBoss11/fireedge/releases/download/v";
     internal static readonly Version Current=new Version(typeof(Updates).Assembly.GetName().Version.ToString(3));
     [DataContract] sealed class Asset {
-        [DataMember] public string name, state, digest, browser_download_url;
+        [DataMember(IsRequired=true)] public string name {get;set;}
+        [DataMember(IsRequired=true)] public string state {get;set;}
+        [DataMember(IsRequired=true)] public string digest {get;set;}
+        [DataMember(IsRequired=true)] public string browser_download_url {get;set;}
     }
     [DataContract] sealed class Entry {
-        [DataMember(IsRequired=true)] public string tag_name;
-        [DataMember(IsRequired=true)] public bool draft, prerelease;
-        [DataMember(IsRequired=true)] public Asset[] assets;
+        [DataMember(IsRequired=true)] public string tag_name {get;set;}
+        [DataMember(IsRequired=true)] public bool draft {get;set;}
+        [DataMember(IsRequired=true)] public bool prerelease {get;set;}
+        [DataMember(IsRequired=true)] public Asset[] assets {get;set;}
     }
     internal sealed class Release {
         internal readonly Version Number;
@@ -109,7 +113,7 @@ internal sealed class Updates : IDisposable {
                 Available=release.Number>Current?release:null;
                 Status=Available==null?"FoxEdge "+Current+" is up to date.":"Version "+Available.Number+" is available.";
             }catch(Exception){
-                if(!cancel.IsCancellationRequested)Status="Unable to check GitHub. Try again later.";
+                if(!cancel.IsCancellationRequested){Available=null;Status="Unable to check GitHub. Try again later.";}
             }finally{pending=null;Refresh();}
         }
     }
