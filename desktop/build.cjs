@@ -155,7 +155,7 @@ if (process.argv.includes('--smoke')) {
     try {
       execFileSync(path.resolve(app, 'Smoke.exe'), [log], {
         windowsHide: true,
-        timeout: 45000,
+        timeout: process.env.FOXEDGE_COMPONENT_TEST === '1' ? 180000 : 45000,
       });
     } finally {
       if (fs.existsSync(log)) console.log(fs.readFileSync(log, 'utf8'));

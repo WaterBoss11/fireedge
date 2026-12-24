@@ -1,12 +1,18 @@
-# FoxEdge
+# FoxEdge Preview for Windows
 
-I wanted a black new tab with just my shortcuts and a search box. I also wanted YouTube to remember where I was when a video reloaded at 0:00. FoxEdge does both in its own Windows app.
+This branch is a test build. The [public 1.3.1 release](https://github.com/WaterBoss11/fireedge/releases/tag/v1.3.1) stays separate. The preview uses a fresh profile and a separate Start menu shortcut.
 
-**[Download FoxEdge for Windows x64](https://github.com/WaterBoss11/fireedge/releases/latest/download/FoxEdge-Setup.exe)** · [Checksums](https://github.com/WaterBoss11/fireedge/releases/latest/download/SHA256SUMS.txt) · [Wallpaper](docs/foxedge.png)
+1. Sign in to GitHub and open the latest successful [Windows preview run](https://github.com/WaterBoss11/fireedge/actions/workflows/windows.yml?query=branch%3Afeature%2Ftor-browser-launcher).
+2. Download **FoxEdge-Preview-Windows-x64** under **Artifacts**. Unzip it and check the installer against the SHA-256 value in the build log. The preview installer is unsigned.
+3. Run **FoxEdge-Preview-Setup.exe** and open **FoxEdge Preview** from Start.
 
-Run **FoxEdge-Setup.exe** once. It opens FoxEdge and adds **FoxEdge Desktop** to Start. No Developer mode, folder picker or admin access required.
+## Using onion sites
 
-**Updating from 1.2.x or 1.3.0?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
+Press **Ctrl+Shift+P** or use **Settings → New Tor window**. Choose **Install & open** on first use. This contacts the Tor Project through your regular connection for the release metadata and the official Windows portable installer (about 127 MB). It checks the exact version and SHA-256 before installing the unmodified package. If the current version has changed, this preview stops the new installation. Use an updated build or [download Tor Browser directly](https://www.torproject.org/download/).
+
+Wait for Tor Browser to connect. Choose **Connect** if prompted, then type your address in that window. The preview passes no URL, saved login, cookies or browsing history. Normal FoxEdge tabs stay on WebView2. The address bar and new tab reject .onion input without submitting it to search. Only the Tor Browser window uses Tor. This does not provide a system VPN.
+
+Keep Tor Browser up to date with its own update prompts. Read the [security levels guide](https://support.torproject.org/tor-browser/features/security-levels/) before selecting Safest. Some sites need features that Safest disables. FoxEdge is independent of the Tor Project.
 
 ![FoxEdge new tab with Google search and four shortcuts on a black background](docs/new-tab.png)
 
@@ -24,6 +30,7 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 and the [Microsoft WebVi
 | Import from Chrome or find a saved item | Ctrl+Shift+I |
 | Downloads | Ctrl+J |
 | Settings | Ctrl+, |
+| Tor Browser window | Ctrl+Shift+P |
 | Last unfinished video | Ctrl+Shift+Y |
 | Return home | Alt+Home |
 
@@ -39,9 +46,9 @@ The report contains no IP, device ID, browsing history, passwords or URLs. FoxEd
 
 ### Installation folders
 
-New installs go in `%LOCALAPPDATA%\FoxEdge\Desktop\App`. Upgrades keep the original `Desktop\1.2.0` path so WebView2 can find your saved data. Setup backs up the old app in a sibling folder and stops if it finds unrecognized changes.
+The preview lives under `%LOCALAPPDATA%\FoxEdgePreview`. The application, the ordinary profile and the Tor Browser component are in separate subfolders called **Desktop**, **DesktopProfile** and **Tor Browser**.
 
-To uninstall, close FoxEdge and remove the app folder and the **FoxEdge Desktop** Start menu shortcut. The separate `%LOCALAPPDATA%\FoxEdge\DesktopProfile` folder holds local site data, sign-ins and preferences. Delete it only if you want to erase that data.
+To remove the preview, close both windows and remove the **FoxEdge Preview** Start menu shortcut. Delete the preview folder only if you also want to erase the preview's profiles and any saved data. Leave the stable FoxEdge folder alone.
 
 <details>
 <summary>Prefer the original extension inside regular Microsoft Edge?</summary>
@@ -82,7 +89,7 @@ Open the same panel to search, open a site or remove an entry. Select **View log
 
 FoxEdge reads only the files you choose. It accepts HTTP and HTTPS sites, skips unsupported rows and keeps the first login per site and username. Limits are 16 MB per CSV, 64 MB per HTML or JSON file and 100,000 items total. Cookies, active sessions, passkeys, cards, address autofill and extensions stay in Chrome. You'll need to sign in again.
 
-The saved library is in `%LOCALAPPDATA%\FoxEdge\DesktopProfile\ChromeImports.dpapi`. FoxEdge uses [Windows data protection](https://learn.microsoft.com/en-us/dotnet/standard/security/how-to-use-data-protection) for your current account. Anyone using your unlocked account can view your logins. Encryption on disk cannot protect against malware running as you. The importer never uploads your files.
+The saved library is in `%LOCALAPPDATA%\FoxEdgePreview\DesktopProfile\ChromeImports.dpapi`. FoxEdge uses [Windows data protection](https://learn.microsoft.com/en-us/dotnet/standard/security/how-to-use-data-protection) for your current account. Anyone using your unlocked account can view your logins. Encryption on disk cannot protect against malware running as you. The importer never uploads your files.
 
 ## New tab
 
@@ -107,7 +114,7 @@ Resume runs on `www.youtube.com`. It stores the video ID, playback position, pau
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from [1.2.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0), [1.2.1](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.1) or [1.3.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.3.0). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

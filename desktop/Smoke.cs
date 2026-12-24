@@ -119,18 +119,30 @@ internal sealed partial class Browser {
             info.WorkingDirectory!=Path.GetDirectoryName(info.FileName))
             throw new Exception("Unexpected Tor launch data");
         if(!log.EndsWith("reopen.txt")){
-            using(var app=System.Diagnostics.Process.Start(info)){
-                if(app==null)throw new Exception("No Tor process");
-                for(int i=0;i<100;i++){
-                    await Task.Delay(250);
-                    app.Refresh();
-                    if(app.HasExited)throw new Exception("Tor Browser exited before showing a window");
-                    if(app.MainWindowHandle!=IntPtr.Zero)break;
+            using(var launch=System.Diagnostics.Process.Start(info)){
+                if(launch==null)throw new Exception("No Tor process");
+                bool seen=false;
+                for(int i=0;i<110 && !seen;i++){
+                    await Task.Delay(300);
+                    // Firefox can hand the window over to a child. Match only
+                    // the exact binary from this temporary test installation.
+                    foreach(var app in System.Diagnostics.Process.GetProcessesByName("firefox")){
+                        using(app){
+                            try{
+                                if(seen || app.MainWindowHandle==IntPtr.Zero ||
+                                   !String.Equals(app.MainModule.FileName,info.FileName,StringComparison.OrdinalIgnoreCase))continue;
+                                Note("Window for verified installation: "+app.MainWindowTitle);
+                                if(app.MainWindowTitle.IndexOf("Tor Browser",StringComparison.OrdinalIgnoreCase)<0)continue;
+                            }catch(InvalidOperationException){continue;}
+                            catch(System.ComponentModel.Win32Exception){continue;}
+                            seen=true;
+                            Note("Official Tor Browser window opened without any supplied URL");
+                            app.CloseMainWindow();
+                            if(!await Task.Run(()=>app.WaitForExit(15000)))throw new Exception("Tor window did not close");
+                        }
+                    }
                 }
-                if(app.MainWindowHandle==IntPtr.Zero)throw new Exception("No Tor Browser window");
-                Note("Official Tor Browser window opened without any supplied URL");
-                app.CloseMainWindow();
-                if(!await Task.Run(()=>app.WaitForExit(15000)))throw new Exception("Tor window did not close");
+                if(!seen)throw new Exception("No Tor Browser window. Initial process exit: "+(launch.HasExited?launch.ExitCode.ToString():"running"));
             }
         }else{
             Note("Tor component recognized after restart");
