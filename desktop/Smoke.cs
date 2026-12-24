@@ -62,6 +62,36 @@ internal sealed partial class Browser {
         throw new Exception("Failed "+expression+" on "+Core.Source+" "+await Core.ExecuteScriptAsync(
             "[document.title,document.hidden,document.body?.innerText.slice(0,90),document.querySelector('video')?.currentTime,document.querySelector('video')?.paused]"));
     }
+    void TestPrivacy(bool reopen){
+        if(!BrowserKey(Keys.Control|Keys.Oemcomma))throw new Exception("Settings shortcut missing");
+        int reads=0;
+        using(var dialog=new PrivacySettings(profile,delegate {reads++;return PrivacyFlags();})){
+            if(dialog.OptIn!=reopen || dialog.CanCopy || dialog.Results!="" || reads!=0)
+                throw new Exception("Privacy preference or automatic check");
+            if(!reopen){
+                dialog.RunCheck();
+                if(reads!=0 || dialog.CanCopy)throw new Exception("Check while disabled");
+                dialog.OptIn=true;
+                if(reads!=0 || dialog.CanCopy)throw new Exception("Check ran on opt-in");
+            }
+            dialog.RunCheck();
+            const string expected="FoxEdge | Boss AI Check\r\nStrict tracking prevention: On\r\nSite reputation checks required: On\r\nPassword autosave: Off\r\nForm autofill: Off";
+            if(reads!=1 || !dialog.CanCopy || dialog.Results!=expected)
+                throw new Exception("Unexpected local privacy report");
+            dialog.OptIn=false;
+            dialog.RunCheck();
+            if(reads!=1 || dialog.CanCopy || dialog.Results!="")throw new Exception("Disable did not clear results");
+        }
+        using(var dialog=new PrivacySettings(profile,()=>new PrivacySettings.Flags{Autosave=true,Autofill=true})){
+            if(dialog.OptIn)throw new Exception("Disable did not persist");
+            dialog.OptIn=true;
+            dialog.RunCheck();
+            if(dialog.Results!="FoxEdge | Boss AI Check\r\nStrict tracking prevention: Off\r\nSite reputation checks required: Off\r\nPassword autosave: On\r\nForm autofill: On")
+                throw new Exception("Changed settings not reflected");
+            dialog.OptIn=!reopen;
+        }
+        Note("Privacy check passed: opt-in, exact report, disable and preference persistence");
+    }
     async Task Test(){
         if(Destination("javascript:alert('x')")=="javascript:alert('x')" || Destination("https://name:password@example.org")!=null ||
             Destination("example.com")!="https://example.com/" || Web("file:///C:/"))throw new Exception("URL handling");
@@ -70,6 +100,7 @@ internal sealed partial class Browser {
         await Initialize();
         await WaitFor("document.querySelectorAll('a.tile').length===4");
         Note("New tab ready");
+        TestPrivacy(log.EndsWith("reopen.txt"));
         if(plus.Right>minimize.Left || exit.Right!=strip.Width || strip.Top!=0 || back.Enabled || next.Enabled)
             throw new Exception("Tab strip and navigation layout");
         if (log.EndsWith("reopen.txt")) {

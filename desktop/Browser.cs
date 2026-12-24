@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
@@ -167,6 +167,7 @@ internal sealed partial class Browser : Form {
         var saved=Tool(toolbar,"\uE768","Resume last video (Ctrl+Shift+Y)",()=>NewTab(resume));
         saved.ForeColor=accent;
         var library=Tool(toolbar,"\uE8B7","Import from Chrome and saved items (Ctrl+Shift+I)",ShowImports);
+        var gear=Tool(toolbar,"\uE713","Settings (Ctrl+,)",ShowSettings);
         var downloads=Tool(toolbar,"\uE896","Downloads (Ctrl+J)",Downloads);
         toolbar.Controls.Add(track);
         track.Controls.Add(address);
@@ -194,10 +195,11 @@ internal sealed partial class Browser : Form {
             logo.SetBounds(gap,gap,row-2*gap,row-2*gap);
             toolbar.SetBounds(0,row,w,bar);
             for(int i=0;i<tools.Length;i++)tools[i].SetBounds(gap+i*row,gap,row,bar-2*gap);
-            library.SetBounds(w-3*row-gap,gap,row,bar-2*gap);
-            saved.SetBounds(w-2*row-gap,gap,row,bar-2*gap);
-            downloads.SetBounds(w-row-gap,gap,row,bar-2*gap);
-            track.SetBounds(2*gap+row*4,gap,Math.Max(24,w-7*row-4*gap),bar-2*gap);
+            library.SetBounds(w-4*row-gap,gap,row,bar-2*gap);
+            saved.SetBounds(w-3*row-gap,gap,row,bar-2*gap);
+            downloads.SetBounds(w-2*row-gap,gap,row,bar-2*gap);
+            gear.SetBounds(w-row-gap,gap,row,bar-2*gap);
+            track.SetBounds(2*gap+row*4,gap,Math.Max(24,w-8*row-4*gap),bar-2*gap);
             address.SetBounds(2*gap,(track.Height-address.PreferredHeight)/2,Math.Max(12,track.Width-4*gap),address.PreferredHeight);
             body.SetBounds(0,row+bar,w,Math.Max(1,h-row-bar));
             LayoutTabs();
@@ -401,6 +403,19 @@ internal sealed partial class Browser : Form {
         view.Dispose();
         LayoutTabs();
     }
+    PrivacySettings.Flags PrivacyFlags(){
+        var c=Core;
+        return new PrivacySettings.Flags {
+            Strict=c.Profile.PreferredTrackingPreventionLevel==CoreWebView2TrackingPreventionLevel.Strict,
+            Reputation=c.Settings.IsReputationCheckingRequired,
+            Autosave=c.Settings.IsPasswordAutosaveEnabled,
+            Autofill=c.Settings.IsGeneralAutofillEnabled
+        };
+    }
+    void ShowSettings(){
+        if(Core==null)return;
+        using(var dialog=new PrivacySettings(profile,PrivacyFlags))dialog.ShowDialog(this);
+    }
     void ShowImports(){
         if(Core==null)return;
         try {
@@ -424,6 +439,7 @@ internal sealed partial class Browser : Form {
             case Keys.Control|Keys.T: case Keys.Control|Keys.W: case Keys.Control|Keys.L:
             case Keys.Control|Keys.R: case Keys.F5: case Keys.Control|Keys.J:
             case Keys.Alt|Keys.Left: case Keys.Alt|Keys.Right: case Keys.Alt|Keys.Home:
+            case Keys.Control|Keys.Oemcomma:
             case Keys.Control|Keys.Shift|Keys.I:
             case Keys.Control|Keys.Shift|Keys.Y: case Keys.Control|Keys.Tab:
             case Keys.Control|Keys.Shift|Keys.Tab: return true;
@@ -441,6 +457,7 @@ internal sealed partial class Browser : Form {
             case Keys.Alt|Keys.Left: if(Core.CanGoBack)Core.GoBack();break;
             case Keys.Alt|Keys.Right: if(Core.CanGoForward)Core.GoForward();break;
             case Keys.Alt|Keys.Home: Navigate(home);break;
+            case Keys.Control|Keys.Oemcomma: ShowSettings();break;
             case Keys.Control|Keys.Shift|Keys.I: ShowImports();break;
             case Keys.Control|Keys.Shift|Keys.Y: NewTab(resume);break;
             case Keys.Control|Keys.Tab:

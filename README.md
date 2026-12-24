@@ -6,7 +6,7 @@ I wanted a black new tab with just my shortcuts and a search box. I also wanted 
 
 Run **FoxEdge-Setup.exe** once. It opens FoxEdge and adds **FoxEdge Desktop** to Start. No Developer mode, folder picker or admin access required.
 
-**Updating from 1.2.x?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
+**Updating from 1.2.x or 1.3.0?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
 
 ![FoxEdge new tab with Google search and four shortcuts on a black background](docs/new-tab.png)
 
@@ -23,10 +23,21 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 and the [Microsoft WebVi
 | Search Google or open a URL | Ctrl+L |
 | Import from Chrome or find a saved item | Ctrl+Shift+I |
 | Downloads | Ctrl+J |
+| Settings | Ctrl+, |
 | Last unfinished video | Ctrl+Shift+Y |
 | Return home | Alt+Home |
 
 The window controls sit beside the tabs. Drag the empty space to move the window, or double-click it to maximize or restore. Back and Forward are white when available and light gray otherwise.
+
+### Boss AI Check
+
+Open **Settings** with the gear or **Ctrl+,**. Turn on **Boss AI Check**, then click **Run Privacy Check**. Review the five lines in the box. **Copy results** puts that exact text on your clipboard so you can paste it into a message yourself.
+
+The check starts off. It reads four FoxEdge settings on demand, covering strict tracking prevention, site reputation checks, password autosave and form autofill. It uses local rules. No AI service, PC scan, activation tracking or automatic sharing is involved. Only the on/off preference is saved. Turning it off clears the preview. Anything already copied may remain in your clipboard history.
+
+The report contains no IP, device ID, browsing history, passwords or URLs. FoxEdge does not hide your public IP. This check cannot verify your VPN or tell you what a website collected.
+
+### Installation folders
 
 New installs go in `%LOCALAPPDATA%\FoxEdge\Desktop\App`. Upgrades keep the original `Desktop\1.2.0` path so WebView2 can find your saved data. Setup backs up the old app in a sibling folder and stops if it finds unrecognized changes.
 
@@ -96,7 +107,7 @@ Resume runs on `www.youtube.com`. It stores the video ID, playback position, pau
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from [1.2.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0) or [1.2.1](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.1). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from [1.2.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0), [1.2.1](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.1) or [1.3.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.3.0). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

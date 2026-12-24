@@ -18,7 +18,5 @@ jobs:
         run: |
           curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.3.0/FoxEdge-Setup.exe -o prior.exe
           if ((Get-FileHash prior.exe).Hash -ne 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7') { throw 'Unexpected installer' }
-          $p = Start-Process -FilePath .\prior.exe -ArgumentList '--extract prior' -Wait -PassThru
-          if ($p.ExitCode) { throw 'Could not extract 1.3.0' }
-          (Get-FileHash prior\FoxEdge.exe).Hash
-          (Get-FileHash prior\Pages\manifest.json).Hash
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - run: node desktop/build.cjs --smoke --upgrade-from prior.exe
