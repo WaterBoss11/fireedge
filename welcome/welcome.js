@@ -19,7 +19,7 @@ function show(){
     'Select what you’d like to import into this separate FoxEdge Labs profile. You can always come back later.',
     'Choose a file for each item. We’ll check it locally and show you the counts before saving.',
     'Existing items stay as they are. Only new entries will be added to your local library.',
-    total().toLocaleString()+' items saved. Open the library with Ctrl + Shift + I to find them.'
+    total().toLocaleString()+(total()===1?' item':' items')+' saved. Open the library with Ctrl + Shift + I to find them.'
   ][step];
   $('#note').textContent = [
     'This is a one-time import. Cookies stay in your old browser, so you’ll sign in again. There’s no cloud sync.',
@@ -29,7 +29,7 @@ function show(){
   ][step];
   back.textContent=step===0?'Skip for now':'Back';
   back.hidden=step===3;
-  action.textContent=['Continue','Review import','Import '+total().toLocaleString()+' items','Start browsing'][step];
+  action.textContent=['Continue','Review import','Import '+total().toLocaleString()+(total()===1?' item':' items'),'Start browsing'][step];
   action.disabled=[!selected.size,files.size!==selected.size,!total(),false][step];
   for (const [name,detail,d] of types){
     if(step && !selected.has(name))continue;

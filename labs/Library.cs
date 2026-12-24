@@ -14,7 +14,8 @@ static class Library {
     static int Main(string[] args) {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Console.OutputEncoding=new UTF8Encoding(false);
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FoxEdge Labs");
         Directory.CreateDirectory(root);
         if(args.Length==1 && args[0]=="tor"){

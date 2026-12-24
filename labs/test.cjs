@@ -34,6 +34,8 @@ async function test(){
     fs.writeFileSync(process.env.LABS_LOG+'.jpg',shot.resize({width:880}).toJPEG(75));
     await click('.option:nth-child(2)');await sleep(150);await click('#next');await sleep(300);
     await click('.option');
+    await sleep(800);
+    log('File review '+await wiz('body.innerText'));
     await wait(()=>wiz('querySelector(".option b").textContent==="Replace"'),'bookmark picker');
     await click('.option:nth-child(2)');
     await wait(()=>wiz('querySelector("#next").disabled===false'),'CSV picker');
