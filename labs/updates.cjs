@@ -75,33 +75,55 @@ async function writeChecked(stream,file,item){
 // Recheck under a read lock after the browser exits, before invoking setup.
 const verifyCommand=String.raw`
 $ErrorActionPreference='Stop'
+$stage=10
+try {
 if($env:FOX_WAIT){Wait-Process -Id ([int]$env:FOX_WAIT) -Timeout 60 -ErrorAction SilentlyContinue
  if(Get-Process -Id ([int]$env:FOX_WAIT) -ErrorAction SilentlyContinue){exit 2}}
 $file=$env:FOX_PACKAGE
+$stage=11
 $stream=[IO.File]::Open($file,'Open','Read','Read')
 try {
-  $sig=Get-AuthenticodeSignature -LiteralPath $file
-  if($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate){exit 3}
+  $stage=12
+  $sig=Microsoft.PowerShell.Security\Get-AuthenticodeSignature -LiteralPath $file
+  if($sig.Status -eq 'NotSigned'){[Environment]::Exit(3)}
+  if($sig.Status -ne 'Valid' -or $sig.SignatureType -ne 'Authenticode' -or !$sig.TimeStamperCertificate){[Environment]::Exit(7)}
+  $stage=13
   $pin=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash($sig.SignerCertificate.RawData)).Replace('-','')
   if($pin -ne $env:FOX_PIN){exit 4}
   $meta=[Diagnostics.FileVersionInfo]::GetVersionInfo($file)
   if($meta.ProductName -cne 'FoxEdge Labs' -or $meta.ProductVersion -cne $env:FOX_PRODUCT){exit 5}
   if($env:FOX_DIGEST -and (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash -ne $env:FOX_DIGEST){exit 6}
   if($env:FOX_WAIT){Start-Process -FilePath $file -WorkingDirectory ([IO.Path]::GetDirectoryName($file)) -Wait}
+  else{[Console]::WriteLine('Verified FoxEdge Labs')}
 } finally {$stream.Dispose()}
+} catch {
+  [Console]::WriteLine($_.Exception.GetType().Name)
+  [Environment]::Exit($stage)
+}
 `;
 function verify(file,product,hash,pin,launch=false){
   if(process.platform!=='win32'||!hex.test(pin)||!path.isAbsolute(file)||!/^\d+(\.\d+){3}$/.test(product)||
     (hash&&!hex.test(hash))||(launch&&!hash))throw Error('Missing update trust policy');
   return new Promise((resolve,reject)=>{
     const exe=path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe');
+    const env={...process.env,FOX_PACKAGE:file,FOX_PRODUCT:product,FOX_DIGEST:hash||'',FOX_PIN:pin,FOX_WAIT:launch?String(process.pid):''};
+    // Load the OS modules for Windows PowerShell, even under a PowerShell 7 host.
+    for(const key of Object.keys(env))if(key.toLowerCase()==='psmodulepath')delete env[key];
+    env.PSModulePath=path.join(path.dirname(exe),'Modules');
     const child=spawn(exe,['-NoProfile','-NonInteractive','-Command',verifyCommand],{
-      stdio:'ignore',windowsHide:true,detached:launch,timeout:launch?0:45000,
-      env:{...process.env,FOX_PACKAGE:file,FOX_PRODUCT:product,FOX_DIGEST:hash||'',FOX_PIN:pin,FOX_WAIT:launch?String(process.pid):''}
+      stdio:launch?'ignore':['ignore','pipe','ignore'],windowsHide:true,detached:launch,timeout:launch?0:45000,env
     });
     child.once('error',reject);
     if(launch)child.once('spawn',()=>{child.unref();resolve()});
-    else child.once('exit',code=>code===0?resolve():reject(Error('Untrusted Windows package: '+code)));
+    else{
+      let output='';
+      child.stdout.on('data',chunk=>{output+=chunk.toString('utf8')});
+      child.once('close',code=>{
+        if(code===0&&output.trim()==='Verified FoxEdge Labs')return resolve();
+        const reason=/^[a-zA-Z]+Exception$/.test(output.trim())?' '+output.trim():'';
+        reject(Error('Untrusted Windows package: '+code+reason));
+      });
+    }
   });
 }
 function updater(root,notify,current,storeBuild){

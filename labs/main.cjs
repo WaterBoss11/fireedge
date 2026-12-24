@@ -40,7 +40,7 @@ async function changeMedia(t,kind){
   if(kind==='stop'||t.grant?.[kind]){
     if(!t.grant)return;
     // Destroying the document also terminates already-open streams.
-    const address=t.committed;
+    const address=t.view?.webContents.getURL();
     drop(t);
     if(valid(address))go(address);else home();
     return;
@@ -379,7 +379,8 @@ async function boot(){
     else if(!locked&&!firstVisit)previous=saved.read();
   }catch{sessionError=true}
   if(previous){
-    const answer=await dialog.showMessageBox(win,{message:'Restore '+previous.urls.length+' saved web tabs?',
+    // The shell is still hidden at startup. Do not parent a modal to a hidden window.
+    const answer=await dialog.showMessageBox({message:'Restore '+previous.urls.length+' saved web tabs?',
       detail:'Only the selected saved tab will connect now. Choose Discard to forget the saved tabs.',
       buttons:['Quit and keep tabs','Restore tabs','Discard'],defaultId:0,cancelId:0});
     if(answer.response===1){

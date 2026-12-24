@@ -4,7 +4,7 @@ const http=require('node:http');
 const log=message=>fs.appendFileSync(process.env.LABS_LOG,message+'\n');
 if(process.env.LABS_PASS==='5')app.commandLine.appendSwitch('use-fake-device-for-media-stream');
 let recoveryPrompts=0;
-if(process.env.LABS_PASS==='6')dialog.showMessageBox=async(_win,options)=>{
+if(process.env.LABS_PASS==='6')dialog.showMessageBox=async(options)=>{
   assert.equal(options.message,'Restore 3 saved web tabs?');
   recoveryPrompts++;
   return {response:1};

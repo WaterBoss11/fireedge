@@ -1,6 +1,10 @@
 $ErrorActionPreference='Stop'
 if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Use a disposable hosted Windows runner'}
 $folder="$dest\resources\app"
+if(!$Store){
+  node labs/daily.test.cjs "$folder\Library.exe"
+  if($LASTEXITCODE){throw 'Daily browser or unsigned helper rejection checks failed'}
+}
 $lab=if($Store){"$env:LOCALAPPDATA\FoxEdge Labs Store"}else{"$env:LOCALAPPDATA\FoxEdge Labs"}
 if(Test-Path $lab){throw 'Test requires a clean Windows account'}
 $env:LABS_LOG="$PWD\dist\run.log"

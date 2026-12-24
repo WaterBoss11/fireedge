@@ -53,6 +53,6 @@ test('Download size, checksum and unsigned update gates',async t=>{
   assert.equal(channel.state.enabled,false);
   channel.start();channel.automatic(true);await channel.check();assert.equal(await channel.install(),false);
 });
-if(process.argv[2])test('Windows rejects the unsigned CI installer before update handoff',async()=>{
+if(process.argv[2])test('Windows explicitly reports NotSigned for the unsigned CI package',async()=>{
   await assert.rejects(verify(path.resolve(process.argv[2]),'2.0.0.1',hash,hash),/Untrusted Windows package: 3$/);
 });
