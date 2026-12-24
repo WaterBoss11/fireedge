@@ -110,7 +110,8 @@ async function test(){
     saveVisit(null,local+'/test?sample=1#synthetic');
     assert.equal(visits[0].url,local+'/test');
     await dispatch('clearHistory');
-    await dispatch('back');
+    await dispatch('newLink',local+'/recorded');
+    await wait(()=>active.url===local+'/recorded'&&active.view&&!active.view.webContents.isLoading(),'recorded tab');
     await dispatch('close');
     assert.ok(closed.length);
     await dispatch('record',false);
