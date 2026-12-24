@@ -1,0 +1,26 @@
+name: Inspect prior FoxEdge preview for a safe upgrade
+on:
+  workflow_dispatch:
+  push:
+    branches: [test/preview-upgrade-check]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Check the known earlier Windows preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh run download 51566776993 -n FoxEdge-Preview-Windows-x64 -D old
+          if ($LASTEXITCODE -or (Get-FileHash old/FoxEdge-Preview-Setup.exe).Hash -ne '5cd842e7d64abda502c255136ee6ed12dda9fed2e99fa351b8e5b2407e77ccf2') {throw 'Unexpected test installer'}
+          $p = Start-Process -FilePath .\old\FoxEdge-Preview-Setup.exe -ArgumentList '--extract previous' -Wait -PassThru
+          if ($p.ExitCode) { throw 'Could not extract original preview' }
+          (Get-FileHash previous/FoxEdge.exe).Hash
+          (Get-FileHash previous/Pages/address.js).Hash
