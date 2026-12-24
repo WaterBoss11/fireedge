@@ -126,6 +126,10 @@ Resume runs on `www.youtube.com`. It stores the video ID, playback position, pau
 
 The [Windows privacy test](https://github.com/WaterBoss11/fireedge/actions/runs/51568378245) exercised the Tor Browser component on a disposable runner. It compared the runner’s public IP with the one reported through Tor, checked the final onion hostname, tested WebRTC API availability and sampled TCP connections and the Windows DNS cache. It cannot verify your own network. The test script is excluded from the installer.
 
+## Build verification
+
+[Check the GitHub build record and Windows publisher status](desktop/SIGNING.md). The GitHub record covers the specific test installer produced by that run. Windows publisher signing requires a trusted certificate.
+
 ## Working on it
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.

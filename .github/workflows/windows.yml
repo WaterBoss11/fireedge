@@ -37,6 +37,23 @@ jobs:
           }
           $digest = (Get-FileHash dist/standalone/FoxEdge-Setup.exe).Hash.ToLowerInvariant()
           if ((Get-Content dist/standalone/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Setup.exe") {throw 'Setup changed after the test'}
+      - name: Confirm missing credentials and unsigned binaries cannot pass the publisher gate
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path .\dist\standalone\FoxEdge-Setup.exe).Path
+          $app = "$env:LOCALAPPDATA\FoxEdge\Desktop\App\FoxEdge.exe"
+          foreach ($file in @($app, $setup)) {
+            if ((Get-AuthenticodeSignature -LiteralPath $file).Status -ne 'NotSigned') {throw 'This negative test requires an unsigned candidate'}
+            $rejected = $false
+            try { & .\desktop\Sign-Windows.ps1 -File $file -VerifyOnly }
+            catch { if ($_.Exception.Message -like 'Missing, untrusted or untimestamped*') { $rejected = $true } else { throw } }
+            if (!$rejected) { throw 'Unsigned candidate passed the signature gate' }
+          }
+          $rejected = $false
+          try { & .\desktop\Sign-Windows.ps1 -File $setup }
+          catch { if ($_.Exception.Message -like 'Specify the expected publisher*') { $rejected = $true } else { throw } }
+          if (!$rejected) { throw 'Signing continued with no signing identity' }
+          Write-Host 'Rejected both unsigned files and a signing request without a publisher.'
       - name: Save the Windows candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

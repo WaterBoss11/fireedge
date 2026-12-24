@@ -93,6 +93,14 @@ const csc = path.join(
   'csc.exe',
 );
 const win = (s) => path.normalize(s);
+const signRelease = process.argv.includes('--sign');
+function signWindows(file, verifyOnly = false) {
+  if (!signRelease) return;
+  run(ps, [
+    '-NoProfile', '-NonInteractive', '-File', path.resolve('desktop/Sign-Windows.ps1'),
+    '-File', path.resolve(file), ...(verifyOnly ? ['-VerifyOnly'] : []),
+  ]);
+}
 function compile(name, sources, extra) {
   run(csc, [
     '/nologo',
@@ -112,6 +120,8 @@ const appRefs = refs.map((f) => '/reference:' + win(payload + '/' + f));
 appRefs.push('/reference:System.Net.Http.dll', '/reference:System.Security.dll', '/reference:System.Runtime.Serialization.dll');
 const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/ImportWindow.cs', 'desktop/PrivacySettings.cs', 'desktop/TorWindow.cs', 'desktop/Updates.cs', 'desktop/UpdatePackage.cs'];
 compile(payload + '/FoxEdge.exe', sources, appRefs);
+// Sign before embedding, then sign the completed installer.
+signWindows(payload + '/FoxEdge.exe');
 const names = fs
   .readdirSync(payload)
   .filter((n) => n !== 'Pages')
@@ -123,11 +133,14 @@ compile(
   ['desktop/Install.cs'],
   names.map((n) => '/resource:' + win(payload + '/' + n) + ',file.' + n.replace('/', '!')),
 );
+signWindows(exe);
 const test = dir + '/verify';
 const setup = () => run(path.resolve(exe), ['--extract', path.resolve(test)]);
 setup();
 setup();
 for (const n of names) assert.equal(digest(payload + '/' + n), digest(test + '/' + n));
+signWindows(test + '/FoxEdge.exe', true);
+signWindows(exe, true);
 const edited = test + '/Pages/app.js';
 fs.writeFileSync(edited, 'local change');
 assert.throws(setup, (e) => e.status === 1);
