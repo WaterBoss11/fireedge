@@ -7,7 +7,7 @@ app.enableSandbox();
 app.setName('FoxEdge Labs');
 const root=path.join(process.env.LOCALAPPDATA,'FoxEdge Labs');
 const existing=fs.existsSync(path.join(process.env.LOCALAPPDATA,'FoxEdge','DesktopProfile'));
-fs.mkdirSync(root,{recursive:true});
+fs.mkdirSync(path.join(root,'Profile'),{recursive:true});
 app.setPath('userData',path.join(root,'Profile'));
 app.setPath('sessionData',app.getPath('userData'));
 protocol.registerSchemesAsPrivileged([{scheme:'fox',privileges:{standard:true,secure:true,supportFetchAPI:true}}]);
@@ -134,7 +134,7 @@ function newView(t){
     if(record)saveVisit(w,url);
     notify();
   }
-  w.on('did-start-navigation',(_e,url,_same,main)=>{if(main&&(valid(url)||url===popup))update(url,false)});
+  w.on('did-start-navigation',e=>{if(e.isMainFrame&&(valid(e.url)||e.url===popup))update(e.url,false)});
   w.on('did-navigate',(_e,url,code)=>update(url,code>=200&&code<400));
   w.on('did-navigate-in-page',(_e,url,main)=>{if(main)update(url,true)});
   w.on('page-title-updated',(_e,title)=>{if(alive()){t.title=title.slice(0,100);notify()}});
@@ -234,7 +234,7 @@ async function boot(){
       webSecurity:true,webviewTag:false,devTools:false,additionalArguments:existing?['--fox-existing-app']:[]}});
   const wc=win.webContents;
   wc.on('will-navigate',e=>e.preventDefault());
-  wc.on('will-frame-navigate',(e,details)=>{if(![ui,'fox://ui/newtab/index.html','fox://ui/welcome/index.html'].includes(details.url))e.preventDefault()});
+  wc.on('will-frame-navigate',e=>{if(![ui,'fox://ui/newtab/index.html','fox://ui/welcome/index.html'].includes(e.url))e.preventDefault()});
   wc.setWindowOpenHandler(()=>({action:'deny'}));
   shortcut(wc);
   ipcMain.handle('ui',(event,...args)=>{

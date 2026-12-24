@@ -2,6 +2,7 @@
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const log=message=>fs.appendFileSync(process.env.LABS_LOG,message+'\n');
+dialog.showErrorBox=(_t,body)=>{log("Boot failed "+body);app.exit(1)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 const js=code=>win.webContents.executeJavaScript(code,true);
 async function wait(check,message){

@@ -15,6 +15,7 @@ Set-Content sample.csv "url,username,password`nhttps://example.org,person,privat
 Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
 & $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs
 if($LASTEXITCODE){throw 'Fixture compile failed'}
+(Get-Content "$folder\main.cjs" -Raw).Replace("then(boot).catch(()=>{dialog.showErrorBox","then(boot).catch(e=>{log(e.stack);dialog.showErrorBox") | Set-Content "$folder\main.cjs"
 Add-Content "$folder\main.cjs" ("`n"+(Get-Content labs\test.cjs -Raw))
 foreach($pass in @('1','2')){
   $env:LABS_PASS=$pass

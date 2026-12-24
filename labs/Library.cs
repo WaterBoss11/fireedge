@@ -38,7 +38,7 @@ static class Library {
                     try{
                         var parts=line.Split(' ');
                         if(parts[0]=="commit"){
-                            var keys=pending.Keys.Select(k=>k.ToString()).ToArray();
+                            var keys=pending.Keys.Select(key=>key.ToString()).ToArray();
                             if(keys.Length==0 || keys.Length!=parts.Length-1 || keys.Except(parts.Skip(1)).Any())
                                 throw new InvalidDataException();
                             var next=all.Concat(pending.Values.SelectMany(b=>b.Items)).ToList();
