@@ -81,7 +81,7 @@ function tab(url){
 function remove(t){
   if(!t)return;
   const pos=tabs.indexOf(t);
-  if(valid(t.url))closed.unshift(t.url);
+  if(!locked&&!fs.existsSync(optout)&&valid(t.url))closed.unshift(t.url);
   closed.length=Math.min(20,closed.length);
   drop(t);tabs.splice(pos,1);
   if(!tabs.length)tab();
@@ -179,7 +179,12 @@ async function dispatch(name,value){
     case 'resume':if(!popup)throw Error('Resume unavailable');tab(popup);break;
     case 'history':case 'privacy':case 'downloads':case 'welcome':display(t,name);break;
     case 'getVisits':return visits;
-    case 'record':if(value===false)fs.writeFileSync(optout,'');else if(value===true)fs.rmSync(optout,{force:true});notify();break;
+    case 'record':
+      if(value===false){
+        fs.writeFileSync(optout,'');
+        closed.length=0;
+      }else if(value===true)fs.rmSync(optout,{force:true});
+      notify();break;
     case 'clearHistory':case 'clearCookies':{
       const cookies=name==='clearCookies';
       const choice=await dialog.showMessageBox(win,{message:cookies?'Clear cookies from FoxEdge Labs? This signs you out of many sites.':'Clear your Labs visits? Imported items stay in your library.',
@@ -207,18 +212,24 @@ function restrict(s){
   s.setPermissionRequestHandler((_wc,_perm,reply)=>reply(false));
   s.setPermissionCheckHandler(()=>false);
   s.setDevicePermissionHandler(()=>false);
+  s.setDisplayMediaRequestHandler((_request,respond)=>respond({}));
+  s.setSpellCheckerEnabled(false);
 }
 async function boot(){
   Menu.setApplicationMenu(null);
   protocol.handle('fox',serve);
   restrict(session.defaultSession);
+  // The shell reads only packaged resources via the fox scheme.
+  session.defaultSession.webRequest.onBeforeRequest(
+    {urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']},
+    (_request,respond)=>respond({cancel:true}));
   sites=session.fromPartition('persist:sites');
   restrict(sites);
   sites.webRequest.onBeforeRequest((request,cb)=>{
     let block=true;
     try{
       const u=new URL(request.url);
-      block=!['http:','https:','ws:','wss:','chrome-extension:','data:','blob:','about:'].includes(u.protocol)||onionInput(u.hostname);
+      block=!['http:','https:','ws:','wss:','chrome-extension:','data:','blob:','about:'].includes(u.protocol)||!!u.username||!!u.password||onionInput(u.hostname);
       if(request.resourceType==='mainFrame')block=!valid(request.url)&&request.url!==popup;
     }catch{}
     cb({cancel:block});
@@ -238,6 +249,10 @@ async function boot(){
     try{visits=JSON.parse(safeStorage.decryptString(fs.readFileSync(historyFile)))}
     catch{locked=true;visits=[]}
   }
+  app.on('certificate-error', (event,_contents,_url,_error,_cert,reply)=>{
+    event.preventDefault();
+    reply(false);
+  });
   win=new BrowserWindow({width:1170,height:805,minWidth:780,minHeight:560,show:false,frame:false,
     backgroundColor:'#101014',title:'FoxEdge Labs',icon:path.join(__dirname,'newtab','edge-256.png'),
     webPreferences:{preload:path.join(__dirname,'preload.cjs'),nodeIntegration:false,contextIsolation:true,sandbox:true,

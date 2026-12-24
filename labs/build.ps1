@@ -13,6 +13,8 @@ Rename-Item "$dest\electron.exe" 'FoxEdge Labs.exe'
 Remove-Item "$dest\resources\default_app.asar"
 $folder="$dest\resources\app"
 New-Item $folder -ItemType Directory | Out-Null
+Copy-Item LICENSE "$folder\LICENSE.txt"
+Copy-Item docs\CODE_SIGNING.md,docs\PRIVACY.md $folder
 Copy-Item labs\main.cjs,labs\import.cjs,labs\preload.cjs,labs\ui.js,labs\ui.css,labs\index.html,labs\package.json $folder
 Copy-Item welcome,newtab,resume $folder -Recurse
 Copy-Item newtab\edge-*.png "$folder\resume"

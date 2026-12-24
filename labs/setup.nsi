@@ -17,6 +17,7 @@ ShowInstDetails nevershow
 ShowUninstDetails nevershow
 VIProductVersion "2.0.0.1"
 VIAddVersionKey "ProductName" "FoxEdge Labs"
+VIAddVersionKey "ProductVersion" "2.0.0.1"
 VIAddVersionKey "FileDescription" "FoxEdge Labs test installer"
 VIAddVersionKey "FileVersion" "2.0.0-alpha.1"
 VIAddVersionKey "LegalCopyright" "FoxEdge contributors"

@@ -7,6 +7,11 @@ using System.Windows.Forms;
 using Kind=ChromeImport.Kind;
 using Batch=ChromeImport.Batch;
 
+[assembly: System.Reflection.AssemblyProduct("FoxEdge Labs")]
+[assembly: System.Reflection.AssemblyTitle("FoxEdge Labs Library")]
+[assembly: System.Reflection.AssemblyFileVersion("2.0.0.1")]
+[assembly: System.Reflection.AssemblyInformationalVersion("2.0.0.1")]
+
 // Native file pickers and password review stay outside Chromium. The pipe returns
 // counts, never credentials, file paths or lists of visited URLs.
 static class Library {

@@ -4,7 +4,9 @@ This is an early, separate build of FoxEdge with its own Chromium runtime. The s
 
 ## Try it
 
-Sign in to GitHub and open the [Labs Windows builds](https://github.com/WaterBoss11/fireedge/actions/workflows/labs.yml?query=branch%3Afeature%2Ffirst-run-library). Choose a successful run and download **FoxEdge-Labs-Windows-x64** from Artifacts. Extract the entire ZIP to a new folder, then open **FoxEdge Labs.exe**. Keep the other files beside it. The test app needs Windows x64 and .NET Framework 4.8 for the native library.
+[Downloads](../docs/DOWNLOADS.md) · [Code signing policy](../docs/CODE_SIGNING.md) · [Privacy policy](../docs/PRIVACY.md)
+
+The public alpha installer runs on 64-bit Windows with .NET Framework 4.8. It predates the work on this branch. The branch builds test candidates only. Keep Windows protections on if a download is blocked.
 
 Labs leaves the stable installation in place. It uses a separate profile in `%LOCALAPPDATA%\FoxEdge Labs`. It checks whether the old profile directory exists to choose the greeting. It never reads that profile's contents. You can close Labs and go back to stable at any time.
 
@@ -34,10 +36,10 @@ Imports are local snapshots. Labs stores them using Windows DPAPI for the curren
 | YouTube resume | Ctrl+Shift+Y |
 | Separate Tor Browser window | Ctrl+Shift+P |
 
-Right-click any tile to edit or remove it. Settings lets you pause or clear the last 2,000 distinct addresses and clear Labs cookies. Recent addresses omit the query and fragment. Website data and the imported library are separate. Clearing cookies may sign you out. Only the separate Tor Browser window uses Tor.
+Right-click any tile to edit or remove it. Settings lets you pause or clear the last 2,000 distinct addresses and clear Labs cookies. Recent addresses omit the query and fragment. Pausing history also clears the list of recently closed tabs and stops adding to it. Existing tabs can still go back and forward. Website data and the imported library are separate. Clearing cookies may sign you out. Only the separate Tor Browser window uses Tor.
 
 ## Test limits
 
-Labs is a portable preview. No stable updater, automatic engine patching or verified FoxEdge Windows publisher is included. Site permission requests are denied, so features such as camera, microphone and location can fail. Some sites restrict embedded Chromium. Use the stable app for daily browsing. Do not rely on this preview for sensitive accounts.
+Labs is a test build. No stable updater, automatic engine patching or verified FoxEdge Windows publisher is included. Site permission requests are denied, so features such as camera, microphone and location can fail. Some sites restrict embedded Chromium. Use the stable app for daily browsing. Do not rely on this preview for sensitive accounts.
 
 To build from a clean Windows checkout, install Node 24 and use PowerShell 7 to run `./labs/build.ps1` at the repository root. The script checks the Windows Electron ZIP against a pinned SHA-256 before extraction. The hosted Windows job makes a clean copy first, then tests a disposable copy with synthetic export files and a local test site.

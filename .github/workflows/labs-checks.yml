@@ -1,0 +1,63 @@
+name: Labs privacy and installer checks
+on:
+  push:
+    branches: [labs/signing-review]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  browser:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Test synthetic data in a disposable profile
+        shell: pwsh
+        run: |
+          . ./labs/build.ps1
+          Copy-Item $dest dist\payload -Recurse
+          . ./labs/test.ps1
+      - name: Package the clean app from this revision
+        shell: pwsh
+        run: |
+          ./labs/package.ps1
+          foreach($target in @('dist\payload\resources\app\Library.exe','dist\FoxEdge-Labs-Setup.exe')){
+            $v=(Get-Item $target).VersionInfo
+            Write-Host "$target $($v.ProductName) $($v.ProductVersion)"
+            if($v.ProductName -ne 'FoxEdge Labs' -or $v.ProductVersion -ne '2.0.0.1'){throw 'Unexpected signing metadata'}
+          }
+          foreach($file in @('LICENSE.txt','PRIVACY.md','CODE_SIGNING.md')){
+            if(!(Test-Path "dist\payload\resources\app\$file")){throw "Missing $file"}
+          }
+      - name: Stage unsigned test files for an isolated installation check
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: labs-unsigned-test-input
+          path: |
+            dist/payload/
+            dist/FoxEdge-Labs-Setup.exe
+            dist/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
+  install:
+    runs-on: windows-2022
+    needs: browser
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: labs-unsigned-test-input
+          path: dist
+      - name: Check installer hash, repeated setup and removal
+        shell: pwsh
+        run: |
+          $hash=(Get-FileHash dist\FoxEdge-Labs-Setup.exe).Hash.ToLowerInvariant()
+          if((Get-Content dist\SHA256SUMS.txt) -cne "$hash  FoxEdge-Labs-Setup.exe"){throw 'Checksum mismatch'}
+          ./labs/test-setup.ps1
