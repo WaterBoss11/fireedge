@@ -12,7 +12,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 
-// Public release metadata only. No executable is downloaded or run by the checker.
+// Checks fetch public metadata only. Installation requires the native Update & restart button.
 internal sealed class Updates : IDisposable {
     const string Api="https://api.github.com/repos/WaterBoss11/fireedge/releases/latest";
     const string Downloads="https://github.com/WaterBoss11/fireedge/releases/download/v";
@@ -66,18 +66,25 @@ internal sealed class Updates : IDisposable {
             }
         }
     }
-    readonly string marker;
+    readonly string marker,off;
+    internal readonly string UpdateRoot;
+    internal bool NeedsChoice {get;private set;}
     readonly System.Windows.Forms.Timer clock=new System.Windows.Forms.Timer();
     readonly Func<CancellationToken,Task<Release>> fetch;
     CancellationTokenSource pending;
     bool disposed;
     internal event Action Changed;
-    internal bool Automatic {get{return File.Exists(marker);}}
+    internal bool Automatic {get{return !NeedsChoice && !File.Exists(off);}}
     internal bool Checking {get{return pending!=null;}}
     internal Release Available {get;private set;}
     internal string Status {get;private set;}
     internal Updates(string profile,Func<CancellationToken,Task<Release>> request){
         marker=Path.Combine(profile,"check-github-updates.enabled");
+        off=Path.Combine(profile,"check-github-updates.disabled");
+        UpdateRoot=Path.Combine(Path.GetDirectoryName(profile),"UpdateCache");
+        // 1.4.0 saved a marker only for "on". Ask before networking on
+        // upgrades where the old setting could be an explicit opt-out.
+        NeedsChoice=Directory.Exists(profile) && !File.Exists(marker) && !File.Exists(off);
         fetch=request;
         Status="Installed version "+Current;
         clock.Interval=30*60*1000;
@@ -85,15 +92,22 @@ internal sealed class Updates : IDisposable {
     }
     internal async void Start(){
         if(disposed || !Automatic)return;
+        try{Remember(true);}catch(IOException){return;}catch(UnauthorizedAccessException){return;}
         clock.Start();
         await Check();
     }
+    void Remember(bool enabled){
+        Directory.CreateDirectory(Path.GetDirectoryName(marker));
+        string keep=enabled?marker:off;
+        if(!File.Exists(keep))using(File.Open(keep,FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
+        File.Delete(enabled?off:marker);
+        NeedsChoice=false;
+    }
     internal void SetAutomatic(bool enabled){
+        Remember(enabled);
         if(enabled){
-            if(!Automatic)using(File.Open(marker,FileMode.CreateNew,FileAccess.Write,FileShare.None)){}
             Start();
         }else{
-            File.Delete(marker);
             clock.Stop();
             if(pending!=null)pending.Cancel();
             Status="Automatic checks are off.";
@@ -128,7 +142,9 @@ internal sealed class UpdateWindow : Form {
     readonly Updates updates;
     readonly CheckBox automatic=new CheckBox();
     readonly Label status=new Label();
-    readonly Button check=new Button(),get=new Button(),verify=new Button();
+    readonly Button check=new Button(),install=new Button(),close=new Button();
+    CancellationTokenSource transfer;
+    bool launching;
     bool syncing;
     internal UpdateWindow(Updates service){
         updates=service;
@@ -136,7 +152,7 @@ internal sealed class UpdateWindow : Form {
         FormBorderStyle=FormBorderStyle.FixedDialog; StartPosition=FormStartPosition.CenterParent;
         ShowInTaskbar=false; MaximizeBox=false; MinimizeBox=false;
         Font=new Font("Segoe UI",10); AutoScaleDimensions=new SizeF(96,96); AutoScaleMode=AutoScaleMode.Dpi;
-        BackColor=Color.FromArgb(20,19,24); ForeColor=Color.White; ClientSize=new Size(534,352);
+        BackColor=Color.FromArgb(20,19,24); ForeColor=Color.White; ClientSize=new Size(534,387);
         Add(new Label{Text="FoxEdge "+Updates.Current,Font=new Font("Segoe UI",16,FontStyle.Bold)},22,17,486,42);
         automatic.Text="Check GitHub at startup and every 30 minutes while open";
         automatic.Checked=updates.Automatic;
@@ -144,12 +160,18 @@ internal sealed class UpdateWindow : Form {
         Add(new Label{Text="Checks use your normal connection, even with a Tor window open. GitHub sees your IP. FoxEdge sends no account or device ID.",ForeColor=Color.LightGray},24,100,485,54);
         status.ForeColor=Color.FromArgb(255,172,114);
         Add(status,24,162,488,30);
-        Make(check,"Check now",24,200,139);
-        Make(get,"Download",174,200,153);
-        Make(verify,"Verify file...",338,200,171);
-        Add(new Label{Text="Download opens GitHub in your default browser. Verify the file here, close FoxEdge, then run the installer yourself.",ForeColor=Color.LightGray},24,250,485,54);
-        var close=new Button(); Make(close,"Close",408,305,101);
+        Make(check,"Check now",24,200,161);
+        Make(install,"Update && restart",197,200,312);
+        install.BackColor=Color.FromArgb(255,163,108);
+        install.ForeColor=Color.Black;
+        Add(new Label{Text="Save your work first. Updating closes all FoxEdge tabs and may interrupt downloads. FoxEdge verifies the download and opens setup. Windows may ask for approval because setup is unsigned.",ForeColor=Color.LightGray},24,250,485,82);
+        Make(close,"Close",390,338,119);
         close.Click+=delegate{Close();}; CancelButton=close;
+        FormClosing+=delegate(object sender,FormClosingEventArgs args){
+            if(transfer==null || args.CloseReason!=CloseReason.UserClosing)return;
+            args.Cancel=true;
+            if(!launching)transfer.Cancel();
+        };
         automatic.CheckedChanged+=delegate{
             if(syncing)return;
             try{updates.SetAutomatic(automatic.Checked);}
@@ -159,13 +181,7 @@ internal sealed class UpdateWindow : Form {
             }
         };
         check.Click+=async delegate{await updates.Check();};
-        get.Click+=delegate{
-            var item=updates.Available;
-            if(item==null)return;
-            try{using(var p=Process.Start(new ProcessStartInfo(item.Url){UseShellExecute=true})){}}
-            catch(Exception){MessageBox.Show(this,"Could not open the GitHub download in your default browser.","FoxEdge");}
-        };
-        verify.Click+=delegate{Verify();};
+        install.Click+=Install;
         updates.Changed+=Display;
         Disposed+=delegate{updates.Changed-=Display;};
         Display();
@@ -176,21 +192,50 @@ internal sealed class UpdateWindow : Form {
         b.BackColor=Color.FromArgb(54,51,64); Add(b,x,y,width,35);
     }
     void Display(){
+        if(transfer!=null)return;
         check.Enabled=!updates.Checking;
-        get.Enabled=verify.Enabled=check.Enabled && updates.Available!=null;
+        install.Enabled=check.Enabled && updates.Available!=null;
+        install.BackColor=install.Enabled?Color.FromArgb(255,163,108):Color.FromArgb(63,60,69);
+        install.ForeColor=install.Enabled?Color.Black:Color.LightGray;
         status.Text=updates.Status;
     }
-    void Verify(){
+    async void Install(object sender,EventArgs args){
         var item=updates.Available;
-        if(item==null)return;
-        using(var picker=new OpenFileDialog{Title="Check downloaded FoxEdge installer",Filter="Windows installer (*.exe)|*.exe",RestoreDirectory=true}){
-            if(picker.ShowDialog(this)!=DialogResult.OK)return;
-            try{
-                using(var stream=File.OpenRead(picker.FileName)){
-                    bool match=stream.Length<=64L*1024*1024 && item.Matches(stream);
-                    MessageBox.Show(this,match?"SHA-256 matches the GitHub installer for "+item.Number+".":"File does not match GitHub. Do not run it.","FoxEdge");
-                }
-            }catch(Exception){MessageBox.Show(this,"Could not check this file. Leave it closed.","FoxEdge");}
+        if(transfer!=null || updates.Checking || item==null)return;
+        transfer=new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        automatic.Enabled=check.Enabled=install.Enabled=false;
+        close.Text="Cancel";
+        bool started=false;
+        string message="Update stopped. Your current version is still installed.";
+        try{
+            status.Text="Downloading and verifying FoxEdge "+item.Number+"...";
+            using(var package=new UpdatePackage(item,Updates.Current,updates.UpdateRoot)){
+                await package.Download(transfer.Token);
+                transfer.Token.ThrowIfCancellationRequested();
+                if(IsDisposed || Disposing)return;
+                if(updates.Available==null || updates.Available.Hash!=item.Hash || updates.Available.Number!=item.Number)
+                    throw new InvalidDataException("The release has changed.");
+                launching=true;
+                close.Enabled=false;
+                status.Text="Opening Windows setup...";
+                status.Refresh();
+                package.StartInstaller();
+                started=true;
+            }
+        }catch(OperationCanceledException){message="Download cancelled or timed out.";}
+        catch(InvalidDataException){message="Update could not be verified. Nothing was installed.";}
+        catch(System.ComponentModel.Win32Exception){message="Windows stopped the update. FoxEdge is still open.";}
+        catch(System.Runtime.InteropServices.COMException){message="Windows could not approve this update.";}
+        catch(Exception){message="Update failed. Check your connection and try again.";}
+        finally{
+            transfer.Dispose();transfer=null;launching=false;
+            if(!IsDisposed){
+                automatic.Enabled=close.Enabled=true;
+                close.Text="Close";
+                Display();
+                status.Text=message;
+            }
         }
+        if(started && !IsDisposed){DialogResult=DialogResult.OK;Close();}
     }
 }

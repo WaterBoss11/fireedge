@@ -18,8 +18,10 @@ jobs:
         run: |
           curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.4.0/FoxEdge-Setup.exe -o prior.exe
           if ((Get-FileHash prior.exe).Hash -ne 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7') { throw 'Unexpected installer' }
-          $p = Start-Process .\prior.exe -ArgumentList '--extract prior' -Wait -PassThru
-          if ($p.ExitCode) { throw 'Extraction failed' }
-          (Get-FileHash prior\FoxEdge.exe).Hash
-          (Get-FileHash prior\Pages\manifest.json).Hash
-          (Get-Item prior.exe).VersionInfo | Format-List FileVersion,ProductVersion,FileDescription,ProductName
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Verify setup, update checks, Tor Browser and upgrade from 1.4.0
+        env:
+
+          FOXEDGE_UPDATE_TEST: '1'
+
+        run: node desktop/build.cjs --smoke --upgrade-from prior.exe

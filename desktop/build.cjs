@@ -74,7 +74,7 @@ for (const name of ['resume.js', 'storage.js', 'popup.css', 'popup.js', 'popup.h
 const manifest = {
   ...resume,
   name: 'FoxEdge Desktop',
-  version: '1.4.0',
+  version: '1.4.1',
   content_security_policy: home.content_security_policy,
 };
 delete manifest.action;
@@ -110,7 +110,7 @@ function compile(name, sources, extra) {
 }
 const appRefs = refs.map((f) => '/reference:' + win(payload + '/' + f));
 appRefs.push('/reference:System.Net.Http.dll', '/reference:System.Security.dll', '/reference:System.Runtime.Serialization.dll');
-const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/ImportWindow.cs', 'desktop/PrivacySettings.cs', 'desktop/TorWindow.cs', 'desktop/Updates.cs'];
+const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/ImportWindow.cs', 'desktop/PrivacySettings.cs', 'desktop/TorWindow.cs', 'desktop/Updates.cs', 'desktop/UpdatePackage.cs'];
 compile(payload + '/FoxEdge.exe', sources, appRefs);
 const names = fs
   .readdirSync(payload)
@@ -165,7 +165,8 @@ if (process.argv.includes('--smoke')) {
   for (const name of ['smoke.txt', 'reopen.txt']) smoke(payload, dir, name);
   if (process.argv.includes('--upgrade-from')) {
     const old = path.resolve(process.argv[process.argv.indexOf('--upgrade-from') + 1]);
-    const recent = digest(old) === '4b596adf27969a80594eb7bc6083d01e22bb7e22873182a6ea9a36a81590d25e' ||
+    const recent = digest(old) === 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7' ||
+      digest(old) === '4b596adf27969a80594eb7bc6083d01e22bb7e22873182a6ea9a36a81590d25e' ||
       digest(old) === 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7' ||
       digest(old) === '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759';
     if (!recent) assert.equal(digest(old), '69f87cb7f599b52ff22630db1c99662196767f1ae931633828f409cfc6dad8df');

@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
@@ -169,12 +169,12 @@ internal sealed partial class Browser : Form {
         var saved=Tool(toolbar,"\uE768","Resume last video (Ctrl+Shift+Y)",()=>NewTab(resume));
         saved.ForeColor=accent;
         var library=Tool(toolbar,"\uE8B7","Import from Chrome and saved items (Ctrl+Shift+I)",ShowImports);
-        var gear=Tool(toolbar,"\uE713","Settings (Ctrl+,)",ShowSettings);
+        var gear=Tool(toolbar,"\uE713","Settings (Ctrl+,)",delegate{if(updates.Available==null)ShowSettings();else ShowUpdates();});
         updates.Changed+=delegate{
             bool available=updates.Available!=null;
             gear.ForeColor=available?accent:ink;
             gear.Text=available?"\uE118":"\uE713";
-            gear.AccessibleName=available?"Update available. Open Settings (Ctrl+,)":"Settings (Ctrl+,)";
+            gear.AccessibleName=available?"Update available. Click for updates, Ctrl+, for settings":"Settings (Ctrl+,)";
             hints.SetToolTip(gear,gear.AccessibleName);
         };
         var downloads=Tool(toolbar,"\uE896","Downloads (Ctrl+J)",Downloads);
@@ -221,7 +221,7 @@ internal sealed partial class Browser : Form {
         layout();
 #if !SMOKE
         Shown += async delegate {
-            try { await Initialize(); if(!IsDisposed)updates.Start(); }
+            try { await Initialize(); if(!IsDisposed)StartUpdates(); }
             catch (Exception e) {
                 if(IsDisposed)return;
                 MessageBox.Show(this,"FoxEdge could not start. Check that the Microsoft Edge WebView2 Runtime is installed.\n\n"+e.Message,"FoxEdge");
@@ -444,13 +444,27 @@ internal sealed partial class Browser : Form {
     void NewTorWindow(){
         using(var tor=new TorWindow(Path.GetDirectoryName(profile)))tor.ShowDialog(this);
     }
+    void StartUpdates(){
+        UpdatePackage.CleanOld(updates.UpdateRoot);
+        if(!updates.NeedsChoice){updates.Start();return;}
+        var answer=MessageBox.Show(this,
+            "Check for FoxEdge updates at startup and every 30 minutes while open?\r\n\r\nChecks contact GitHub through your normal connection, even with a Tor window open. GitHub sees your IP. You decide when to install. Change this anytime in Settings > Updates.",
+            "FoxEdge updates",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button1);
+        try{updates.SetAutomatic(answer==DialogResult.Yes);}
+        catch(Exception){MessageBox.Show(this,"Could not save your choice. Check Settings > Updates.","FoxEdge");}
+    }
+    void ShowUpdates(){
+        using(var window=new UpdateWindow(updates)){
+            if(window.ShowDialog(this)==DialogResult.OK)Close();
+        }
+    }
     void ShowSettings(){
         if(Core==null)return;
         using(var dialog=new PrivacySettings(profile,PrivacyFlags)){
             if(updates.Available!=null)dialog.ShowUpdateNotice();
             var choice=dialog.ShowDialog(this);
             if(choice==DialogResult.Retry)NewTorWindow();
-            if(choice==DialogResult.Yes)using(var window=new UpdateWindow(updates))window.ShowDialog(this);
+            if(choice==DialogResult.Yes)ShowUpdates();
         }
     }
     void ShowImports(){

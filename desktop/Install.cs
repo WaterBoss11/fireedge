@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("FoxEdge for Windows")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.4.1.0")]
 
 static class Install {
     static readonly Assembly Source = typeof(Install).Assembly;
@@ -20,19 +20,21 @@ static class Install {
             throw new IOException("The FoxEdge folder is a link. Setup stopped.");
     }
 
-    // Only these files changed since the 1.2.x and 1.3.x releases.
+    // Only these files changed since the 1.2.x, 1.3.x and 1.4.0 releases.
     // Every other installed file must match the new package byte for byte.
     static bool KnownPreviousFile(string name, byte[] data) {
         string hash;
         using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");
         switch (name) {
             case "FoxEdge.exe":
-                return hash=="82FBF55DA17F0EFDA6BB3B2B55AD7985A018AC05AF95F6FEEFCBAD28D7B744A3" ||
+                return hash=="6B9C8CFFB05FDE0BC9FE7476DA52C6B266057E7CBDA997109F2695D6DEC873B0" ||
+                       hash=="82FBF55DA17F0EFDA6BB3B2B55AD7985A018AC05AF95F6FEEFCBAD28D7B744A3" ||
                        hash=="E1C0E2A48B4FE34F3A921AC8F3F14381D761051B3F9465431CCFB1F83B77C137" ||
                        hash=="B8CD695377404814A5225EC521E839D68BFE6B0745CF9F0A7E292B447549BEC0" ||
                        hash=="596C18780249508D466B799F709C1DDCAF838663FD32B7FE5E6C695BC9B91B66" ||
                        hash=="E8F7ADAD8CD26A9D925972213BE093096B9416BC14680A5F67D90B66EF72D278";
-            case "manifest.json": return hash=="4365BC9B0557034D7E1A223611599D3B2DC63DF09FAA26FB807375971E9E04AA" ||
+            case "manifest.json": return hash=="A58D19EA197CB4E17641FE5814ECE07F9C64D530F9E4F695D133B8EC08EA8BCF" ||
+                                         hash=="4365BC9B0557034D7E1A223611599D3B2DC63DF09FAA26FB807375971E9E04AA" ||
                                          hash=="60B4536BB1CA0D4A236F5E45A6651DC8AB3A9D63047CD4B4A900CDC3AD1AFFA0" ||
                                          hash=="DA38FCE7B191B15297F0EA1DB095CA3955C5693CAB9390B55795E73144887309" ||
                                          hash=="34BB0FF82E1B27650252642ED781FE8DE25F247838F73CE456AD4BAEDE2BF5FA";
@@ -96,7 +98,7 @@ static class Install {
         catch { Directory.Move(backup,target); throw; }
     }
 
-    static string InstallTo(string root) {
+    static string InstallTo(string root,bool wait=false) {
         // Moving the unpacked WebView2 pages changes their ID and hides existing saves.
         string legacy = Path.Combine(root,"1.2.0");
         string app = Path.Combine(root,"App");
@@ -108,8 +110,10 @@ static class Install {
                 try { running=process.MainModule.FileName; }
                 catch (InvalidOperationException) { continue; }
                 catch (System.ComponentModel.Win32Exception) { continue; }
-                if (String.Equals(running,exe,StringComparison.OrdinalIgnoreCase))
-                    throw new IOException("Close FoxEdge and run setup again. Your open tabs were left alone.");
+                if (String.Equals(running,exe,StringComparison.OrdinalIgnoreCase)) {
+                    if(wait && process.WaitForExit(30000)) continue;
+                    throw new IOException("Close all FoxEdge windows and try the update again. No files were replaced.");
+                }
             }
         }
         Extract(app,true);
@@ -144,8 +148,9 @@ static class Install {
                 Extract(args[1]);
                 return 0;
             }
-            if (args.Length != 0) return 2;
-            string exe = InstallTo(Root);
+            bool fromBrowser=args.Length==1 && args[0]=="--update";
+            if (args.Length != 0 && !fromBrowser) return 2;
+            string exe = InstallTo(Root,fromBrowser);
             try { Shortcut(exe,Environment.GetFolderPath(Environment.SpecialFolder.Programs)); } catch (Exception) {
                 MessageBox.Show("Windows couldn't create the Start shortcut. You can reopen FoxEdge from\n"+exe,"FoxEdge");
             }
@@ -153,7 +158,7 @@ static class Install {
             return 0;
 #endif
         } catch(Exception ex) {
-            if (args.Length == 0) MessageBox.Show(ex.Message,"FoxEdge Setup",MessageBoxButtons.OK,MessageBoxIcon.Error);
+            if (args.Length == 0 || (args.Length==1 && args[0]=="--update")) MessageBox.Show(ex.Message,"FoxEdge Setup",MessageBoxButtons.OK,MessageBoxIcon.Error);
             return 1;
         }
     }

@@ -96,47 +96,103 @@ internal sealed partial class Browser {
         using(var s=new MemoryStream(Encoding.UTF8.GetBytes(value)))return Updates.Parse(s);
     }
     async Task TestUpdates(bool reopen){
-        const string json=@"{""tag_name"":""v1.4.1"",""draft"":false,""prerelease"":false,""assets"":[{""name"":""FoxEdge-Setup.exe"",""state"":""uploaded"",""digest"":""sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"",""browser_download_url"":""https://github.com/WaterBoss11/fireedge/releases/download/v1.4.1/FoxEdge-Setup.exe""}]}";
+        const string json=@"{""tag_name"":""v1.4.2"",""draft"":false,""prerelease"":false,""assets"":[{""name"":""FoxEdge-Setup.exe"",""state"":""uploaded"",""digest"":""sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"",""browser_download_url"":""https://github.com/WaterBoss11/fireedge/releases/download/v1.4.2/FoxEdge-Setup.exe""}]}";
         var next=ParseUpdate(json);
         using(var good=new MemoryStream(Encoding.UTF8.GetBytes("abc")))
         using(var bad=new MemoryStream(Encoding.UTF8.GetBytes("abc!"))){
             if(!next.Matches(good) || next.Matches(bad))throw new Exception("Update checksum");
         }
         foreach(string invalid in new[]{json.Replace("github.com","example.org"),json.Replace("false","true"),
-            json.Replace("1.4.1","1.4.1-preview"),json.Replace("sha256:",""),json.Replace("uploaded","incomplete"),
+            json.Replace("1.4.2","1.4.2-preview"),json.Replace("sha256:",""),json.Replace("uploaded","incomplete"),
             json.Replace("WaterBoss11","Other"),json.Replace("https:","http:"),json.Replace("Setup.exe","Setup.cmd")}){
             bool rejected=false;
             try{ParseUpdate(invalid);}catch(Exception){rejected=true;}
             if(!rejected)throw new Exception("Invalid update accepted");
         }
         int calls=0;
-        using(var service=new Updates(profile,delegate{calls++;return Task.FromResult(next);})){
-            if(service.Automatic!=reopen)throw new Exception("Opt-in persistence");
+        string testRoot=Path.Combine(Path.GetDirectoryName(log),"updates-test");
+        string fresh=Path.Combine(testRoot,"fresh");
+        using(var service=new Updates(fresh,delegate{calls++;return Task.FromResult(next);})){
+            if(service.Automatic==reopen || service.NeedsChoice)throw new Exception("Defaults or opt-out persistence");
             using(var prompt=new UpdateWindow(service)){
-                if(calls!=0)throw new Exception("Opening settings checked for updates");
+                if(calls!=0)throw new Exception("Unexpected check on opening settings");
             }
             service.Start();
-            if(!reopen){
-                if(calls!=0)throw new Exception("Automatic check on fresh installation");
+            if(reopen){
+                if(calls!=0)throw new Exception("Disabled check on restart");
                 service.SetAutomatic(true);
             }
             if(calls!=1 || service.Available!=next)throw new Exception("New release check");
             service.SetAutomatic(false);
             service.Start();
             if(calls!=1 || service.Automatic)throw new Exception("Automatic checks still running");
+            await service.Check();
+            if(calls!=2 || service.Automatic)throw new Exception("Manual check changed settings");
         }
-        foreach(string tag in new[]{"1.3.1","1.4.0"}){
-            using(var service=new Updates(profile,delegate{return Task.FromResult(ParseUpdate(json.Replace("1.4.1",tag)));})){
+        string legacy=Path.Combine(testRoot,"legacy");
+        Directory.CreateDirectory(legacy);
+        using(var service=new Updates(legacy,delegate{calls++;return Task.FromResult(next);})){
+            if(service.NeedsChoice==reopen)throw new Exception("Legacy update choice");
+            service.Start();
+            if(!reopen){
+                if(calls!=2)throw new Exception("Legacy check before user choice");
+                service.SetAutomatic(true);
+            }
+            if(calls!=3 || !service.Automatic)throw new Exception("Remembered check preference");
+        }
+        foreach(string tag in new[]{"1.3.1","1.4.0","1.4.1"}){
+            using(var service=new Updates(profile,delegate{return Task.FromResult(ParseUpdate(json.Replace("1.4.2",tag)));})){
                 await service.Check();
                 if(service.Available!=null)throw new Exception("Same version or downgrade offered");
             }
         }
-        if(!reopen && Environment.GetEnvironmentVariable("FOXEDGE_UPDATE_TEST")=="1"){
+        if(!UpdatePackage.AllowedRedirect(new Uri("https://release-assets.githubusercontent.com/github-production-release-asset/1/file")))
+            throw new Exception("CDN allowlist");
+        foreach(string badUrl in new[]{"http://release-assets.githubusercontent.com/github-production-release-asset/1/file",
+            "https://example.invalid/github-production-release-asset/1/file","https://user@release-assets.githubusercontent.com/github-production-release-asset/1/file",
+            "https://release-assets.githubusercontent.com/files/1"}){
+            if(UpdatePackage.AllowedRedirect(new Uri(badUrl)))throw new Exception("Unexpected download host");
+        }
+        bool refused=false;
+        try{using(var old=new UpdatePackage(next,next.Number,testRoot)){}}
+        catch(InvalidDataException){refused=true;}
+        if(!refused)throw new Exception("Reinstall accepted");
+        using(var invalid=new UpdatePackage(next,Updates.Current,testRoot)){
+            try{
+                using(var input=new MemoryStream(Encoding.UTF8.GetBytes("wrong")))await invalid.Stage(input,System.Threading.CancellationToken.None);
+                throw new Exception("Mismatch accepted");
+            }catch(InvalidDataException){}
+        }
+        using(var invalid=new UpdatePackage(next,Updates.Current,testRoot)){
+            try{
+                using(var input=new MemoryStream(Encoding.UTF8.GetBytes("abc")))await invalid.Stage(input,System.Threading.CancellationToken.None);
+                throw new Exception("Wrong product accepted");
+            }catch(InvalidDataException){}
+        }
+        using(var cancelled=new UpdatePackage(next,Updates.Current,testRoot)){
+            try{
+                await cancelled.Stage(Stream.Null,new System.Threading.CancellationToken(true));
+                throw new Exception("Cancellation ignored");
+            }catch(OperationCanceledException){}
+            if(File.Exists(cancelled.FileName))throw new Exception("Leftover partial file");
+        }
+        if(!reopen && !log.Contains("upgrade-check") && Environment.GetEnvironmentVariable("FOXEDGE_UPDATE_TEST")=="1"){
             var remote=await Updates.Latest(System.Threading.CancellationToken.None);
             Note("Verified public GitHub update feed v"+remote.Number);
+            using(var package=new UpdatePackage(remote,new Version(1,3,1),testRoot)){
+                using(var timeout=new System.Threading.CancellationTokenSource(TimeSpan.FromSeconds(50)))
+                    await package.Download(timeout.Token);
+                package.ApplyWindowsPolicy();
+                using(package.OpenChecked()){}
+                Note("Verified GitHub download, product, version, SHA-256 and Windows attachment policy");
+                File.AppendAllText(package.FileName,"corrupted");
+                try{
+                    using(package.OpenChecked()){}
+                    throw new Exception("Modified file accepted");
+                }catch(InvalidDataException){}
+            }
         }
-        if(!reopen)using(var service=new Updates(profile,delegate{return Task.FromResult(next);}))service.SetAutomatic(true);
-        Note("Updates passed: user choice, restart, higher version, approved source and checksum");
+        Note("Updates passed: defaults, legacy choice, opt-out, restart, manual, redirect, integrity, cancellation");
     }
     async Task TestTor(){
         if(!BrowserKey(Keys.Control|Keys.Shift|Keys.P))throw new Exception("Tor shortcut");
