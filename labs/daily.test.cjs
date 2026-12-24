@@ -5,6 +5,26 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {Readable}=require('node:stream');
 const {sessionStore,siteOrigin,mediaAllowed}=require('./daily.cjs');
 const {candidate,updater,writeChecked,verify}=require('./updates.cjs');
+test('Ordinary web requests reject onion targets before upgrades, including nested resource URLs',()=>{
+  const {requestPolicy}=require('./daily.cjs');
+  const source=fs.readFileSync(path.join(__dirname,'../newtab/address.js'),'utf8');
+  const {webAddress,onionInput}=require('node:vm').runInNewContext(source+'\n;({webAddress,onionInput})',{URL});
+  const decide=(url,method='GET',resourceType='xhr',strict=true,uploadData)=>
+    requestPolicy({url,method,resourceType,uploadData},strict,webAddress,onionInput,null);
+  for(const strict of [true,false]){
+    for(const url of ['http://example.onion/','ws://example.onion/','https://site.example/image?path=abc%252eonion','https://user@site.example/']){
+      for(const type of ['mainFrame','subFrame','image','webSocket','xhr'])assert.deepEqual(decide(url,'GET',type,strict),{cancel:true});
+    }
+  }
+  assert.deepEqual(decide('http://site.example:8080/a?b=1','GET','mainFrame'),{redirectURL:'https://site.example:8080/a?b=1'});
+  assert.deepEqual(decide('http://site.example/','HEAD'),{redirectURL:'https://site.example/'});
+  assert.deepEqual(decide('http://site.example/','GET','xhr',false),{cancel:false});
+  assert.deepEqual(decide('http://site.example/','GET','xhr',true,[{}]),{cancel:true});
+  for(const method of ['POST','PUT','DELETE'])assert.deepEqual(decide('http://site.example/',method),{cancel:true});
+  assert.deepEqual(decide('ws://site.example/'),{cancel:true});
+  assert.deepEqual(decide('wss://site.example/'),{cancel:false});
+  assert.deepEqual(decide('https://site.example/','POST'),{cancel:false});
+});
 const temp=t=>{
   const root=fs.mkdtempSync(path.join(os.tmpdir(),'fox-daily-'));
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));

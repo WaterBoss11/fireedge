@@ -35,7 +35,7 @@ try {
     }
   }
   $passes=@('1','2','3')
-  if(!$Store){$passes+=@('4','5','6')}
+  if(!$Store){$passes+=@('4','5','6','7')}
   foreach($pass in $passes){
     $env:LABS_PASS=$pass
     $before=if(Test-Path $env:LABS_LOG){(Get-Item $env:LABS_LOG).Length}else{0}

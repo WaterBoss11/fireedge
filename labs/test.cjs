@@ -97,6 +97,20 @@ async function test(){
   await new Promise(r=>server.listen(27189,'127.0.0.1',r));
   const local='http://127.0.0.1:27189';
   const readyPage=url=>wait(()=>active?.url===url&&active.view?.webContents.getURL()===url&&!active.view.webContents.isLoading(),'page loaded '+new URL(url).pathname);
+  if(process.env.LABS_PASS==='7'){
+    await wait(()=>win&&active&&win.isVisible(),'restart for HTTPS preference');
+    assert.equal(httpsOnly,true);
+    await dispatch('privacy');
+    await wait(()=>js('document.querySelector("#httpsOnly").checked'),'HTTPS opt-in preserved on restart');
+    await js('document.querySelector("#httpsOnly").click()');
+    await wait(()=>!httpsOnly,'HTTPS opt-out');
+    assert.ok(!fs.existsSync(httpsFlag));
+    await dispatch('visit',local+'/available');
+    await readyPage(local+'/available');
+    assert.ok(requested.includes('/available'));
+    log('PASS HTTPS preference persisted across restart and explicit opt-out restored HTTP');
+    return finish();
+  }
   if(process.env.LABS_PASS==='6'){
     await readyPage(local+'/target');
     assert.equal(recoveryPrompts,1);
@@ -116,6 +130,23 @@ async function test(){
     await dispatch('back');await dispatch('nextTab');
     assert.ok(!fs.existsSync(path.join(root,'tabs.bin')));
     log('PASS Abrupt exit recovery, restored active tab, deferred background loads and opt-out purge');
+    const web=active.view.webContents;
+    const post=p=>web.executeJavaScript('fetch('+JSON.stringify(p)+',{method:"POST",body:"fixture"}).then(r=>r.ok,()=>false)');
+    assert.equal(await post('/allowed'),true);
+    assert.ok(requested.includes('/allowed'));
+    assert.equal(await post('/image?name=example%2eonion'),false);
+    assert.ok(!requested.some(url=>url.includes('/image?')));
+    await dispatch('privacy');
+    await wait(()=>js('!document.querySelector("#privacy").hidden'),'open privacy for HTTPS');
+    await js('document.querySelector("#httpsOnly").click()');
+    await wait(()=>httpsOnly,'HTTPS toggle on');
+    await dispatch('back');
+    assert.equal(await post('/blocked'),false);
+    assert.ok(!requested.includes('/blocked'));
+    await dispatch('visit',local+'/upgrade');
+    await wait(()=>!!active.error,'no HTTP fallback on TLS failure');
+    assert.ok(!requested.includes('/upgrade'));
+    log('PASS Ordinary loopback traffic allowed, onion query blocked, HTTPS-only rejected cleartext POST and HTTP fallback');
     return finish();
   }
   await wait(()=>win&&active&&js('document.querySelectorAll(".tab").length===1'),'initial tab');
@@ -236,6 +267,20 @@ async function test(){
     await dispatch('privacy');
     await wait(()=>js('!document.querySelector("#privacy").hidden && !document.querySelector("#webLinks").hidden && !!document.querySelector("[data-do=defaultApps]")'),'default apps control');
     log('PASS External links on cold start, running browser and onboarding, with history off');
+    await dispatch('back');
+    assert.equal(await js('document.querySelector("#route").textContent'),'Outside Tor');
+    const current=active,prior=active.url,originalShow=library.show,modes=[];
+    try{
+      library.show=async(...args)=>{modes.push(args);return local+'/never-open'};
+      await js('document.querySelector("#route").click()');
+      await wait(()=>modes.length===1,'separate Tor control');
+      assert.deepEqual(modes,[['tor']]);
+      library.show=async()=>{throw Error('Canceled fixture')};
+      await assert.rejects(dispatch('tor'),/Canceled fixture/);
+      assert.equal(active,current);assert.equal(active.url,prior);assert.equal(tabs.length,3);
+      assert.ok(!requested.includes('/never-open'));
+    }finally{library.show=originalShow}
+    log('PASS Tor control forwards no URL and never navigates the regular session on launcher output or failure');
     return finish();
   }
   await wait(async()=>await homeJS('document.querySelectorAll("a.tile").length')===(process.env.LABS_PASS==='1'?4:5),'shortcuts');

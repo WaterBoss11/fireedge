@@ -19,8 +19,8 @@ static class Library {
     static int Main(string[] args) {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
-        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
+        // Reject any URL or extra argument before opening the profile or import pipe.
+        if(args.Length!=1 || (args[0]!="tor" && args[0]!="library" && args[0]!="wizard"))return 2;
 #if STORE
         const string directory="FoxEdge Labs Store";
 #else
@@ -30,10 +30,18 @@ static class Library {
         Directory.CreateDirectory(root);
 #if !STORE
         if(args.Length==1 && args[0]=="tor"){
-            using(var window=new TorWindow(root))window.ShowDialog();
+            using(var window=new TorWindow(root)){
+                window.ShowInTaskbar=true;
+                window.StartPosition=FormStartPosition.CenterScreen;
+                window.ShowDialog();
+            }
             return 0;
         }
+#else
+        if(args[0]=="tor")return 2;
 #endif
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         string file=Path.Combine(root,"Library.dpapi");
         try {
             using(var lease=new FileStream(file+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){

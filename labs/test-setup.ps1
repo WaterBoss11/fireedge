@@ -8,6 +8,8 @@ $profile="$env:LOCALAPPDATA\FoxEdge Labs"
 $stable="$env:LOCALAPPDATA\FoxEdge"
 $programs=[Environment]::GetFolderPath('Programs')
 $link="$programs\FoxEdge Labs.lnk"
+$torLink="$programs\FoxEdge Labs - Open Tor Browser.lnk"
+$helper="$install\resources\app\Library.exe"
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FoxEdgeLabsAlpha1'
 $exe="$install\FoxEdge Labs.exe"
 $setup=(Resolve-Path dist\FoxEdge-Labs-Setup.exe).Path
@@ -23,7 +25,7 @@ function Read-WebDefaults {
     }
 }
 $before=(Read-WebDefaults) -join '|'
-foreach($p in @($install,$stable,$profile,$link,$key,$handler,"HKCU:\$client")){if(Test-Path $p){throw "Expected clean account at $p"}}
+foreach($p in @($install,$stable,$profile,$link,$torLink,$key,$handler,"HKCU:\$client")){if(Test-Path $p){throw "Expected clean account at $p"}}
 New-Item "$stable\DesktopProfile" -ItemType Directory|Out-Null
 Set-Content "$stable\DesktopProfile\sentinel" 'stable'
 function Invoke-LabsSetup {
@@ -40,6 +42,9 @@ function Invoke-LabsSetup {
     }
     if(!$browser){throw 'Labs did not start a responsive window'}
     if((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $exe){throw 'Start link failed'}
+    if(!(Test-Path -LiteralPath $torLink)){throw 'Missing separate launcher'}
+    $shortcut=(New-Object -ComObject WScript.Shell).CreateShortcut($torLink)
+    if($shortcut.TargetPath -ne $helper -or $shortcut.Arguments -cne 'tor'){throw 'Unexpected Tor launcher or arguments'}
     if((Get-ItemProperty $key).InstallLocation -ne $install){throw 'Uninstall entry missing'}
     if(!(Test-Path "$profile\Profile")){throw 'Expected separate Labs profile'}
     if((Get-ItemPropertyValue $registered 'FoxEdge Labs') -cne "$client\Capabilities"){throw 'Missing Windows app registration'}
@@ -64,10 +69,39 @@ Set-Content "$profile\Profile\sentinel" 'labs'
 Set-Content "$install\extra-user-file.txt" 'keep'
 Invoke-LabsSetup
 Write-Host 'PASS Repeat setup and launch'
+# Open the actual Start shortcut. Dismiss the initial dialog without downloading
+# a component or initiating a Tor connection. No clipboard or keystrokes needed.
+function Get-LabsSnapshot {
+    @(Get-ChildItem -LiteralPath $profile -File -Force -Recurse | Sort-Object FullName |
+      ForEach-Object { $_.FullName + ' ' + (Get-FileHash -LiteralPath $_.FullName).Hash }) -join '|'
+}
+function Assert-NoBrowser {
+    if(Get-Process -Name 'FoxEdge Labs' -ErrorAction SilentlyContinue | Where-Object Path -eq $exe){throw 'Normal browser opened during Tor launch'}
+    if(Test-Path "$profile\Tor Browser"){throw 'Unexpected component installation'}
+}
+Assert-NoBrowser
+$snapshot=Get-LabsSnapshot
+$bad=Start-Process -FilePath $helper -ArgumentList 'tor','https://example.invalid/' -PassThru
+if(!$bad.WaitForExit(10000) -or $bad.ExitCode -ne 2){throw 'Launcher must reject extra arguments'}
+Start-Process -FilePath $torLink
+$dialog=$null
+for($i=0;$i -lt 80;$i++){
+    Assert-NoBrowser
+    $dialog=Get-Process -Name Library -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -eq $helper -and $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -like 'FoxEdge*Tor Browser' } |
+      Select-Object -First 1
+    if($dialog){break}
+    Start-Sleep -Milliseconds 200
+}
+if(!$dialog){throw 'Tor launcher did not open a separate native dialog'}
+if(!$dialog.CloseMainWindow() -or !$dialog.WaitForExit(10000) -or $dialog.ExitCode -ne 0){throw 'Could not cancel Tor launcher'}
+Assert-NoBrowser
+if((Get-LabsSnapshot) -cne $snapshot){throw 'Normal profile changed during Tor launcher check'}
+Write-Host 'PASS Separate Tor launcher, extra argument rejection, cancel without normal browser or profile changes'
 $uninstall=Start-Process "$install\Uninstall.exe" -ArgumentList '/S' -PassThru
 if(!$uninstall.WaitForExit(15000)){throw 'Uninstaller did not start'}
 for($i=0;$i -lt 120 -and ((Test-Path $key) -or (Test-Path "$install\Uninstall.exe"));$i++){Start-Sleep -Milliseconds 250}
-foreach($p in @($exe,$link,$key,"$install\Uninstall.exe","$install\resources\app\Library.exe")){if(Test-Path $p){throw "Leftover file or registration $p"}}
+foreach($p in @($exe,$link,$torLink,$key,"$install\Uninstall.exe","$install\resources\app\Library.exe")){if(Test-Path $p){throw "Leftover file or registration $p"}}
 if((Test-Path $handler) -or (Test-Path "HKCU:\$client") -or (Get-ItemProperty $registered -ErrorAction SilentlyContinue).'FoxEdge Labs'){throw 'Web link registration left behind'}
 if(((Read-WebDefaults) -join '|') -cne $before){throw 'Removal changed existing defaults'}
 Write-Host 'PASS Removal cleaned up web link registration and preserved Windows choices'

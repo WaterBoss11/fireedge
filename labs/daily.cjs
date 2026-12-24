@@ -60,4 +60,24 @@ function mediaAllowed(grant,permission,page,origin,details,requested){
   return Array.isArray(requested)&&requested.length>0&&requested.every(
     kind=>['video','audio'].includes(kind)&&grant[kind]===true);
 }
-module.exports={sessionStore,siteOrigin,mediaAllowed};
+// Run before any upgrade so a rejected address cannot be retried as HTTPS.
+// This only governs the ordinary site session, never the separate Tor Browser.
+function requestPolicy(request,httpsOnly,valid,onionInput,popup){
+  const deny={cancel:true},allow={cancel:false};
+  try{
+    const url=new URL(request.url);
+    if(request.resourceType==='mainFrame'&&(!popup||request.url!==popup)&&!valid(request.url))return deny;
+    if(['chrome-extension:','data:','blob:','about:'].includes(url.protocol))return allow;
+    if(!['http:','https:','ws:','wss:'].includes(url.protocol)||url.username||url.password||
+       onionInput(url.hostname)||onionInput(request.url))return deny;
+    if(!httpsOnly)return allow;
+    if(url.protocol==='ws:')return deny;
+    if(url.protocol==='http:'){
+      if(!['GET','HEAD'].includes(request.method)||request.uploadData?.length)return deny;
+      url.protocol='https:';
+      return {redirectURL:url.href};
+    }
+    return allow;
+  }catch{return deny}
+}
+module.exports={sessionStore,siteOrigin,mediaAllowed,requestPolicy};

@@ -26,6 +26,8 @@ nav [data-do=resume]{color:#ffa46f}
 form{height:34px;flex:1;border:1px solid #393840;background:#121216;border-radius:12px;margin:0 5px;min-width:100px}
 form:focus-within{border-color:#ffac74}
 #url{flex:1;min-width:50px;padding:0 13px;outline:0;font-size:13px}
+#route{flex:none;font-size:11px;font-weight:700;height:26px;color:#f4bd97;background:#30241f;padding:0 9px;margin-left:4px;white-space:nowrap}
+#route:hover{background:#473126}
 iframe,article{position:absolute;inset:88px 0 0;width:100%;height:calc(100% - 88px);border:0}
 #wizard{z-index:3;background:#100f14}
 body:has(#wizard) nav,body:has(#wizard) #tabs{opacity:.4;pointer-events:none}

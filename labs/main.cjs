@@ -18,7 +18,9 @@ const optout=path.join(root,'history.off');
 let win,sites,active,panel='',popup,visits=[],locked=false,serial=0;
 const tabs=[],closed=[],downloads=[];
 const valid=url=>typeof url==='string'&&url.length<=8192&&/^https?:\/\//i.test(url)&&!!webAddress(url);
-const {sessionStore,siteOrigin,mediaAllowed}=require('./daily.cjs');
+const {sessionStore,siteOrigin,mediaAllowed,requestPolicy}=require('./daily.cjs');
+const httpsFlag=path.join(root,'https-only.on');
+let httpsOnly=fs.existsSync(httpsFlag);
 const saved=sessionStore(root,safeStorage,valid);
 const updates=require('./updates.cjs').updater(root,notify,app.getVersion(),storeBuild);
 let restoring=true,sessionError=false,lastSnapshot='';
@@ -116,7 +118,7 @@ function notify(){
     updates:updates.state,engine:process.versions.chrome,version:app.getVersion(),
     home:!w,storeBuild,panel,url:active.url,error:active.error,
     canBack:!!w,canNext:!!w?.navigationHistory.canGoForward()||!!active.forward,
-    recording:!fs.existsSync(optout),locked,
+    recording:!fs.existsSync(optout),locked,httpsOnly,
     downloads:panel==='downloads'?downloads:[],maximized:win.isMaximized()
   });
 }
@@ -258,6 +260,14 @@ async function dispatch(name,value){
         await require('electron').shell.openExternal('ms-settings:defaultapps?registeredAppUser=FoxEdge%20Labs');
       break;
     case 'getVisits':return visits;
+    case 'httpsOnly':
+      if(panel!=='privacy'||typeof value!=='boolean')return;
+      try{
+        if(value)fs.writeFileSync(httpsFlag,'1');
+        else fs.rmSync(httpsFlag,{force:true});
+        httpsOnly=value;
+      }finally{notify()}
+      break;
     case 'autoUpdates':if(panel==='privacy')updates.automatic(value);break;
     case 'checkUpdates':if(panel==='privacy')await updates.check();break;
     case 'installUpdate':{
@@ -300,7 +310,9 @@ async function dispatch(name,value){
         if(answer.response===1)tab('https://www.torproject.org/');
         break;
       }
-      // The standalone edition includes the existing optional component dialog.
+      // Never interpret output from the Tor launcher as a regular address.
+      await library.show('tor');
+      break;
     case 'library':{const url=await library.show(name);if(valid(url))tab(url);break}
     case 'pick':case 'drop':case 'commit':if(panel==='welcome')return library.request(name,value);break;
     case 'finish':if(panel==='welcome'){fs.writeFileSync(welcome,'1');display(t);deliverLinks()}break;
@@ -328,15 +340,7 @@ async function boot(){
     (_request,respond)=>respond({cancel:true}));
   sites=session.fromPartition('persist:sites');
   restrict(sites);
-  sites.webRequest.onBeforeRequest((request,cb)=>{
-    let block=true;
-    try{
-      const u=new URL(request.url);
-      block=!['http:','https:','ws:','wss:','chrome-extension:','data:','blob:','about:'].includes(u.protocol)||!!u.username||!!u.password||onionInput(u.hostname);
-      if(request.resourceType==='mainFrame')block=!valid(request.url)&&request.url!==popup;
-    }catch{}
-    cb({cancel:block});
-  });
+  sites.webRequest.onBeforeRequest((request,cb)=>cb(requestPolicy(request,httpsOnly,valid,onionInput,popup)));
   sites.on('will-download',(event,item)=>{
     if(!valid(item.getURL())){event.preventDefault();return}
     const record={name:item.getFilename(),state:'Waiting for save location'};

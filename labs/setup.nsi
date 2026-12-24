@@ -5,6 +5,7 @@ Unicode true
 !define DIR "$LOCALAPPDATA\Programs\FoxEdge Labs"
 !define APP "FoxEdge Labs.exe"
 !define LINK "$SMPROGRAMS\FoxEdge Labs.lnk"
+!define TORLINK "$SMPROGRAMS\FoxEdge Labs - Open Tor Browser.lnk"
 !define CLIENT "Software\Clients\StartMenuInternet\FoxEdgeLabs"
 !define URLKEY "Software\Classes\FoxEdgeLabs.URL"
 !define REGISTERED "Software\RegisteredApplications"
@@ -48,6 +49,7 @@ UninstPage instfiles
   !insertmacro RejectLink "$INSTDIR\Uninstall.exe"
   !insertmacro RejectLink "$INSTDIR\labs.ico"
   !insertmacro RejectLink "${LINK}"
+  !insertmacro RejectLink "${TORLINK}"
   !include "..\dist\checks.nsh"
   ReadRegStr $1 HKCU "${KEY}" "InstallLocation"
 !macroend
@@ -61,6 +63,12 @@ FunctionEnd
 
 Section "FoxEdge Labs"
   !insertmacro Guard
+  ReadRegStr $2 HKCU "${KEY}" "TorShortcut"
+  ${If} ${FileExists} "${TORLINK}"
+  ${AndIf} $2 != "${TORLINK}"
+    MessageBox MB_OK|MB_ICONSTOP "The Tor Browser shortcut name is already in use." /SD IDOK
+    Abort
+  ${EndIf}
   ${If} $1 != "$INSTDIR"
     ${If} ${FileExists} "$INSTDIR\*.*"
     ${OrIf} ${FileExists} "${LINK}"
@@ -75,6 +83,9 @@ Section "FoxEdge Labs"
   ClearErrors
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateShortcut "${LINK}" "$INSTDIR\${APP}" "" "$INSTDIR\labs.ico"
+  ; Launch the standalone component dialog without starting a normal Chromium session.
+  CreateShortcut "${TORLINK}" "$INSTDIR\resources\app\Library.exe" "tor" "$INSTDIR\labs.ico"
+  WriteRegStr HKCU "${KEY}" "TorShortcut" "${TORLINK}"
   WriteRegStr HKCU "${KEY}" "DisplayName" "FoxEdge Labs"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "2.0.0-alpha.1"
   WriteRegStr HKCU "${KEY}" "InstallLocation" "$INSTDIR"
@@ -116,6 +127,10 @@ Section "Uninstall"
     Abort "Close FoxEdge Labs and run uninstall again."
   !include "..\dist\remove.nsh"
   Delete "${LINK}"
+  ReadRegStr $2 HKCU "${KEY}" "TorShortcut"
+  ${If} $2 == "${TORLINK}"
+    Delete "${TORLINK}"
+  ${EndIf}
   Delete "$INSTDIR\labs.ico"
   Delete "$INSTDIR\Uninstall.exe"
   DeleteRegKey HKCU "${KEY}"

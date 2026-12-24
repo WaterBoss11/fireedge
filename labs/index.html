@@ -15,7 +15,8 @@
   <button data-do="next" title="Forward (Alt+Right)"></button>
   <button data-do="reload" title="Reload (Ctrl+R)"></button>
   <button data-do="home" title="Home (Alt+Home)"></button>
-  <form><input id="url" type="text" placeholder="Search Google or enter a web address" aria-label="Address" spellcheck="false" autocomplete="off" maxlength="8192">
+  <form><button type="button" id="route" title="Regular tabs use your normal connection. Open Tor Browser separately (Ctrl+Shift+P).">Outside Tor</button>
+  <input id="url" type="text" placeholder="Search Google or enter a web address" aria-label="Address" spellcheck="false" autocomplete="off" maxlength="8192">
   <button type="button" data-do="pin" title="Add shortcut (Ctrl+D)"></button></form>
   <button data-do="resume" title="YouTube resume (Ctrl+Shift+Y)"></button>
   <button data-do="history" title="History (Ctrl+H)"></button>
@@ -51,6 +52,12 @@
       <p>Checksums catch typing errors. They cannot prove ownership. The QR contains only the address. This panel clears after two minutes. Clipboard history can retain copies.</p>
     </section>
     <div id="privacy" hidden>
+      <section class="card">
+        <strong>Connections</strong>
+        <p>Websites in this window can see your network IP. Use the separate Tor Browser window for Tor browsing. Wait until it connects before entering an address there.</p>
+        <label><input id="httpsOnly" type="checkbox"> Require HTTPS for new web requests</label>
+        <p>Upgrades HTTP links and blocks insecure form submissions and WebSockets. Some sites may stop working. Existing connections stay open.</p>
+      </section>
       <section id="devices" class="card">
         <strong>Camera and microphone</strong>
         <p id="siteLabel"></p>

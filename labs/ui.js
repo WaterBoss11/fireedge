@@ -37,6 +37,8 @@ async function call(key,arg){
   }catch{toast('Couldn’t open that item. Close other dialogs and try again.')}
 }
 const addr=$('#url');
+$('#route').onclick=()=>call('tor');
+$('#httpsOnly').onchange=e=>call('httpsOnly',e.target.checked);
 addr.onfocus=()=>addr.select();
 addr.onkeydown=e=>{if(e.key==='Escape'){addr.value=last.url;addr.blur()}};
 document.addEventListener('keydown',e=>{
@@ -51,6 +53,7 @@ $('#mic').onclick=()=>call('media','audio');
 $('#revoke').onclick=()=>call('media','stop');
 const restoreDetails=$('#restoreDetails').textContent;
 function settings(s){
+  $('#httpsOnly').checked=s.httpsOnly;
   $('#siteLabel').textContent=s.mediaSite?
     s.mediaSite+' · This page only. Access can continue in the background until you reload, leave the page or stop it.':
     'Open a secure website to manage access for that page. Both devices are blocked by default.';
@@ -92,7 +95,10 @@ $('#search').oninput=showList;
 fox.onChange(async s=>{
   const prev=last;last=s;
   if(prev?.panel!==s.panel)walletPage(s.panel==='wallet');
-  if(s.storeBuild&&!prev)$('[data-do=tor]').firstChild.textContent='About Tor Browser ';
+  if(s.storeBuild&&!prev){
+    $('[data-do=tor]').firstChild.textContent='About Tor Browser ';
+    $('#route').title='Regular tabs use your normal connection. About Tor Browser';
+  }
   if(document.activeElement!==addr||s.current!==prev?.current||s.url!==prev?.url)addr.value=s.url;
   if(JSON.stringify(s.tabs)!==JSON.stringify(prev?.tabs)||prev?.current!==s.current){
     const tabs=$('#tabs');tabs.replaceChildren();
