@@ -19,7 +19,7 @@ function show(){
     'Select what you’d like to import into this separate FoxEdge Labs profile. You can always come back later.',
     'Choose a file for each item. We’ll check it locally and show you the counts before saving.',
     'Existing items stay as they are. Only new entries will be added to your local library.',
-    total().toLocaleString()+(total()===1?' item':' items')+' saved. Open the library with Ctrl + Shift + I to find them.'
+    total().toLocaleString()+(total()===1?' item':' items')+' saved. Open the library with Ctrl + Shift + O to find them.'
   ][step];
   $('#note').textContent = [
     'This is a one-time import. Cookies stay in your old browser, so you’ll sign in again. There’s no cloud sync.',
@@ -40,7 +40,7 @@ function show(){
     if(!step)row.setAttribute('aria-pressed',selected.has(name));
     row.querySelector('small').textContent=step>=2?
       file.duplicates+' duplicates · '+file.conflicts+' conflicts · '+file.invalid+' unsupported':
-      file?file.add.toLocaleString()+' new items found':detail;
+      file?file.add.toLocaleString()+(file.add===1?' new item found':' new items found'):detail;
     row.querySelector('b').textContent=[selected.has(name)?'✓':'',file?'Replace':'Choose file',file?.add+' new',file?.add+' saved'][step];
     if(step<2)row.onclick=()=>run(async()=>{
       if(step===0){

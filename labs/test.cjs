@@ -24,7 +24,7 @@ async function test(){
   const homeJS=s=>js('document.querySelector("#home").contentWindow.'+s);
   const wiz=s=>js('document.querySelector("#wizard").contentDocument.'+s);
   const click=selector=>wiz('querySelector("'+selector+'").click()');
-  await wait(()=>homeJS('document.querySelectorAll("a.tile").length===4 || document.querySelectorAll("a.tile").length===5'),'shortcuts');
+  await wait(async()=>await homeJS('document.querySelectorAll("a.tile").length')===(process.env.LABS_PASS==='1'?4:5),'shortcuts');
   assert.ok(popup,'resume extension');
   log('Chromium '+process.versions.chrome+' / Electron '+process.versions.electron);
   if(process.env.LABS_PASS==='1'){
@@ -32,15 +32,15 @@ async function test(){
     await click('.option');await sleep(1000);
     const shot=await win.webContents.capturePage();
     fs.writeFileSync(process.env.LABS_LOG+'.jpg',shot.resize({width:880}).toJPEG(75));
-    await click('.option:nth-child(2)');await sleep(150);await click('#next');await sleep(300);
+    await click('.option:nth-child(2)');await sleep(150);await click('.option:nth-child(3)');await sleep(150);await click('#next');await sleep(300);
     await click('.option');
-    await sleep(800);
-    log('File review '+await wiz('body.innerText'));
     await wait(()=>wiz('querySelector(".option b").textContent==="Replace"'),'bookmark picker');
     await click('.option:nth-child(2)');
-    await wait(()=>wiz('querySelector("#next").disabled===false'),'CSV picker');
+    await wait(()=>wiz('querySelector(".option:nth-child(2) b").textContent==="Replace"'),'CSV picker');
+    await click('.option:nth-child(3)');
+    await wait(()=>wiz('querySelector("#next").disabled===false'),'History picker');
     await click('#next');await sleep(300);
-    assert.match(await wiz('querySelector("#next").textContent'),/2 items/);
+    assert.match(await wiz('querySelector("#next").textContent'),/3 items/);
     assert.ok(!fs.existsSync(path.join(root,'Library.dpapi')));
     await click('#next');
     await wait(()=>wiz('querySelector("#next").textContent==="Start browsing"'),'commit');
@@ -69,7 +69,12 @@ async function test(){
   web.sendInputEvent({type:'keyDown',keyCode:'H',modifiers:['control']});
   web.sendInputEvent({type:'keyUp',keyCode:'H',modifiers:['control']});
   await wait(()=>panel==='history'&&js('document.querySelector("li span").textContent.includes("127.0.0.1")'),'Ctrl H');
-  await dispatch('back');await dispatch('new');assert.equal(tabs.length,2);
+  await dispatch('back');
+  await dispatch('pin');
+  await wait(()=>homeJS('document.querySelector("#editor").open'),'Ctrl+D edit existing tile');
+  await homeJS('document.querySelector("#editor").close()');
+  await dispatch('close');
+  await dispatch('new');assert.equal(tabs.length,2);
   await dispatch('prevTab');assert.equal(active.url,local+'/set');
   await dispatch('close');await dispatch('restore');
   await wait(()=>active.url===local+'/set'&&active.view&&!active.view.webContents.isLoading(),'reopened tab');

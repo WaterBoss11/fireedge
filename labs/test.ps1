@@ -9,10 +9,11 @@ New-Item $stable -ItemType Directory | Out-Null
 Set-Content "$stable\sentinel.txt" 'stable'
 # No test hooks are shipped. Compile the fixture picker in a disposable copy.
 $fixture=Get-Content labs\Library.cs -Raw
-$fixture=$fixture.Replace('if(choose.ShowDialog()!=DialogResult.OK)','choose.FileName=Path.Combine(Environment.GetEnvironmentVariable("LABS_FIXTURES"),k==Kind.Passwords?"sample.csv":"sample.html");if(String.IsNullOrEmpty(choose.FileName))')
+$fixture=$fixture.Replace('if(choose.ShowDialog()!=DialogResult.OK)','choose.FileName=Path.Combine(Environment.GetEnvironmentVariable("LABS_FIXTURES"),k==Kind.Passwords?"sample.csv":k==Kind.History?"sample.json":"sample.html");if(String.IsNullOrEmpty(choose.FileName))')
 $env:LABS_FIXTURES=$PWD.Path
 $fixture=$fixture.Replace('catch(Exception){Console.WriteLine("error");}', 'catch(Exception ex){File.AppendAllText(Environment.GetEnvironmentVariable("LABS_LOG"),ex.ToString());Console.WriteLine("error");}')
 Set-Content dist\Picker.cs $fixture
+Set-Content sample.json '{"Browser History":[{"url":"https://example.com/","title":"Site","time_usec":1700000000000000}]}'
 Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo"
 Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
 & $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs

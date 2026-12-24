@@ -87,9 +87,8 @@ fox.onChange(async s=>{
     if(prev?.panel!==page){$('#search').value='';$('#search').focus()}
     items=await fox.call('getVisits');
   }
-  if(!serverChanged(s)&&!$('ul').hidden)showList();
+  if(last===s&&!$('ul').hidden)showList();
 });
-function serverChanged(s){return last!==s}
 fox.onKey(key=>{
   if(key==='focus'){addr.focus();addr.select()}
   else if(key==='reload')$('#home').contentWindow.location.reload();
