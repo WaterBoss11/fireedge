@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><title>FoxEdge Labs</title>
+<link rel="stylesheet" href="ui.css"><script defer src="ui.js"></script></head>
+<body>
+<header>
+  <img src="newtab/edge-48.png" alt="FoxEdge" width="26" height="26">
+  <div id="tabs"></div>
+  <button data-do="new" title="New tab (Ctrl+T)">＋</button>
+  <div class="drag"></div>
+  <button data-do="min" title="Minimize">−</button><button data-do="max" title="Maximize or restore">□</button><button data-do="exit" title="Close window">×</button>
+</header>
+<nav>
+  <button data-do="back" title="Back (Alt+Left)"></button>
+  <button data-do="next" title="Forward (Alt+Right)"></button>
+  <button data-do="reload" title="Reload (Ctrl+R)"></button>
+  <button data-do="home" title="Home (Alt+Home)"></button>
+  <form><input id="url" type="text" placeholder="Search Google or enter a web address" aria-label="Address" spellcheck="false" autocomplete="off" maxlength="8192">
+  <button type="button" data-do="pin" title="Add shortcut (Ctrl+D)"></button></form>
+  <button data-do="resume" title="YouTube resume (Ctrl+Shift+Y)"></button>
+  <button data-do="history" title="History (Ctrl+H)"></button>
+  <button data-do="downloads" title="Downloads (Ctrl+J)"></button>
+  <button data-do="library" title="Saved items (Ctrl+Shift+O)"></button>
+  <button data-do="privacy" title="Settings (Ctrl+,)"></button>
+</nav>
+<iframe id="home" title="New tab" src="newtab/index.html"></iframe>
+<article hidden>
+  <main>
+    <button id="done" data-do="back" title="Close panel">×</button>
+    <h1></h1><p id="lead"></p>
+    <div id="privacy" hidden>
+      <button data-do="welcome">Import browser data <kbd>Ctrl Shift I</kbd></button>
+      <button data-do="library">Saved items <kbd>Ctrl Shift O</kbd></button>
+      <button data-do="tor">Open separate Tor Browser <kbd>Ctrl Shift P</kbd></button>
+      <label><input type="checkbox" id="record"> Remember recent web addresses</label>
+      <button data-do="clearHistory">Clear recent visits</button>
+      <p>Sites can keep cookies in this profile. A site decides how long its cookies last.</p>
+      <button data-do="clearCookies">Clear Labs cookies</button>
+    </div>
+    <div id="history" hidden><input id="search" placeholder="Find an address" aria-label="Search history"><button data-do="clearHistory">Clear visits</button></div>
+    <ul></ul>
+  </main>
+</article>
+<p id="message" role="alert" hidden></p>
+</body></html>

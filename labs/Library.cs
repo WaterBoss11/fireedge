@@ -1,0 +1,70 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Windows.Forms;
+using Kind=ChromeImport.Kind;
+using Batch=ChromeImport.Batch;
+
+// Native file pickers and password review stay outside Chromium. The pipe returns
+// counts, never credentials, file paths or lists of visited URLs.
+static class Library {
+    [STAThread]
+    static int Main(string[] args) {
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Console.OutputEncoding=new UTF8Encoding(false);
+        string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FoxEdge Labs");
+        Directory.CreateDirectory(root);
+        if(args.Length==1 && args[0]=="tor"){
+            using(var window=new TorWindow(root))window.ShowDialog();
+            return 0;
+        }
+        string file=Path.Combine(root,"Library.dpapi");
+        try {
+            using(var lease=new FileStream(file+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
+                var all=ChromeImport.Load(file);
+                if(args.Length==1 && args[0]=="library"){
+                    using(var view=new ImportWindow(file,all)) {
+                        if(view.ShowDialog()==DialogResult.OK) Console.WriteLine(view.Destination);
+                    }
+                    return 0;
+                }
+                if(args.Length!=1 || args[0]!="wizard")return 2;
+                var pending=new Dictionary<Kind,Batch>();
+                string line;
+                while((line=Console.ReadLine())!=null){
+                    try{
+                        var parts=line.Split(' ');
+                        if(parts[0]=="commit"){
+                            var keys=pending.Keys.Select(k=>k.ToString()).ToArray();
+                            if(keys.Length==0 || keys.Length!=parts.Length-1 || keys.Except(parts.Skip(1)).Any())
+                                throw new InvalidDataException();
+                            var next=all.Concat(pending.Values.SelectMany(b=>b.Items)).ToList();
+                            if(next.Count>100000 || next.Count==all.Count)throw new InvalidDataException();
+                            ChromeImport.Save(file,next);
+                            Console.WriteLine("saved");
+                            return 0;
+                        }
+                        Kind k;
+                        if(parts.Length!=2 || !Enum.TryParse(parts[1],out k) || !Enum.IsDefined(typeof(Kind),k))
+                            throw new InvalidDataException();
+                        if(parts[0]=="drop"){pending.Remove(k);Console.WriteLine("removed");continue;}
+                        if(parts[0]!="pick")throw new InvalidDataException();
+                        using(var choose=new OpenFileDialog{Title="FoxEdge Labs / "+k,RestoreDirectory=true,
+                            Filter=k==Kind.Passwords?"Passwords (*.csv)|*.csv":k==Kind.History?
+                                "Chrome Takeout history (*.json)|*.json":"Bookmarks (*.html)|*.html;*.htm"}){
+                            if(choose.ShowDialog()!=DialogResult.OK){Console.WriteLine("cancel");continue;}
+                            var b=ChromeImport.Parse(choose.FileName,all);
+                            if(b.Type!=k)throw new InvalidDataException();
+                            pending[k]=b;
+                            Console.WriteLine("{0} {1} {2} {3}",b.Items.Count,b.Duplicates,b.Conflicts,b.Invalid);
+                        }
+                    }catch(Exception){Console.WriteLine("error");}
+                }
+            }
+            return 0;
+        }catch(Exception){return 1;}
+    }
+}

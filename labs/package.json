@@ -1,0 +1,7 @@
+{
+  "name":"foxedge-labs",
+  "productName":"FoxEdge Labs",
+  "version":"2.0.0-alpha.1",
+  "main":"main.cjs",
+  "private":true
+}

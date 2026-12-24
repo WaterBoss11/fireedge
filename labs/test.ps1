@@ -1,0 +1,30 @@
+$ErrorActionPreference='Stop'
+if($env:RUNNER_ENVIRONMENT -ne 'github-hosted'){throw 'Use a disposable hosted Windows runner'}
+$folder="$dest\resources\app"
+$lab="$env:LOCALAPPDATA\FoxEdge Labs"
+if(Test-Path $lab){throw 'Test requires a clean Windows account'}
+$env:LABS_LOG="$PWD\dist\run.log"
+$stable="$env:LOCALAPPDATA\FoxEdge\DesktopProfile"
+New-Item $stable -ItemType Directory | Out-Null
+Set-Content "$stable\sentinel.txt" 'stable'
+# No test hooks are shipped. Compile the fixture picker in a disposable copy.
+$fixture=Get-Content labs\Library.cs -Raw
+$fixture=$fixture.Replace('if(choose.ShowDialog()!=DialogResult.OK)','choose.FileName=Path.Combine(Environment.CurrentDirectory,k==Kind.Passwords?"sample.csv":"sample.html");if(String.IsNullOrEmpty(choose.FileName))')
+Set-Content dist\Picker.cs $fixture
+Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo"
+Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
+& $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs
+if($LASTEXITCODE){throw 'Fixture compile failed'}
+Add-Content "$folder\main.cjs" ("`n"+(Get-Content labs\test.cjs -Raw))
+foreach($pass in @('1','2')){
+  $env:LABS_PASS=$pass
+  $proc=Start-Process "$dest\FoxEdge Labs.exe" -WorkingDirectory $PWD -PassThru
+  if(!$proc.WaitForExit(50000)){
+    if(Test-Path $env:LABS_LOG){Get-Content $env:LABS_LOG}
+    throw 'Timed out waiting for Labs'
+  }
+  Get-Content $env:LABS_LOG
+  if($proc.ExitCode -or (Get-Content $env:LABS_LOG -Tail 1) -ne 'PASS'){throw 'Browser fixture failed'}
+}
+if((Get-Content "$stable\sentinel.txt") -ne 'stable' -or (Get-ChildItem $stable).Count -ne 1){throw 'Stable profile changed'}
+Write-Host 'Stable profile untouched'

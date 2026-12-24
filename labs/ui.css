@@ -1,0 +1,48 @@
+@font-face{font-family:Manrope;src:url(newtab/manrope.woff2);font-weight:400 800}
+:root{color-scheme:dark;font:550 14px Manrope,'Segoe UI',sans-serif;color:#fcf9ff;background:#0e0d12}
+*{box-sizing:border-box}
+body,h1{margin:0}
+[hidden]{display:none!important}
+header,nav,#tabs,form,button,.tab{display:flex;align-items:center}
+header{height:40px;-webkit-app-region:drag;padding-left:12px;gap:3px}
+header img{margin-right:9px}
+.drag{flex:1;min-width:46px}
+button,input,.tab{-webkit-app-region:no-drag;border:0;background:transparent;color:inherit;font:inherit}
+button{height:34px;min-width:34px;justify-content:center;cursor:pointer;border-radius:9px;transition:background .14s}
+button:enabled:hover{background:#ffffff12}
+button:disabled{color:#aaa8b2;cursor:default}
+button:focus-visible,input:focus-visible{outline:2px solid #ffac74}
+header>button{font:20px 'Segoe UI';width:42px}
+button[data-do=exit]:hover{background:#be3041}
+#tabs{overflow:auto;scrollbar-width:none;gap:3px;align-self:end}
+.tab{width:clamp(126px,18vw,225px);flex:none;height:36px;border-radius:10px 10px 0 0;animation:in .17s ease-out;padding:0 5px 0 12px}
+.tab.active{background:#222127}
+.tab button:first-child{flex:1;justify-content:start;overflow:hidden;font-size:12px;text-align:left;padding:0}
+.tab span{white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.tab button:last-child{font-size:15px;height:24px;min-width:24px}
+nav{height:48px;padding:4px 9px 6px;gap:3px;background:#222127}
+nav svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+nav [data-do=resume]{color:#ffa46f}
+form{height:34px;flex:1;border:1px solid #393840;background:#121216;border-radius:12px;margin:0 5px;min-width:100px}
+form:focus-within{border-color:#ffac74}
+#url{flex:1;min-width:50px;padding:0 13px;outline:0;font-size:13px}
+iframe,article{position:absolute;inset:88px 0 0;width:100%;height:calc(100% - 88px);border:0}
+#wizard{z-index:3;background:#100f14}
+body:has(#wizard) nav,body:has(#wizard) #tabs{opacity:.4;pointer-events:none}
+article{overflow:auto;background:#111015}
+main{max-width:720px;padding:40px 30px;margin:auto;animation:in .22s ease-out}
+h1{font-size:32px;letter-spacing:-1.3px}
+p{color:#bbb9c6;line-height:1.6}
+#done{float:right;font-size:22px;background:#26252c}
+main button,main label,li{min-height:48px;height:auto;background:#201f26;padding:12px 16px;display:flex;justify-content:space-between;text-align:left;border-radius:12px;margin:7px 0;width:100%;align-items:center;gap:10px;overflow-wrap:anywhere}
+main label{justify-content:flex-start}
+kbd,time{font:500 12px Manrope;color:#c9c6d2;flex:none}
+input{accent-color:#ffac74}
+#history{display:flex;gap:10px;align-items:center}
+#search{flex:1;border:1px solid #494754;border-radius:10px;padding:12px}
+#history button,#done{width:auto;min-height:35px}
+#message{position:fixed;top:32px;right:16px;z-index:5;padding:9px 17px;background:#ffcbac;color:#2d160e;border-radius:8px}
+ul{padding:0;list-style:none}
+@keyframes in{from{opacity:.3;transform:translateY(4px)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+li:has(button){background:none;padding:0;margin:0}li button{margin:3px 0}

@@ -22,7 +22,7 @@ internal sealed class ImportWindow : Form {
 
     internal ImportWindow(string file, List<Item> data) {
         path=file; all=data;
-        Text="FoxEdge   /   Import from Chrome";
+        Text="FoxEdge   /   Saved items";
         StartPosition=FormStartPosition.CenterParent;
         BackColor=Color.FromArgb(20,19,24); ForeColor=Color.White;
         Font=new Font("Segoe UI",10); AutoScaleDimensions=new SizeF(96,96);
@@ -30,10 +30,10 @@ internal sealed class ImportWindow : Form {
         ClientSize=new Size(800,574); MinimumSize=new Size(755,570);
         MaximizeBox=false; MinimizeBox=false; FormBorderStyle=FormBorderStyle.FixedDialog;
         ShowInTaskbar=false;
-        var title=new Label{Text="Import from Chrome",Font=new Font("Segoe UI",18,FontStyle.Bold)};
+        var title=new Label{Text="Saved items",Font=new Font("Segoe UI",18,FontStyle.Bold)};
         Place(title,24,16,440,42);
         Place(Make("Choose file...",Pick,true),607,19,169,37);
-        var hint=new Label{Text="Choose a Chrome export. FoxEdge encrypts your saved items for this Windows account.",ForeColor=muted};
+        var hint=new Label{Text="Choose a browser export. FoxEdge encrypts your saved items for this Windows account.",ForeColor=muted};
         Place(hint,26,65,750,28);
         for(int i=0;i<3;i++){
             Kind k=(Kind)i;
@@ -178,23 +178,23 @@ internal sealed class ImportWindow : Form {
     }
     void Pick(){
         using(var choose=new OpenFileDialog{
-            Title="Choose an export from Chrome",Multiselect=false,RestoreDirectory=true,
-            Filter="Chrome exports|*.csv;*.html;*.htm;*.json|Passwords|*.csv|Bookmarks|*.html;*.htm|History|*.json"}){
+            Title="Choose a browser export",Multiselect=false,RestoreDirectory=true,
+            Filter="Browser exports|*.csv;*.html;*.htm;*.json|Passwords|*.csv|Bookmarks|*.html;*.htm|History|*.json"}){
             if(choose.ShowDialog(this)!=DialogResult.OK)return;
             ChromeImport.Batch batch;
             try{
                 UseWaitCursor=true;
                 batch=ChromeImport.Parse(choose.FileName,all);
             }catch(Exception){
-                MessageBox.Show(this,"Could not read that export. Choose Chrome's original UTF-8 CSV, bookmark HTML or Takeout history JSON. Limits are 16 MB per CSV, 64 MB per other file and 100,000 saved items.","Import from Chrome");
+                MessageBox.Show(this,"Could not read that export. Choose an original UTF-8 CSV, bookmark HTML or Takeout history JSON. Limits are 16 MB per CSV, 64 MB per other file and 100,000 saved items.","Saved items");
                 return;
             }finally{UseWaitCursor=false;}
             int n=batch.Items.Count;
             string summary=batch.Type+" to add   "+n.ToString("N0")+"\nDuplicates   "+batch.Duplicates+
                 "\nConflicts kept unchanged   "+batch.Conflicts+"\nUnsupported rows   "+batch.Invalid;
-            if(n==0){MessageBox.Show(this,summary+"\n\nNothing added.","Import from Chrome");return;}
+            if(n==0){MessageBox.Show(this,summary+"\n\nNothing added.","Saved items");return;}
             if(MessageBox.Show(this,summary+"\n\nSave these items encrypted for your Windows account? Anyone using this unlocked account can view them in FoxEdge.",
-                "Import from Chrome",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+                "Saved items",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
             if(!Commit(all.Concat(batch.Items).ToList()))return;
             Switch(batch.Type);
             if(batch.Type==Kind.Passwords)MessageBox.Show(this,"Check your saved logins, then delete the unencrypted CSV and its copy in the Recycle Bin. FoxEdge never removes your original file.","Import complete");

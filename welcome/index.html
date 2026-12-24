@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; font-src 'self'; img-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Welcome to FoxEdge</title>
+<link rel="stylesheet" href="style.css">
+<script defer src="welcome.js"></script>
+<body>
+<main>
+  <aside>
+    <div class="brand"><img src="../newtab/edge-256.png" alt="">FoxEdge</div>
+    <div class="art" aria-hidden="true">
+      <div class="ring"><i></i><i></i><i></i></div>
+      <img src="../newtab/edge-256.png" alt="">
+    </div>
+    <div class="caption">
+      <strong id="intro">Make it yours.</strong>
+      <p>Bring your favorites along, or start with a clean slate.</p>
+    </div>
+  </aside>
+  <section>
+    <header><span id="step"></span><div id="progress"><i></i><i></i><i></i></div></header>
+    <div id="body">
+      <h1 tabindex="-1"></h1>
+      <p id="lead"></p>
+      <div id="choices"></div>
+      <p id="note"></p>
+    </div>
+    <p role="alert" id="error"></p>
+    <footer><button id="back">Skip for now</button><button id="next">Continue</button></footer>
+  </section>
+</main>
+</body>
+</html>

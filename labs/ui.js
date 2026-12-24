@@ -1,0 +1,98 @@
+'use strict';
+const $=s=>document.querySelector(s);
+const icons={
+ back:'M20 12H4m7-7-7 7 7 7',next:'M4 12h16m-7-7 7 7-7 7',
+ reload:'M20 10a8 8 0 1 0 0 5M20 4v6h-6',
+ home:'M3 11 12 3l9 8m-16-1v11h5v-7h4v7h5V10',
+ pin:'m12 2 3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1Z',
+ resume:'M7 4v16l12-8Z',history:'M3 12a9 9 0 1 1 2 6M3 5v7h6m3-5v6l4 2',
+ downloads:'M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4',
+ library:'M3 6h7l2 2h9v12H3Z',privacy:'M3 7h6m4 0h8M3 17h11m4 0h3M9 4h4v6H9Zm5 10h4v6h-4Z'
+};
+for(const button of document.querySelectorAll('[data-do]')){
+  const key=button.dataset.do;
+  if(icons[key])button.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icons[key]+'"/></svg>';
+  if(button.title)button.setAttribute('aria-label',button.title);
+  button.onclick=()=>call(key);
+}
+let last,timer,items=[];
+function toast(text){
+  $('#message').textContent=text;$('#message').hidden=false;
+  clearTimeout(timer);timer=setTimeout(()=>$('#message').hidden=true,4000);
+}
+async function call(key,arg){
+  try{
+    const result=await fox.call(key,arg);
+    if(key==='clearCookies'&&result)toast('Cookies cleared.');
+    if(key==='address'&&!result)toast('Check the address. Use a Tor window for .onion sites.');
+  }catch{toast('Couldn’t open that item. Close other dialogs and try again.')}
+}
+const addr=$('#url');
+addr.onfocus=()=>addr.select();
+addr.onkeydown=e=>{if(e.key==='Escape'){addr.value=last.url;addr.blur()}};
+$('form').onsubmit=e=>{e.preventDefault();call('address',addr.value)};
+$('#record').onchange=e=>call('record',e.target.checked);
+function showList(){
+  const list=$('ul');list.replaceChildren();
+  const filter=$('#search').value.toLowerCase();
+  const history=last.panel==='history';
+  const rows=history?items.filter(v=>v.url.toLowerCase().includes(filter)):last.downloads;
+  for(const row of rows){
+    const cell=document.createElement('li'),label=document.createElement('span'),time=document.createElement('time');
+    const line=history?document.createElement('button'):cell;
+    label.textContent=history?row.url:row.name;
+    time.textContent=history?new Date(row.time).toLocaleString():row.state;
+    if(history){line.onclick=()=>call('visit',row.url);cell.append(line)}
+    line.append(label,time);list.append(cell);
+  }
+  if(!rows.length)list.textContent=history?'No matching visits.':'No downloads this session.';
+}
+$('#search').oninput=showList;
+fox.onChange(async s=>{
+  const prev=last;last=s;
+  if(document.activeElement!==addr||s.current!==prev?.current||s.url!==prev?.url)addr.value=s.url;
+  if(JSON.stringify(s.tabs)!==JSON.stringify(prev?.tabs)||prev?.current!==s.current){
+    const tabs=$('#tabs');tabs.replaceChildren();
+    for(const t of s.tabs){
+      const slot=document.createElement('div'),label=document.createElement('button'),text=document.createElement('span'),close=document.createElement('button');
+      slot.className='tab'+(s.current===t.id?' active':'');
+      text.textContent=t.title;label.append(text);label.title=t.title;
+      label.onclick=()=>call('tab',t.id);close.textContent='×';close.title='Close tab';
+      close.onclick=()=>call('close',t.id);
+      slot.onauxclick=e=>{if(e.button===1)call('close',t.id)};
+      slot.append(label,close);tabs.append(slot);
+    }
+    $('.active')?.scrollIntoView({inline:'nearest'});
+  }
+  $('nav [data-do=back]').disabled=!s.canBack&&!s.panel;
+  $('nav [data-do=next]').disabled=!s.canNext;
+  $('[data-do=pin]').disabled=!s.url.startsWith('http');
+  $('#home').hidden=!s.home||!!s.panel;
+  if(s.panel==='welcome'&&!$('#wizard')){
+    const frame=document.createElement('iframe');
+    frame.title='Import browser data';frame.id='wizard';frame.src='welcome/index.html';document.body.append(frame);
+    $('#home').inert=true;
+  }else if(s.panel!=='welcome'){$('#wizard')?.remove();$('#home').inert=false}
+  const page=s.panel||(s.error?'error':'');
+  $('article').hidden=!page||page==='welcome';
+  if($('article').hidden)return;
+  $('h1').textContent=({history:'History',privacy:'Settings',downloads:'Downloads',error:'Page unavailable'})[page];
+  $('#lead').textContent=({history:s.locked?'Saved history is unavailable. No new entries will be written.':'Recent addresses on this device. Find imported history in Saved items.',
+    privacy:'FoxEdge Labs · Independent Chromium test build. The stable FoxEdge profile stays separate.',
+    downloads:'This session only. Files stay in the folder you chose.',error:s.error})[page];
+  $('#privacy').hidden=page!=='privacy';$('#record').checked=s.recording;
+  $('#history').hidden=page!=='history';
+  $('ul').hidden=!['history','downloads'].includes(page);
+  if(page==='history'){
+    if(prev?.panel!==page){$('#search').value='';$('#search').focus()}
+    items=await fox.call('getVisits');
+  }
+  if(!serverChanged(s)&&!$('ul').hidden)showList();
+});
+function serverChanged(s){return last!==s}
+fox.onKey(key=>{
+  if(key==='focus'){addr.focus();addr.select()}
+  else if(key==='reload')$('#home').contentWindow.location.reload();
+  else if(key?.pin)$('#home').contentWindow.pinSite(key.pin);
+  else toast('That action isn’t available right now.');
+});

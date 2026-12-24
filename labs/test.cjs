@@ -1,0 +1,93 @@
+// Appended only to the disposable test copy after packaging.
+const assert=require('node:assert/strict');
+const http=require('node:http');
+const log=message=>fs.appendFileSync(process.env.LABS_LOG,message+'\n');
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const js=code=>win.webContents.executeJavaScript(code,true);
+async function wait(check,message){
+  for(let i=0;i<100;i++){
+    try{if(await check())return}catch{}
+    await sleep(100);
+  }
+  throw Error('Timeout: '+message);
+}
+async function test(){
+  const server=http.createServer((req,res)=>{
+    if(req.url==='/set')res.setHeader('Set-Cookie','demo=ok; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax');
+    res.end('<title>Test link</title><p>'+(req.headers.cookie==='demo=ok'?'cookie ok':'empty')+'</p>');
+  });
+  await new Promise(r=>server.listen(27189,'127.0.0.1',r));
+  const local='http://127.0.0.1:27189';
+  await wait(()=>win&&active&&js('document.querySelectorAll(".tab").length===1'),'initial tab');
+  win.webContents.on('console-message',(_,info)=>{if(info.level==='error')log('UI '+info.message)});
+  const homeJS=s=>js('document.querySelector("#home").contentWindow.'+s);
+  const wiz=s=>js('document.querySelector("#wizard").contentDocument.'+s);
+  const click=selector=>wiz('querySelector("'+selector+'").click()');
+  await wait(()=>homeJS('document.querySelectorAll("a.tile").length===4 || document.querySelectorAll("a.tile").length===5'),'shortcuts');
+  assert.ok(popup,'resume extension');
+  log('Chromium '+process.versions.chrome+' / Electron '+process.versions.electron);
+  if(process.env.LABS_PASS==='1'){
+    await wait(()=>wiz('querySelectorAll(".option").length===3'),'first run');
+    await click('.option');await sleep(1000);
+    const shot=await win.webContents.capturePage();
+    fs.writeFileSync(process.env.LABS_LOG+'.jpg',shot.resize({width:880}).toJPEG(75));
+    await click('.option:nth-child(2)');await sleep(150);await click('#next');await sleep(300);
+    await click('.option');
+    await wait(()=>wiz('querySelector(".option b").textContent==="Replace"'),'bookmark picker');
+    await click('.option:nth-child(2)');
+    await wait(()=>wiz('querySelector("#next").disabled===false'),'CSV picker');
+    await click('#next');await sleep(300);
+    assert.match(await wiz('querySelector("#next").textContent'),/2 items/);
+    assert.ok(!fs.existsSync(path.join(root,'Library.dpapi')));
+    await click('#next');
+    await wait(()=>wiz('querySelector("#next").textContent==="Start browsing"'),'commit');
+    assert.ok(!fs.readFileSync(path.join(root,'Library.dpapi')).includes('private-demo'));
+    await click('#next');await wait(()=>!panel,'finish');
+    log('Welcome, category selection, native preview, explicit commit and DPAPI passed');
+    await homeJS('pinSite({title:"Test link",url:"'+local+'/set"})');
+    await homeJS('document.querySelector("#edit").requestSubmit()');
+  }else{
+    assert.equal(panel,'');
+    assert.ok(visits.some(v=>v.url===local+'/set'));
+    assert.equal(fs.readFileSync(path.join(root,'visits.bin')).includes('127.0.0.1'),false);
+    await dispatch('welcome');await wait(()=>wiz('querySelector(".option")'),'reopen welcome');
+    await click('#back');await wait(()=>!panel,'skip');
+    log('Relaunch kept history and respected onboarding skip');
+  }
+  await wait(()=>homeJS('document.querySelectorAll("a.tile").length===5'),'pin restored');
+  await homeJS('document.querySelector("a.tile:last-of-type").click()');
+  await wait(()=>active.url===local+'/set'&&active.view&&!active.view.webContents.isLoading(),'shortcut click');
+  const web=active.view.webContents;
+  await wait(()=>web.executeJavaScript('document.title==="Test link"'),'local page');
+  assert.equal(await web.executeJavaScript('typeof require+":"+typeof window.fox'),'undefined:undefined');
+  if(process.env.LABS_PASS==='2')assert.equal(await web.executeJavaScript('document.querySelector("p").textContent'),'cookie ok');
+  await sites.cookies.flushStore();
+  await wait(()=>visits.some(v=>v.url===local+'/set'),'history visit');
+  web.sendInputEvent({type:'keyDown',keyCode:'H',modifiers:['control']});
+  web.sendInputEvent({type:'keyUp',keyCode:'H',modifiers:['control']});
+  await wait(()=>panel==='history'&&js('document.querySelector("li span").textContent.includes("127.0.0.1")'),'Ctrl H');
+  await dispatch('back');await dispatch('new');assert.equal(tabs.length,2);
+  await dispatch('prevTab');assert.equal(active.url,local+'/set');
+  await dispatch('close');await dispatch('restore');
+  await wait(()=>active.url===local+'/set'&&active.view&&!active.view.webContents.isLoading(),'reopened tab');
+  await dispatch('resume');
+  await wait(()=>active.view.webContents.executeJavaScript('document.querySelector("#status")?.textContent.includes("Play a regular")'),'Resume UI');
+  assert.equal(await dispatch('address','example.onion'),false);
+  assert.equal(await dispatch('address','file:///C:/Windows'),false);
+  if(process.env.LABS_PASS==='2'){
+    dialog.showMessageBox=async()=>({response:1});
+    await dispatch('clearCookies');assert.equal((await sites.cookies.get({name:'demo'})).length,0);
+    await dispatch('clearHistory');assert.equal(visits.length,0);
+    await dispatch('record',false);saveVisit(null,local+'/private');assert.equal(visits.length,0);
+    log('Persistent cookie, cookie clearing, history clearing and opt-out passed');
+  }
+  log('Shortcut, tab switch, reopen, Ctrl+H, site isolation, Resume page and navigation restrictions passed');
+  server.close();
+  session.defaultSession.flushStorageData();
+  await sleep(600);
+  log('PASS');
+  win.close();
+}
+process.on('uncaughtException',e=>{log('ERROR '+e.stack);app.exit(1)});
+process.on('unhandledRejection',e=>{log('ERROR '+e.stack);app.exit(1)});
+app.whenReady().then(test).catch(e=>{log('FAIL '+e.stack);app.exit(1)});
