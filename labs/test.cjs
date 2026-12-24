@@ -61,7 +61,9 @@ async function checkReceivePanel(){
   log('Wallet QR, copy confirmation and panel cleanup passed');
 }
 async function test(){
+  let requests=0;
   const server=http.createServer((req,res)=>{
+    requests++;
     if(req.url==='/set')res.setHeader('Set-Cookie','demo=ok; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax');
     res.end('<title>Test link</title><p>'+(req.headers.cookie==='demo=ok'?'cookie ok':'empty')+'</p>');
   });
@@ -170,18 +172,28 @@ async function test(){
   const page=active.view.webContents, shell=win.webContents.session;
   const online=()=>page.executeJavaScript('fetch("/control",{cache:"no-store"}).then(r=>r.ok,()=>false)');
   await wait(online,'loopback control before offline mode');
+  // Offline emulation alone can leave loopback reachable. Add a deny-only
+  // test gate at a different stage from the app's onBeforeRequest policies.
+  const filter={urls:['http://*/*','https://*/*','ws://*/*','wss://*/*']};
+  const before=requests;
   try{
+    for(const s of [shell,sites]){
+      s.webRequest.onBeforeSendHeaders(filter,(_request,reply)=>reply({cancel:true}));
+    }
     shell.enableNetworkEmulation({offline:true});
     sites.enableNetworkEmulation({offline:true});
     await wait(async()=>!(await online()),'offline loopback control');
     await checkReceivePanel();
     assert.equal(await online(),false);
+    assert.equal(requests,before,'Local server received traffic during offline test');
   }finally{
     sites.disableNetworkEmulation();
     shell.disableNetworkEmulation();
+    for(const s of [shell,sites])s.webRequest.onBeforeSendHeaders(null);
   }
   await wait(online,'loopback control after offline mode');
-  log('PASS First wallet open, validation and QR with both sessions in offline emulation');
+  assert.ok(requests>before);
+  log('PASS First wallet open, validation and QR with HTTP and WS blocked in both sessions');
   await dispatch('resume');
   await wait(()=>active.view.webContents.executeJavaScript('document.querySelector("#status")?.textContent.includes("Play a regular")'),'Resume UI');
   assert.equal(await dispatch('address','example.onion'),false);
