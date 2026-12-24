@@ -6,7 +6,9 @@ A black new tab with your shortcuts, YouTube playback recovery and a separate To
 
 Close FoxEdge and run **FoxEdge-Setup.exe**. Setup opens FoxEdge and adds **FoxEdge Desktop** to Start. Windows may warn about the unsigned installer. No admin access or Developer mode needed.
 
-Moving from 1.4.0 or earlier? The in-app updater starts with 1.4.1, so you need to run setup once to get it. Your stable profile stays in place. Anyone who tried **FoxEdge Preview** can keep it alongside the public version. The two profiles stay separate.
+**Upgrading from 1.4.0 or earlier?** Run setup once. There's no need to uninstall first. Setup replaces the stable app in place and keeps your profile, saved logins, shortcuts and video positions. FoxEdge Preview stays separate.
+
+Setup waits for the new window to initialize before removing recognized old program backups. If the new app exits before it finishes starting, setup restores the previous version. Modified backups stay on disk. If setup detects unexpected files in the app folder, it stops to protect them.
 
 ## Updates
 
@@ -134,7 +136,7 @@ The [Windows privacy test](https://github.com/WaterBoss11/fireedge/actions/runs/
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. Use `FOXEDGE_UPDATE_TEST=1` for a live read of the public GitHub release feed. Add `--upgrade-from path/to/FoxEdge-Setup.exe` for a checked upgrade from 1.2.0, 1.2.1, 1.3.0, 1.3.1 or 1.4.0. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. Use `FOXEDGE_UPDATE_TEST=1` for a live read of the public GitHub release feed. Add `--upgrade-from path/to/FoxEdge-Setup.exe` for a checked upgrade from 1.2.0, 1.2.1, 1.3.0, 1.3.1, 1.4.0 or a recognized 1.4.1 test build. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

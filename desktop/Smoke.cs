@@ -96,14 +96,14 @@ internal sealed partial class Browser {
         using(var s=new MemoryStream(Encoding.UTF8.GetBytes(value)))return Updates.Parse(s);
     }
     async Task TestUpdates(bool reopen){
-        const string json=@"{""tag_name"":""v1.4.2"",""draft"":false,""prerelease"":false,""assets"":[{""name"":""FoxEdge-Setup.exe"",""state"":""uploaded"",""digest"":""sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"",""browser_download_url"":""https://github.com/WaterBoss11/fireedge/releases/download/v1.4.2/FoxEdge-Setup.exe""}]}";
+        const string json=@"{""tag_name"":""v1.4.3"",""draft"":false,""prerelease"":false,""assets"":[{""name"":""FoxEdge-Setup.exe"",""state"":""uploaded"",""digest"":""sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"",""browser_download_url"":""https://github.com/WaterBoss11/fireedge/releases/download/v1.4.3/FoxEdge-Setup.exe""}]}";
         var next=ParseUpdate(json);
         using(var good=new MemoryStream(Encoding.UTF8.GetBytes("abc")))
         using(var bad=new MemoryStream(Encoding.UTF8.GetBytes("abc!"))){
             if(!next.Matches(good) || next.Matches(bad))throw new Exception("Update checksum");
         }
         foreach(string invalid in new[]{json.Replace("github.com","example.org"),json.Replace("false","true"),
-            json.Replace("1.4.2","1.4.2-preview"),json.Replace("sha256:",""),json.Replace("uploaded","incomplete"),
+            json.Replace("1.4.3","1.4.3-preview"),json.Replace("sha256:",""),json.Replace("uploaded","incomplete"),
             json.Replace("WaterBoss11","Other"),json.Replace("https:","http:"),json.Replace("Setup.exe","Setup.cmd")}){
             bool rejected=false;
             try{ParseUpdate(invalid);}catch(Exception){rejected=true;}
@@ -140,8 +140,8 @@ internal sealed partial class Browser {
             }
             if(calls!=3 || !service.Automatic)throw new Exception("Remembered check preference");
         }
-        foreach(string tag in new[]{"1.3.1","1.4.0","1.4.1"}){
-            using(var service=new Updates(profile,delegate{return Task.FromResult(ParseUpdate(json.Replace("1.4.2",tag)));})){
+        foreach(string tag in new[]{"1.3.1","1.4.0","1.4.1","1.4.2"}){
+            using(var service=new Updates(profile,delegate{return Task.FromResult(ParseUpdate(json.Replace("1.4.3",tag)));})){
                 await service.Check();
                 if(service.Available!=null)throw new Exception("Same version or downgrade offered");
             }

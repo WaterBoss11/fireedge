@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.4.1.0")]
+[assembly: AssemblyVersion("1.4.2.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
@@ -75,6 +75,16 @@ internal sealed partial class Browser : Form {
         base.WndProc(ref m);
     }
 
+#if !SMOKE
+    static string setupToken;
+    static void ConfirmStartup() {
+        if(setupToken==null) return;
+        System.Threading.EventWaitHandle ready;
+        if(System.Threading.EventWaitHandle.TryOpenExisting(@"Local\FoxEdgeReady-"+setupToken,out ready)) {
+            using(ready) ready.Set();
+        }
+    }
+#endif
     [STAThread]
     static int Main(string[] args) {
         SetProcessDPIAware();
@@ -86,6 +96,9 @@ internal sealed partial class Browser : Form {
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FoxEdge","DesktopProfile");
         try {
+            Guid id;
+            if(args.Length==2 && args[0]=="--setup-ready" && Guid.TryParseExact(args[1],"N",out id))
+                setupToken=id.ToString("N");
             Application.Run(new Browser(root));
             return 0;
         } catch(Exception error) {
@@ -221,7 +234,7 @@ internal sealed partial class Browser : Form {
         layout();
 #if !SMOKE
         Shown += async delegate {
-            try { await Initialize(); if(!IsDisposed)StartUpdates(); }
+            try { await Initialize(); if(!IsDisposed){ ConfirmStartup(); StartUpdates(); } }
             catch (Exception e) {
                 if(IsDisposed)return;
                 MessageBox.Show(this,"FoxEdge could not start. Check that the Microsoft Edge WebView2 Runtime is installed.\n\n"+e.Message,"FoxEdge");

@@ -74,7 +74,7 @@ for (const name of ['resume.js', 'storage.js', 'popup.css', 'popup.js', 'popup.h
 const manifest = {
   ...resume,
   name: 'FoxEdge Desktop',
-  version: '1.4.1',
+  version: '1.4.2',
   content_security_policy: home.content_security_policy,
 };
 delete manifest.action;
@@ -178,7 +178,10 @@ if (process.argv.includes('--smoke')) {
   for (const name of ['smoke.txt', 'reopen.txt']) smoke(payload, dir, name);
   if (process.argv.includes('--upgrade-from')) {
     const old = path.resolve(process.argv[process.argv.indexOf('--upgrade-from') + 1]);
-    const recent = digest(old) === 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7' ||
+    const recent = digest(old) === 'da58cac8a8e4367b591030d5f38c69614cedde4225a0f11768d4d00bfc5e2d86' ||
+      digest(old) === '784062d067d45d8bafc6b93cc8160fc7a363ca89d9d868e694cddc1712a0b326' ||
+      digest(old) === '3e9f8150ec91af85224ff60a3b9cdf9ec601fbad03bfaa9a1c3af8ef52727b73' ||
+      digest(old) === 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7' ||
       digest(old) === '4b596adf27969a80594eb7bc6083d01e22bb7e22873182a6ea9a36a81590d25e' ||
       digest(old) === 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7' ||
       digest(old) === '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759';
@@ -199,13 +202,29 @@ if (process.argv.includes('--smoke')) {
     assert.throws(upgrade, (e) => e.status === 1);
     assert.match(fs.readFileSync(custom, 'utf8'), /local customization$/);
     fs.writeFileSync(custom, original);
+    const local = path.dirname(app);
+    const previous = names.map(n => digest(path.join(app, n)));
+    // Fail before first startup. Setup should restore the old app at its original path.
+    assert.throws(() => run(path.resolve(shortcutTest), [root, '--fail-before-ready']), e => e.status === 4);
+    assert.deepEqual(names.map(n => digest(path.join(app, n))), previous);
+    const clean = path.join(local, 'backup-' + 'a'.repeat(32));
+    const legacy = path.join(local, 'backup-1.2-' + 'b'.repeat(32));
+    const edited = path.join(local, 'backup-' + 'c'.repeat(32));
+    const foreign = path.join(local, 'backup-personal');
+    const preview = path.join(local, 'Preview');
+    for (const copy of [clean, legacy, edited, foreign, preview]) fs.cpSync(app, copy, { recursive: true });
+    fs.appendFileSync(path.join(edited, 'Pages', 'app.js'), '\n// customized');
     upgrade();
     upgrade();
     for (const n of names) assert.equal(digest(path.join(app, n)), digest(payload + '/' + n));
-    assert.equal(fs.readdirSync(path.dirname(app)).filter(n => n.startsWith('backup-')).length, 1);
+    assert.deepEqual(fs.readdirSync(local).filter(n => n.startsWith('backup-')).sort(),
+      [path.basename(edited), path.basename(foreign)].sort());
+    assert.match(fs.readFileSync(path.join(edited, 'Pages', 'app.js'), 'utf8'), /customized$/);
+    for (const copy of [preview, foreign]) assert.deepEqual(names.map(n => digest(path.join(copy, n))), previous);
+    assert.equal(fs.readdirSync(root).filter(n => n.endsWith('.lnk')).length, 1);
     fs.copyFileSync(payload + '/Smoke.exe', probe);
     smoke(app, root, 'reopen.txt');
-    console.log('Verified upgrade, backup, modified-file protection and playback recovery.');
+    console.log('Verified rollback, stable cleanup, repeat install, Preview isolation, modified-file protection and playback recovery.');
   }
 }
 const filename = path.basename(exe);
