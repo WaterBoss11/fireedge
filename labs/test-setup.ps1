@@ -1,6 +1,8 @@
 # Test only in the disposable account on a fresh GitHub-hosted Windows runner.
 $ErrorActionPreference='Stop'
 if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true'){throw 'Hosted CI only'}
+node labs/check-fixtures.cjs --downloaded
+if($LASTEXITCODE){throw 'Downloaded artifact check failed'}
 $install="$env:LOCALAPPDATA\Programs\FoxEdge Labs"
 $profile="$env:LOCALAPPDATA\FoxEdge Labs"
 $stable="$env:LOCALAPPDATA\FoxEdge"

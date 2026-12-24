@@ -32,6 +32,21 @@ try {
   if(!$p.WaitForExit(5000) -or $p.ExitCode -or (Get-FileHash $vault).Hash -ne $original){throw 'Preview changed the stored library'}
 } finally {if(!$p.HasExited){$p.Kill()};$p.Dispose()}
 Write-Host 'PASS DPAPI reopen, duplicate detection and canceled preview'
+# A duplicate has nothing to save. Stage a different username with the same
+# synthetic password and cancel while a real addition is pending.
+$source=Get-Content -LiteralPath sample.csv -Raw
+try {
+  Set-Content -LiteralPath sample.csv -NoNewline -Value ($source.Replace(',person,',',pending,'))
+  $p=Start-FixtureWindow 'wizard'
+  try {
+    $p.StandardInput.WriteLine('pick Passwords')
+    if((Read-FixtureLine $p) -ne '1 0 0 0'){throw 'Expected a new login in the preview'}
+    if((Get-FileHash $vault).Hash -ne $original){throw 'Preview wrote a pending login'}
+    $p.StandardInput.Close()
+    if(!$p.WaitForExit(5000) -or $p.ExitCode -or (Get-FileHash $vault).Hash -ne $original){throw 'Cancel saved a pending login'}
+  } finally {if(!$p.HasExited){$p.Kill()};$p.Dispose()}
+} finally {Set-Content -LiteralPath sample.csv -NoNewline -Value $source}
+Write-Host 'PASS Preview and cancellation of a new login preserved the encrypted library'
 foreach($replace in @($false,$true)){
   $p=Start-FixtureWindow 'library' (-not $replace)
   try {
