@@ -1,8 +1,8 @@
-name: FoxEdge Preview for Windows
+name: Tor window privacy checks (test build only)
 on:
   workflow_dispatch:
   push:
-    branches: [feature/tor-browser-launcher]
+    branches: [test/tor-window-privacy]
 permissions:
   contents: read
 jobs:
@@ -17,22 +17,5 @@ jobs:
       - name: Test the isolated preview, first use and restart
         env:
           FOXEDGE_COMPONENT_TEST: '1'
+          FOXEDGE_LIVE_TEST: '1'
         run: node desktop/build.cjs --smoke
-      - name: Prepare the separate preview installer
-        shell: pwsh
-        run: |
-          cd dist/standalone
-          $hash = (Get-FileHash FoxEdge-Setup.exe).Hash.ToLowerInvariant()
-          if ((Get-Content SHA256SUMS.txt -Raw).Trim() -ne "$hash  FoxEdge-Setup.exe") {throw 'Checksum mismatch'}
-          Rename-Item FoxEdge-Setup.exe FoxEdge-Preview-Setup.exe
-          "$hash  FoxEdge-Preview-Setup.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
-          Get-Content SHA256SUMS.txt
-      - name: Save Windows test build
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: FoxEdge-Preview-Windows-x64
-          path: |
-            dist/standalone/FoxEdge-Preview-Setup.exe
-            dist/standalone/SHA256SUMS.txt
-          if-no-files-found: error
-          retention-days: 30

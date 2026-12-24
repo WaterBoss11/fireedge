@@ -143,6 +143,17 @@ internal sealed partial class Browser {
                             if(app.HasExited || app.MainWindowHandle==IntPtr.Zero || !app.Responding)
                                 throw new Exception("Tor Browser window did not become ready");
                             Note("Ready: "+app.MainWindowTitle);
+                            int liveResult=0;
+                            if(Environment.GetEnvironmentVariable("FOXEDGE_LIVE_TEST")=="1"){
+                                var script=new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+                                    @"-NoProfile -NonInteractive -STA -File tests\tor-window.ps1 -WindowProcess "+app.Id){
+                                    UseShellExecute=false,CreateNoWindow=true
+                                };
+                                using(var test=System.Diagnostics.Process.Start(script)){
+                                    if(!await Task.Run(()=>test.WaitForExit(235000)))throw new Exception("Live check timeout");
+                                    liveResult=test.ExitCode;
+                                }
+                            }
                             for(int attempt=0;attempt<3 && !app.HasExited;attempt++){
                                 app.Refresh();
                                 if(app.MainWindowHandle!=IntPtr.Zero)app.CloseMainWindow();
@@ -150,6 +161,7 @@ internal sealed partial class Browser {
                             }
                             if(!app.HasExited)throw new Exception("Tor window did not close");
                             Note("Tor Browser closed normally");
+                            if(liveResult!=0)throw new Exception("Live UI checks did not pass");
                         }
                     }
                 }
