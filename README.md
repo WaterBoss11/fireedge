@@ -4,6 +4,8 @@ A black new tab with your shortcuts, YouTube playback recovery and a separate To
 
 **[Download FoxEdge for Windows x64](https://github.com/WaterBoss11/fireedge/releases/latest/download/FoxEdge-Setup.exe)** · [Checksums](https://github.com/WaterBoss11/fireedge/releases/latest/download/SHA256SUMS.txt) · [Release notes](https://github.com/WaterBoss11/fireedge/releases/latest) · [Wallpaper](docs/foxedge.png)
 
+[All downloads, including the 2.0 Labs test](docs/DOWNLOADS.md) · [Code signing policy](docs/CODE_SIGNING.md) · [Privacy policy](docs/PRIVACY.md) · [MIT license](LICENSE)
+
 Close FoxEdge and run **FoxEdge-Setup.exe**. Setup opens FoxEdge and adds **FoxEdge Desktop** to Start. Windows may warn about the unsigned installer. No admin access or Developer mode needed.
 
 **Upgrading from 1.4.0 or earlier?** Run setup once. There's no need to uninstall first. Setup replaces the stable app in place and keeps your profile, saved logins, shortcuts and video positions. FoxEdge Preview stays separate.
@@ -156,3 +158,7 @@ For the original Edge extension only, run `node installer/build.cjs`. Its files 
 </details>
 
 [Manrope](newtab/OFL.txt) is bundled under the SIL Open Font License. The app includes the WebView2 SDK license and notices. FoxEdge is an independent project.
+
+## License
+
+FoxEdge source and documentation are available under the [MIT license](LICENSE). Third-party software, fonts, logos and trademarks remain subject to their respective licenses and rights.
