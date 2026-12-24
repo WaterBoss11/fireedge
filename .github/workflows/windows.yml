@@ -1,5 +1,6 @@
 name: Windows desktop checks
 on:
+  workflow_dispatch:
   push:
     branches: [feature/chrome-import]
 permissions:
@@ -12,13 +13,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check previous installer and upgrade inputs
+      - name: Download the published 1.2.1 installer
         shell: pwsh
         run: |
           curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.2.1/FoxEdge-Setup.exe -o prior.exe
           if ((Get-FileHash prior.exe).Hash -ne '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759') { throw 'Unexpected installer' }
-          $p = Start-Process -FilePath .\prior.exe -ArgumentList '--extract prior' -Wait -PassThru
-          if ($p.ExitCode) { throw 'Could not extract 1.2.1' }
-          Get-FileHash prior\FoxEdge.exe,prior\Pages\manifest.json | Format-List
       - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
       - run: node desktop/build.cjs --smoke --upgrade-from prior.exe

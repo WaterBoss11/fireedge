@@ -91,7 +91,7 @@ internal sealed class ImportWindow : Form {
         return new string(s.Take(512).Where(c=>!Char.IsControl(c) &&
             Char.GetUnicodeCategory(c)!=System.Globalization.UnicodeCategory.Format).ToArray());
     }
-    static string Site(Item item) {
+    static string SiteLabel(Item item) {
         var u=new Uri(item.Url);
         return u.Scheme+"://"+u.IdnHost+(u.IsDefaultPort?"":":"+u.Port);
     }
@@ -109,7 +109,7 @@ internal sealed class ImportWindow : Form {
             int count=0;
             foreach(var i in matches){
                 if(++count>1000)continue;
-                var row=new ListViewItem(current==Kind.Passwords?Site(i):Display(i.Title)){Tag=i};
+                var row=new ListViewItem(current==Kind.Passwords?SiteLabel(i):Display(i.Title)){Tag=i};
                 row.SubItems.Add(Display(current==Kind.Passwords?i.User:i.Url));
                 if(current==Kind.History)row.SubItems.Add(i.Micros==0?"":DateTimeOffset.FromUnixTimeMilliseconds(i.Micros/1000).LocalDateTime.ToString("g"));
                 list.Items.Add(row);
@@ -139,7 +139,7 @@ internal sealed class ImportWindow : Form {
             ClientSize=new Size(570,286),FormBorderStyle=FormBorderStyle.FixedDialog,MaximizeBox=false,
             MinimizeBox=false,Font=Font,BackColor=BackColor,ForeColor=ForeColor,ShowInTaskbar=false})
         using(var timer=new Timer{Interval=20000}){
-            var site=new TextBox{Text=Site(i),ReadOnly=true,BackColor=panel,ForeColor=accent,BorderStyle=BorderStyle.None};
+            var site=new TextBox{Text=SiteLabel(i),ReadOnly=true,BackColor=panel,ForeColor=accent,BorderStyle=BorderStyle.None};
             var account=new TextBox{Text=i.User,ReadOnly=true,BackColor=panel,ForeColor=Color.White};
             var secret=new TextBox{ReadOnly=true,BackColor=panel,ForeColor=Color.White,ShortcutsEnabled=false,Text="••••••••"};
             var notes=new TextBox{ReadOnly=true,BackColor=panel,ForeColor=muted,Multiline=true,ScrollBars=ScrollBars.Vertical,ShortcutsEnabled=false};
@@ -186,7 +186,7 @@ internal sealed class ImportWindow : Form {
                 UseWaitCursor=true;
                 batch=ChromeImport.Parse(choose.FileName,all);
             }catch(Exception){
-                MessageBox.Show(this,"Could not read that export. Use Chrome's original UTF-8 CSV, bookmarks HTML or Takeout history JSON. Maximum 16 MB for CSV and 64 MB for other files.","Import from Chrome");
+                MessageBox.Show(this,"Could not read that export. Choose Chrome's original UTF-8 CSV, bookmark HTML or Takeout history JSON. Limits are 16 MB per CSV, 64 MB per other file and 100,000 saved items.","Import from Chrome");
                 return;
             }finally{UseWaitCursor=false;}
             int n=batch.Items.Count;
