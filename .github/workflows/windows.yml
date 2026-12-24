@@ -21,7 +21,18 @@ jobs:
       - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
       - name: Verify setup, update checks, Tor Browser and upgrade from 1.4.0
         env:
-
+          FOXEDGE_COMPONENT_TEST: '1'
           FOXEDGE_UPDATE_TEST: '1'
-
         run: node desktop/build.cjs --smoke --upgrade-from prior.exe
+      - name: Confirm the installer waits for a running FoxEdge and opens the new version
+        shell: pwsh
+        run: ./tests/update-restart.ps1
+      - name: Save the Windows candidate
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-1.4.1-Windows-x64
+          path: |
+            dist/standalone/FoxEdge-Setup.exe
+            dist/standalone/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error

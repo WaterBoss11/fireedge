@@ -6,15 +6,17 @@ A black new tab with your shortcuts, YouTube playback recovery and a separate To
 
 Close FoxEdge and run **FoxEdge-Setup.exe**. Setup opens FoxEdge and adds **FoxEdge Desktop** to Start. Windows may warn about the unsigned installer. No admin access or Developer mode needed.
 
-Moving from 1.2.x or 1.3.x? Install 1.4.0 once using the download above. Your stable profile stays in place. Anyone who tried **FoxEdge Preview** can keep it alongside the public version. The two profiles stay separate.
+Moving from 1.4.0 or earlier? The in-app updater starts with 1.4.1, so you need to run setup once to get it. Your stable profile stays in place. Anyone who tried **FoxEdge Preview** can keep it alongside the public version. The two profiles stay separate.
 
 ## Updates
 
-Open **Settings → Updates → Check now**. To get notifications, enable **Check GitHub at startup and every 30 minutes while open**. It starts off. The Settings icon changes when an update is available. Closing FoxEdge stops the checks.
+New installations check GitHub at startup and every 30 minutes while FoxEdge is open. To turn checks off, open **Settings → Updates** and clear the checkbox. **Check now** still works. Closing FoxEdge stops the checks.
 
-Choose **Download** to open the versioned GitHub installer link in your default browser. Choose **Verify file** and select the downloaded file to compare its SHA-256 against GitHub’s release metadata. If it matches, close FoxEdge and run the installer. The check verifies the download against GitHub, and the installer remains unsigned.
+If you enabled checks in 1.4.0, they stay on. That version stored no preference when checks were off, so FoxEdge asks once before checking an existing profile with no saved choice.
 
-Checks use a normal HTTPS connection to GitHub, even with a Tor window open. GitHub sees the requesting IP address. The checker sends no unique ID, login, history or privacy report. There is no remote control channel or automatic installation.
+When an update is available, click the orange toolbar icon or open **Settings → Updates**. Save your work and finish downloads. **Update & restart** closes your FoxEdge tabs. FoxEdge fetches the installer in the app and checks the GitHub release SHA-256, product name and version. It passes the download to Windows Attachment Services and checks it again before launching setup. Windows may ask for approval. The installer remains unsigned. The checksum verifies the file against GitHub’s release metadata, which is not an independent publisher signature.
+
+Checks use a normal HTTPS connection to GitHub, even with a Tor window open. GitHub sees the requesting IP address. The checker sends no unique ID, login, history or privacy report. The Update button is required for installation. There is no remote access or background service.
 
 ## Using onion sites
 
@@ -128,7 +130,7 @@ The [Windows privacy test](https://github.com/WaterBoss11/fireedge/actions/runs/
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. Use `FOXEDGE_UPDATE_TEST=1` for a live read of the public GitHub release feed. Add `--upgrade-from path/to/FoxEdge-Setup.exe` for a checked upgrade from 1.2.0, 1.2.1, 1.3.0 or 1.3.1. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads, local privacy checks and video recovery across two app launches. Set the environment variable `FOXEDGE_COMPONENT_TEST=1` to also download the Tor Browser package, test the install, open its window and close it without visiting an onion site. Use `FOXEDGE_UPDATE_TEST=1` for a live read of the public GitHub release feed. Add `--upgrade-from path/to/FoxEdge-Setup.exe` for a checked upgrade from 1.2.0, 1.2.1, 1.3.0, 1.3.1 or 1.4.0. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 
