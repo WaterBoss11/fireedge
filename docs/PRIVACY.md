@@ -24,3 +24,7 @@ The stable app's optional Boss AI Check evaluates settings locally. Copying a re
 ## Contact
 
 Use [GitHub issues](https://github.com/WaterBoss11/fireedge/issues) for general questions. Reports are public. Keep credentials, browsing records and personal information out of issues. See the [code signing policy](CODE_SIGNING.md) for release verification.
+
+## FireEdge Wallet test branch
+
+The receive-only panel checks a public address and generates a QR code locally. It does not store the address in profile settings or contact a blockchain provider. Leaving the panel clears the visible data. Copying an address exposes it to the Windows clipboard and potentially clipboard history. Use public test data only.

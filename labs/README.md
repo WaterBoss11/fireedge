@@ -43,3 +43,13 @@ Right-click any tile to edit or remove it. Settings lets you pause or clear the 
 Labs is a test build. No stable updater, automatic engine patching or verified FoxEdge Windows publisher is included. Site permission requests are denied, so features such as camera, microphone and location can fail. Some sites restrict embedded Chromium. Use the stable app for daily browsing. Do not rely on this preview for sensitive accounts.
 
 To build from a clean Windows checkout, install Node 24 and use PowerShell 7 to run `./labs/build.ps1` at the repository root. The script checks the Windows Electron ZIP against a pinned SHA-256 before extraction. The hosted Windows job makes a clean copy first, then tests a disposable copy with synthetic export files and a local test site.
+
+## FireEdge Wallet
+
+This branch includes an offline, receive-only panel for **test addresses**. Select the wallet icon in the toolbar, choose a network, paste a public address and select **Check address**. Compare every character and the network with your external wallet. The QR contains just the address. Ownership, funds and network availability are never verified. The panel cannot sign, send, generate keys, check balances or confirm receipts.
+
+- Monero mainnet accepts standard, subaddress and integrated formats. Prefer a fresh subaddress.
+- Bitcoin accepts Base58Check, SegWit v0 and Taproot. Litecoin accepts L, M and ltc1q. Dogecoin accepts Base58Check. Ethereum requires EIP-55. EVM addresses can be identical on different networks.
+- The app never needs a private key or recovery phrase. Closing the panel clears the input and QR. Clipboard history, screenshots and memory can retain data. Do not use this test build with real funds.
+
+The build uses locked @scure/base and @noble/hashes packages with install scripts disabled. The QR encoder comes from a pinned revision of Kazuhiko Arase's qrcode-generator and is checked against a fixed digest. MIT notices ship with the modules. The runtime loads these modules only when the panel opens.

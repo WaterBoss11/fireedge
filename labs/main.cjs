@@ -35,7 +35,7 @@ function saveVisit(w,url){
 function serve({url}){
   const u=new URL(url),name=u.pathname.slice(1);
   const types={html:'text/html',css:'text/css',js:'text/javascript',woff2:'font/woff2',png:'image/png'};
-  if(u.host!=='ui'||!/^((newtab|welcome)\/)?[\w-]+\.(js|css|html|woff2|png)$/.test(name))return new Response(null,{status:404});
+  if(u.host!=='ui'||!/^((newtab|welcome|wallet)\/)?[\w-]+\.(js|css|html|woff2|png)$/.test(name))return new Response(null,{status:404});
   try{return new Response(fs.readFileSync(path.join(__dirname,name)),{headers:{
     'content-type':types[name.split('.').pop()],
     'content-security-policy':"default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; frame-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'",
@@ -177,7 +177,7 @@ async function dispatch(name,value){
     case 'max':if(win.isMaximized())win.unmaximize();else win.maximize();break;
     case 'exit':win.close();break;
     case 'resume':if(!popup)throw Error('Resume unavailable');tab(popup);break;
-    case 'history':case 'privacy':case 'downloads':case 'welcome':display(t,name);break;
+    case 'wallet':case 'history':case 'privacy':case 'downloads':case 'welcome':display(t,name);break;
     case 'getVisits':return visits;
     case 'record':
       if(value===false){

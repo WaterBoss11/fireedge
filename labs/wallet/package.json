@@ -1,0 +1,11 @@
+{
+  "name": "fireedge-wallet-receive",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "license": "MIT",
+  "dependencies": {
+    "@scure/base": "2.5.1",
+    "@noble/hashes": "2.5.0"
+  }
+}

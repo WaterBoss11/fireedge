@@ -99,6 +99,13 @@ async function test(){
   await dispatch('prevTab');assert.equal(active.url,local+'/set');
   await dispatch('close');await dispatch('restore');
   await wait(()=>active.url===local+'/set'&&active.view&&!active.view.webContents.isLoading(),'reopened tab');
+  await dispatch('wallet');
+  await wait(()=>js('!document.querySelector("#walletCheck").disabled'),'wallet module');
+  await js('document.querySelector("#publicAddress").value="4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";document.querySelector("#walletCheck").click()');
+  assert.ok(await js('!document.querySelector("#walletResult").hidden && document.querySelector("#walletCode").width>100 && document.querySelector("#walletCopy").disabled'));
+  await dispatch('back');
+  await wait(()=>js('!document.querySelector("#publicAddress").value && !document.querySelector("#walletText").value && !document.querySelector("#walletCode").width'),'wallet cleared');
+  log('Wallet QR, copy confirmation and panel cleanup passed');
   await dispatch('resume');
   await wait(()=>active.view.webContents.executeJavaScript('document.querySelector("#status")?.textContent.includes("Play a regular")'),'Resume UI');
   assert.equal(await dispatch('address','example.onion'),false);

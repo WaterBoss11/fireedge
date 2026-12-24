@@ -1,6 +1,7 @@
 'use strict';
 const $=s=>document.querySelector(s);
 const icons={
+ wallet:'M20 8H5a2 2 0 0 1 0-4h13v4M3 6v12a2 2 0 0 0 2 2h15V8M21 12h-5a2 2 0 0 0 0 4h5Z',
  back:'M20 12H4m7-7-7 7 7 7',next:'M4 12h16m-7-7 7 7-7 7',
  reload:'M20 10a8 8 0 1 0 0 5M20 4v6h-6',
  home:'M3 11 12 3l9 8m-16-1v11h5v-7h4v7h5V10',
@@ -15,7 +16,15 @@ for(const button of document.querySelectorAll('[data-do]')){
   if(button.title)button.setAttribute('aria-label',button.title);
   button.onclick=()=>call(key);
 }
-let last,timer,items=[];
+let last,timer,items=[],walletModule;
+function walletPage(isOpen){
+  $('#wallet').hidden=!isOpen;
+  window.dispatchEvent(new Event('wallet-reset'));
+  if(isOpen){
+    walletModule??=import('./wallet/panel.js');
+    walletModule.catch(()=>{$('#walletStatus').textContent='Wallet unavailable. Close this panel and restart Labs.'});
+  }
+}
 function toast(text){
   $('#message').textContent=text;$('#message').hidden=false;
   clearTimeout(timer);timer=setTimeout(()=>$('#message').hidden=true,4000);
@@ -30,6 +39,9 @@ async function call(key,arg){
 const addr=$('#url');
 addr.onfocus=()=>addr.select();
 addr.onkeydown=e=>{if(e.key==='Escape'){addr.value=last.url;addr.blur()}};
+document.addEventListener('keydown',e=>{
+  if(last?.panel==='wallet'&&e.key==='Escape')call('back');
+});
 $('form').onsubmit=e=>{e.preventDefault();call('address',addr.value)};
 $('#record').onchange=e=>call('record',e.target.checked);
 function showList(){
@@ -50,6 +62,7 @@ function showList(){
 $('#search').oninput=showList;
 fox.onChange(async s=>{
   const prev=last;last=s;
+  if(prev?.panel!==s.panel)walletPage(s.panel==='wallet');
   if(s.storeBuild&&!prev)$('[data-do=tor]').firstChild.textContent='About Tor Browser ';
   if(document.activeElement!==addr||s.current!==prev?.current||s.url!==prev?.url)addr.value=s.url;
   if(JSON.stringify(s.tabs)!==JSON.stringify(prev?.tabs)||prev?.current!==s.current){
@@ -77,8 +90,8 @@ fox.onChange(async s=>{
   const page=s.panel||(s.error?'error':'');
   $('article').hidden=!page||page==='welcome';
   if($('article').hidden)return;
-  $('h1').textContent=({history:'History',privacy:'Settings',downloads:'Downloads',error:'Page unavailable'})[page];
-  $('#lead').textContent=({history:s.locked?'Saved history is unavailable. No new entries will be written.':'Recent addresses on this device. Find imported history in Saved items.',
+  $('h1').textContent=({wallet:'FireEdge Wallet',history:'History',privacy:'Settings',downloads:'Downloads',error:'Page unavailable'})[page];
+  $('#lead').textContent=({wallet:'Make a QR code offline. Funds and keys stay in your existing wallet.',history:s.locked?'Saved history is unavailable. No new entries will be written.':'Recent addresses on this device. Find imported history in Saved items.',
     privacy:'FoxEdge Labs · Independent Chromium test build. The stable FoxEdge profile stays separate.',
     downloads:'This session only. Files stay in the folder you chose.',error:s.error})[page];
   $('#privacy').hidden=page!=='privacy';$('#record').checked=s.recording;

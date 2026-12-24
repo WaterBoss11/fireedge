@@ -21,6 +21,7 @@
   <button data-do="history" title="History (Ctrl+H)"></button>
   <button data-do="downloads" title="Downloads (Ctrl+J)"></button>
   <button data-do="library" title="Saved items (Ctrl+Shift+O)"></button>
+  <button data-do="wallet" title="FireEdge Wallet · Receive"></button>
   <button data-do="privacy" title="Settings (Ctrl+,)"></button>
 </nav>
 <iframe id="home" title="New tab" src="newtab/index.html"></iframe>
@@ -28,6 +29,27 @@
   <main>
     <button id="done" data-do="back" title="Close panel">×</button>
     <h1></h1><p id="lead"></p>
+    <section id="wallet" hidden>
+      <strong>Receive only · Test addresses only</strong>
+      <p>Use a public address from a wallet you control. Never enter a seed phrase or private key. Closing this panel clears its fields.</p>
+      <label>Network
+        <select id="chain"><option value="XMR">Monero · XMR</option><option value="BTC">Bitcoin · BTC</option><option value="ETH">Ethereum · ETH</option><option value="LTC">Litecoin · LTC</option><option value="DOGE">Dogecoin · DOGE</option></select>
+      </label>
+      <p id="walletHint"></p>
+      <label for="publicAddress">Public receiving address</label>
+      <textarea rows="3" spellcheck="false" autocomplete="off" id="publicAddress" placeholder="Paste a public address"></textarea>
+      <div class="walletButtons"><button id="walletCheck" disabled>Check address</button><button id="walletClear">Clear</button></div>
+      <p id="walletStatus" role="status"></p>
+      <div id="walletResult" hidden>
+        <canvas id="walletCode" aria-label="QR code containing only the receiving address"></canvas>
+        <div>
+          <textarea aria-label="Address encoded in QR" rows="4" readonly spellcheck="false" id="walletText"></textarea>
+          <label><input id="compared" type="checkbox">I checked the full address and network against my wallet.</label>
+          <button id="walletCopy" disabled>Copy address</button>
+        </div>
+      </div>
+      <p>Checksums catch typing errors. They cannot prove ownership. The QR contains the address only. Clipboard history can retain copies.</p>
+    </section>
     <div id="privacy" hidden>
       <button data-do="welcome">Import browser data <kbd>Ctrl Shift I</kbd></button>
       <button data-do="library">Saved items <kbd>Ctrl Shift O</kbd></button>
