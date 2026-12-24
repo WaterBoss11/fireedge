@@ -116,6 +116,8 @@ async function test(){
     assert.ok(closed.length);
     await dispatch('record',false);
     assert.equal(closed.length,0);
+    assert.deepEqual(visits.map(v=>v.url),[local+'/recorded']);
+    await dispatch('clearHistory');
     saveVisit(null,local+'/private');
     assert.equal(visits.length,0);
     await dispatch('newLink',local+'/private');
