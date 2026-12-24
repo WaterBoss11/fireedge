@@ -21,4 +21,4 @@ jobs:
           if ($p.ExitCode) { throw 'Could not extract 1.2.1' }
           Get-FileHash prior\FoxEdge.exe,prior\Pages\manifest.json | Format-List
       - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
-      - run: node desktop/build.cjs --smoke
+      - run: node desktop/build.cjs --smoke --upgrade-from prior.exe

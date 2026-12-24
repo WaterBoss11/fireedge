@@ -66,6 +66,7 @@ internal sealed partial class Browser {
         if(Destination("javascript:alert('x')")=="javascript:alert('x')" || Destination("https://name:password@example.org")!=null ||
             Destination("example.com")!="https://example.com/" || Web("file:///C:/"))throw new Exception("URL handling");
         Note("Navigation guard passed");
+        TestImports(Path.GetDirectoryName(log));
         await Initialize();
         await WaitFor("document.querySelectorAll('a.tile').length===4");
         Note("New tab ready");
