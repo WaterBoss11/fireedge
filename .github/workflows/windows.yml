@@ -27,6 +27,16 @@ jobs:
       - name: Confirm the installer waits for a running FoxEdge and opens the new version
         shell: pwsh
         run: ./tests/update-restart.ps1
+      - name: Check Windows publisher status separately from build provenance
+        shell: pwsh
+        run: |
+          foreach ($exe in @('prior.exe', 'dist/standalone/FoxEdge-Setup.exe', "$env:LOCALAPPDATA\FoxEdge\Desktop\App\FoxEdge.exe")) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $exe
+            Write-Host "$exe Authenticode: $($sig.Status)"
+            if ($sig.Status -notin @('Valid', 'NotSigned')) { throw 'Unexpected signature status' }
+          }
+          $digest = (Get-FileHash dist/standalone/FoxEdge-Setup.exe).Hash.ToLowerInvariant()
+          if ((Get-Content dist/standalone/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Setup.exe") {throw 'Setup changed after the test'}
       - name: Save the Windows candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -34,5 +44,57 @@ jobs:
           path: |
             dist/standalone/FoxEdge-Setup.exe
             dist/standalone/SHA256SUMS.txt
+          retention-days: 30
+          if-no-files-found: error
+
+  provenance:
+    name: Attest the tested installer and verify its origin
+    if: github.repository == 'WaterBoss11/fireedge' && github.event_name == 'push' && github.ref == 'refs/heads/feature/in-app-updates'
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: FoxEdge-1.4.1-Windows-x64
+      - name: Match the Windows job's SHA-256
+        run: |
+          set -eu
+          test "$(wc -l < SHA256SUMS.txt)" -eq 1
+          grep -Eq '^[0-9a-f]{64}  FoxEdge-Setup[.]exe$' SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+      - name: Generate GitHub build provenance
+        id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: FoxEdge-Setup.exe
+          create-storage-record: false
+      - name: Verify the downloaded installer against the attested repository, workflow and source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" FoxEdge-Setup.exe.sigstore.jsonl
+          args=(FoxEdge-Setup.exe --repo "$GITHUB_REPOSITORY" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/windows.yml" --source-digest "$GITHUB_SHA" --deny-self-hosted-runners)
+          gh attestation verify "${args[@]}" --bundle FoxEdge-Setup.exe.sigstore.jsonl
+          for attempt in 1 2 3 4 5; do
+            if gh attestation verify "${args[@]}"; then exit 0; fi
+            sleep 6
+          done
+          exit 1
+      - name: Package the exact installer and verification bundle
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-1.4.1-with-provenance
+          path: |
+            FoxEdge-Setup.exe
+            FoxEdge-Setup.exe.sigstore.jsonl
+            SHA256SUMS.txt
           retention-days: 30
           if-no-files-found: error
