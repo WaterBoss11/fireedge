@@ -50,6 +50,8 @@ Write-Host 'PASS Preview and cancellation of a new login preserved the encrypted
 foreach($replace in @($false,$true)){
   $p=Start-FixtureWindow 'library' (-not $replace)
   try {
+    if((Read-FixtureLine $p) -ne 'reopened-masked'){throw 'Expected masked login on repeat view'}
+    Write-Host 'PASS Closing a revealed login and reopening left it masked and the fixture clipboard unchanged'
     if(!$replace){
       if((Read-FixtureLine $p 32000) -ne 'timer-masked'){throw 'Login display timeout failed'}
       Write-Host 'PASS Native login masked after 20 seconds without copying'

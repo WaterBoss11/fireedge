@@ -30,6 +30,8 @@ async function scan(filename) {
   if(downloaded){
     if(fs.readdirSync('dist').sort().join('|')!=='FoxEdge-Labs-Setup.exe|SHA256SUMS.txt|payload')
       throw Error('Unexpected downloaded artifact layout');
+    require('./check-layout.cjs')('dist');
+    console.log('PASS Downloaded files match the reviewed Labs inventory');
     await scan('dist');
     console.log('PASS Downloaded artifact checked before setup for fixture files and plaintext markers across '+count+' files');
     return;

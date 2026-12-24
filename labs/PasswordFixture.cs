@@ -23,7 +23,11 @@ internal static class PasswordFixture {
                 var elapsed=new System.Diagnostics.Stopwatch();
                 Form other=null;
                 bool deactivated=false;
-                int stage=0;
+                // Close a revealed login without copying, then reopen it in
+                // the same library process. Repeat after a process restart.
+                const string sentinel="unchanged fixture clipboard";
+                Clipboard.SetText(sentinel);
+                int stage=-2;
                 tick.Tick+=delegate{
                     var dialog=Application.OpenForms.Cast<Form>().FirstOrDefault(f=>f.Text=="FoxEdge   /   Login");
                     if(dialog==null)return;
@@ -32,8 +36,19 @@ internal static class PasswordFixture {
                     bool visible=boxes.Any(b=>b.Text==sample);
                     bool masked=!visible && boxes.Any(b=>b.Text=="••••••••");
                     var show=dialog.Controls.OfType<Button>().Single(b=>b.Text.StartsWith("Show for"));
-                    if(stage==0){
+                    if(stage==-2){
+                        if(!masked)Environment.Exit(41);
+                        stage=-1;
+                        show.PerformClick();
+                    }else if(stage==-1){
+                        if(!visible)Environment.Exit(42);
+                        tick.Stop();
+                        stage=0;
+                        dialog.Controls.OfType<Button>().Single(b=>b.Text=="Done").PerformClick();
+                    }else if(stage==0){
                         if(!masked)Environment.Exit(32);
+                        if(Clipboard.GetText()!=sentinel)Environment.Exit(43);
+                        Console.WriteLine("reopened-masked");
                         stage=testDisplay?1:5;
                         dialog.Deactivate+=delegate{deactivated=true;};
                         elapsed.Restart();
@@ -69,11 +84,16 @@ internal static class PasswordFixture {
                     }else{
                         tick.Stop();
                         if(!visible)Environment.Exit(33);
+                        if(Clipboard.GetText()!=sentinel)Environment.Exit(44);
                         dialog.Controls.OfType<Button>().Single(b=>b.Text.StartsWith("Copy for")).PerformClick();
                     }
                 };
+                var view=owner.Controls.OfType<Button>().Single(b=>b.Text=="View login");
                 tick.Start();
-                owner.Controls.OfType<Button>().Single(b=>b.Text=="View login").PerformClick();
+                view.PerformClick();
+                if(stage!=0 || LoginClipboard.Pending || Clipboard.GetText()!=sentinel)Environment.Exit(45);
+                tick.Start();
+                view.PerformClick();
                 tick.Dispose();
             }));
         };

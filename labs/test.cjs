@@ -13,12 +13,14 @@ async function wait(check,message){
   throw Error('Timeout: '+message);
 }
 async function checkReceivePanel(){
+  const resetWallet=()=>js('!document.querySelector("#walletText").value && !document.querySelector("#walletCode").width && !document.querySelector("#walletCode").height && document.querySelector("#walletCode").hidden && document.querySelector("#walletCopy").disabled && !document.querySelector("#compared").checked && document.querySelector("#walletResult").hidden');
+  const empty=async()=>await resetWallet() && await js('!document.querySelector("#publicAddress").value');
   await dispatch('wallet');
-  await wait(()=>js('!document.querySelector("#walletCheck").disabled'),'wallet module');
+  await wait(()=>js('!document.querySelector("#wallet").hidden && !document.querySelector("#walletCheck").disabled'),'wallet module');
+  assert.ok(await empty(),'Expected empty wallet on first open or restart');
   await js('document.querySelector("#publicAddress").value="4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";document.querySelector("#walletCheck").click()');
   assert.ok(await js('!document.querySelector("#walletResult").hidden && document.querySelector("#walletCode").width>100 && document.querySelector("#walletCopy").disabled'));
   assert.equal(await js('document.querySelector("#walletCode").hidden'),true);
-  const resetWallet=()=>js('!document.querySelector("#walletText").value && !document.querySelector("#walletCode").width && document.querySelector("#walletCopy").disabled && !document.querySelector("#compared").checked && document.querySelector("#walletResult").hidden');
   const sampleAddress=await js('document.querySelector("#publicAddress").value');
   await js('document.querySelector("#compared").click()');
   assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
@@ -59,6 +61,16 @@ async function checkReceivePanel(){
   await wait(()=>js('!document.querySelector("#publicAddress").value && !document.querySelector("#walletText").value && !document.querySelector("#walletCode").width'),'wallet cleared');
   assert.ok(await resetWallet());
   log('Wallet QR, copy confirmation and panel cleanup passed');
+  await dispatch('wallet');
+  await wait(()=>js('!document.querySelector("#wallet").hidden'),'reopen wallet');
+  assert.ok(await empty(),'Previous confirmation or address survived reopen');
+  await prepareWallet();
+  assert.ok(await js('!document.querySelector("#walletCode").hidden && !document.querySelector("#walletCopy").disabled'));
+  await dispatch('privacy');
+  await wait(()=>js('!document.querySelector("#privacy").hidden && document.querySelector("#wallet").hidden'),'leave wallet for settings');
+  assert.ok(await empty(),'Wallet values survived panel switch');
+  await dispatch('back');
+  log('PASS Offline wallet opened empty, rechecked and cleared on panel switch, launch '+process.env.LABS_PASS);
 }
 async function test(){
   let requests=0;
@@ -150,6 +162,11 @@ async function test(){
   assert.equal(web.session.isSpellCheckerEnabled(),false);
   assert.equal(win.webContents.session.isSpellCheckerEnabled(),false);
   assert.equal(await web.executeJavaScript('navigator.permissions.query({name:"geolocation"}).then(p=>p.state)'),'denied');
+  for(const name of ['camera','microphone','notifications']){
+    const state=await web.executeJavaScript('navigator.permissions.query({name:'+JSON.stringify(name)+'}).then(p=>p.state)');
+    assert.equal(state,'denied',name+' permission status');
+  }
+  log('PASS Local page reported denied camera, microphone and notification permissions');
   assert.equal(await web.executeJavaScript('typeof window.fox'), 'undefined');
   const projected=await web.executeJavaScript('location.origin');
   assert.equal(projected,local);
