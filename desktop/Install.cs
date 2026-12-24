@@ -6,14 +6,14 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Windows.Forms;
 
-[assembly: AssemblyTitle("FoxEdge for Windows")]
+[assembly: AssemblyTitle("FoxEdge Preview for Windows")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 static class Install {
     static readonly Assembly Source = typeof(Install).Assembly;
     static readonly string Root = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FoxEdge", "Desktop");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FoxEdgePreview", "Desktop");
 
     static void CheckDirectory(string dir) {
         if ((File.GetAttributes(dir) & FileAttributes.ReparsePoint) != 0)
@@ -113,7 +113,7 @@ static class Install {
     }
 
     static void Shortcut(string app, string programs) {
-        string file = Path.Combine(programs,"FoxEdge Desktop.lnk");
+        string file = Path.Combine(programs,"FoxEdge Preview.lnk");
         dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
         dynamic link = shell.CreateShortcut(file);
         if (File.Exists(file) && !((string)link.TargetPath).StartsWith(Root + Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase))
@@ -133,7 +133,7 @@ static class Install {
             string stub=InstallTo(Path.Combine(temp,"Local"));
             Shortcut(stub,temp);
             dynamic shell=Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
-            dynamic shortcut=shell.CreateShortcut(Path.Combine(temp,"FoxEdge Desktop.lnk"));
+            dynamic shortcut=shell.CreateShortcut(Path.Combine(temp,"FoxEdge Preview.lnk"));
             return String.Equals(stub,(string)shortcut.TargetPath,StringComparison.OrdinalIgnoreCase)?0:3;
 #else
             if (args.Length == 2 && args[0] == "--extract") {

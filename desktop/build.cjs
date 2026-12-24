@@ -74,7 +74,7 @@ for (const name of ['resume.js', 'storage.js', 'popup.css', 'popup.js', 'popup.h
 const manifest = {
   ...resume,
   name: 'FoxEdge Desktop',
-  version: '1.3.1',
+  version: '1.4.0',
   content_security_policy: home.content_security_policy,
 };
 delete manifest.action;
@@ -109,8 +109,8 @@ function compile(name, sources, extra) {
   ]);
 }
 const appRefs = refs.map((f) => '/reference:' + win(payload + '/' + f));
-appRefs.push('/reference:System.Security.dll', '/reference:System.Runtime.Serialization.dll');
-const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/ImportWindow.cs', 'desktop/PrivacySettings.cs'];
+appRefs.push('/reference:System.Net.Http.dll', '/reference:System.Security.dll', '/reference:System.Runtime.Serialization.dll');
+const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/ImportWindow.cs', 'desktop/PrivacySettings.cs', 'desktop/TorWindow.cs'];
 compile(payload + '/FoxEdge.exe', sources, appRefs);
 const names = fs
   .readdirSync(payload)

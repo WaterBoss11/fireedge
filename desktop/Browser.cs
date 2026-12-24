@@ -12,7 +12,7 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
@@ -83,7 +83,7 @@ internal sealed partial class Browser : Form {
         return Smoke(args);
 #else
         string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "FoxEdge","DesktopProfile");
+            "FoxEdgePreview","DesktopProfile");
         try {
             Application.Run(new Browser(root));
             return 0;
@@ -130,7 +130,7 @@ internal sealed partial class Browser : Form {
 
     Browser(string dataFolder) {
         profile=dataFolder;
-        Text="FoxEdge";
+        Text="FoxEdge Preview";
         Font=new Font("Segoe UI",10);
         BackColor=dark;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
@@ -181,6 +181,10 @@ internal sealed partial class Browser : Form {
             if(e.KeyCode==Keys.Escape){UpdateBar();if(active!=null)active.Focus();e.SuppressKeyPress=true;}
             if(e.KeyCode==Keys.Enter){
                 e.SuppressKeyPress=true;
+                if(OnionInput(address.Text)){
+                    MessageBox.Show(this,"Open a Tor window with Ctrl+Shift+P, connect, then enter the address there. FoxEdge did not submit this address.","Onion address");
+                    return;
+                }
                 string target=Destination(address.Text);
                 if(target==null){address.SelectAll();System.Media.SystemSounds.Beep.Play();return;}
                 Navigate(target);
@@ -222,14 +226,18 @@ internal sealed partial class Browser : Form {
     int ScalePx(int value) {return (int)Math.Round(value*Font.Height/17.0);}
     CoreWebView2 Core {get{return active==null||active.IsDisposed?null:active.CoreWebView2;}}
 
+    static bool OnionInput(string text) {
+        return System.Text.RegularExpressions.Regex.IsMatch(text,@"(?:[.\u3002\uff0e\uff61]|%2e)onion(?![a-z0-9-])",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+    }
     static bool Web(string url) {
         Uri u;
         return Uri.TryCreate(url,UriKind.Absolute,out u) &&
-            (u.Scheme=="https" || u.Scheme=="http") && u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host);
+            (u.Scheme=="https" || u.Scheme=="http") && u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host) && !OnionInput(u.Host);
     }
     static string Destination(string input) {
         string text=input.Trim();
-        if(text.Length==0 || text.Length>8192 || text.Contains("\\") || text.Any(Char.IsControl))return null;
+        if(text.Length==0 || text.Length>8192 || OnionInput(text) || text.Contains("\\") || text.Any(Char.IsControl))return null;
         if(Web(text))return new Uri(text).AbsoluteUri;
         if(text.Contains("://") || (text.Contains("@") && text.Contains(":")))return null;
         Uri target;
@@ -336,7 +344,7 @@ internal sealed partial class Browser : Form {
     }
     void UpdateTitles(){
         if(Core==null)return;
-        Text=Caption(active)+"  |  FoxEdge";
+        Text=Caption(active)+"  |  FoxEdge Preview";
         foreach(Button b in strip.Controls.OfType<Button>().Where(b=>b.AccessibleName=="Tab")){
             var view=(WebView2)b.Tag;
             b.Text="  "+Caption(view);
@@ -412,9 +420,14 @@ internal sealed partial class Browser : Form {
             Autofill=c.Settings.IsGeneralAutofillEnabled
         };
     }
+    void NewTorWindow(){
+        using(var tor=new TorWindow(Path.GetDirectoryName(profile)))tor.ShowDialog(this);
+    }
     void ShowSettings(){
         if(Core==null)return;
-        using(var dialog=new PrivacySettings(profile,PrivacyFlags))dialog.ShowDialog(this);
+        using(var dialog=new PrivacySettings(profile,PrivacyFlags)){
+            if(dialog.ShowDialog(this)==DialogResult.Retry)NewTorWindow();
+        }
     }
     void ShowImports(){
         if(Core==null)return;
@@ -439,6 +452,7 @@ internal sealed partial class Browser : Form {
             case Keys.Control|Keys.T: case Keys.Control|Keys.W: case Keys.Control|Keys.L:
             case Keys.Control|Keys.R: case Keys.F5: case Keys.Control|Keys.J:
             case Keys.Alt|Keys.Left: case Keys.Alt|Keys.Right: case Keys.Alt|Keys.Home:
+            case Keys.Control|Keys.Shift|Keys.P:
             case Keys.Control|Keys.Oemcomma:
             case Keys.Control|Keys.Shift|Keys.I:
             case Keys.Control|Keys.Shift|Keys.Y: case Keys.Control|Keys.Tab:
@@ -457,6 +471,7 @@ internal sealed partial class Browser : Form {
             case Keys.Alt|Keys.Left: if(Core.CanGoBack)Core.GoBack();break;
             case Keys.Alt|Keys.Right: if(Core.CanGoForward)Core.GoForward();break;
             case Keys.Alt|Keys.Home: Navigate(home);break;
+            case Keys.Control|Keys.Shift|Keys.P: NewTorWindow();break;
             case Keys.Control|Keys.Oemcomma: ShowSettings();break;
             case Keys.Control|Keys.Shift|Keys.I: ShowImports();break;
             case Keys.Control|Keys.Shift|Keys.Y: NewTab(resume);break;

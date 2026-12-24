@@ -59,3 +59,12 @@ test('the two extensions keep separate permissions', () => {
     assert.match(m.content_security_policy.extension_pages, /connect-src 'none'/);
   }
 });
+
+test('onion inputs never fall through to a normal tab or a search', () => {
+  for (const text of ['example.onion', 'https://example.ONION./path', 'sub.example.onion:80/',
+    'example%2eonion', 'example。onion', 'open example.onion please']) {
+    assert.equal(destination(text), null);
+    assert.equal(webAddress(text), null);
+  }
+  assert.equal(destination('onion soup'), 'https://www.google.com/search?q=onion%20soup');
+});

@@ -139,7 +139,11 @@ byId('search').onsubmit = (event) => {
   const q = byId('q');
   const dest = destination(q.value);
   if (!dest && q.value.trim()) {
-    q.setCustomValidity('Check the address and remove any sign-in details.');
+    q.setCustomValidity(
+      onionInput(q.value)
+        ? 'Use Tor Browser for .onion sites. In FoxEdge Preview, press Ctrl+Shift+P.'
+        : 'Check the address and remove any sign-in details.',
+    );
     q.reportValidity();
     return;
   }

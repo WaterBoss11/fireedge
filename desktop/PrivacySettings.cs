@@ -57,6 +57,10 @@ internal sealed class PrivacySettings : Form {
         Place(status,24,362,500,28);
         copy=Make("Copy results",CopyResults,false);
         Place(copy,24,396,146,36);
+        var tor=Make("New Tor window",delegate{DialogResult=DialogResult.Retry;Close();},false);
+        tor.ForeColor=Color.FromArgb(220,193,255);
+        tor.AccessibleDescription="Open the Tor Browser component (Ctrl+Shift+P)";
+        Place(tor,184,396,195,36);
         var close=Make("Close",Close,false);
         Place(close,416,396,108,36);
         CancelButton=close;

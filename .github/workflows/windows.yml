@@ -1,4 +1,4 @@
-name: Windows desktop checks
+name: FoxEdge Preview for Windows
 on:
   workflow_dispatch:
   push:
@@ -13,27 +13,26 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Download the published 1.3.1 installer
+      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
+      - name: Test the isolated preview, first use and restart
+        env:
+          FOXEDGE_COMPONENT_TEST: '1'
+        run: node desktop/build.cjs --smoke
+      - name: Prepare the separate preview installer
         shell: pwsh
         run: |
-          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.3.1/FoxEdge-Setup.exe -o prior.exe
-          if ((Get-FileHash prior.exe).Hash -ne '4b596adf27969a80594eb7bc6083d01e22bb7e22873182a6ea9a36a81590d25e') { throw 'Unexpected installer' }
-          $p = Start-Process -FilePath .\prior.exe -ArgumentList '--extract prior' -Wait -PassThru
-          if ($p.ExitCode) { throw 'Could not extract 1.3.1' }
-          (Get-FileHash prior\Pages\app.js).Hash
-          (Get-FileHash prior\Pages\address.js).Hash
-      - name: Test the verified optional portable package in an isolated build folder
-        shell: pwsh
-        run: |
-          curl.exe -fsSL --retry 2 https://dist.torproject.org/torbrowser/16.0.4/tor-browser-windows-x86_64-portable-16.0.4.exe -o package.exe
-          if ($LASTEXITCODE -or (Get-FileHash package.exe).Hash -ne 'ef457b65ffcaeff5f5b54ca8e9c0feaf69e225dc1c571f508c6bf31472982578') {throw 'Unexpected package'}
-          $sig = Get-AuthenticodeSignature package.exe
-          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Tor Project') {throw 'Unexpected publisher'}
-          $dest = "$env:RUNNER_TEMP\FoxEdge Test\Tor Browser"
-          $p = Start-Process -FilePath .\package.exe -ArgumentList "/S /D=$dest" -PassThru
-          if (!$p.WaitForExit(45000) -or $p.ExitCode) {throw 'Could not install'}
-          Get-ChildItem "$dest"
-          Get-ChildItem "$dest\Browser" -Filter '*.exe' | Select-Object Name
-          Test-Path "$dest\Browser\TorBrowser\Tor\tor.exe"
-          Get-Process firefox,tor -ErrorAction SilentlyContinue | Select-Object ProcessName
-          exit 0
+          cd dist/standalone
+          $hash = (Get-FileHash FoxEdge-Setup.exe).Hash.ToLowerInvariant()
+          if ((Get-Content SHA256SUMS.txt -Raw).Trim() -ne "$hash  FoxEdge-Setup.exe") {throw 'Checksum mismatch'}
+          Rename-Item FoxEdge-Setup.exe FoxEdge-Preview-Setup.exe
+          "$hash  FoxEdge-Preview-Setup.exe" | Set-Content SHA256SUMS.txt -Encoding ascii
+          Get-Content SHA256SUMS.txt
+      - name: Save Windows test build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-Preview-Windows-x64
+          path: |
+            dist/standalone/FoxEdge-Preview-Setup.exe
+            dist/standalone/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

@@ -92,6 +92,55 @@ internal sealed partial class Browser {
         }
         Note("Privacy check passed: opt-in, exact report, disable and preference persistence");
     }
+    async Task TestTor(){
+        if(!BrowserKey(Keys.Control|Keys.Shift|Keys.P))throw new Exception("Tor shortcut");
+        if(Web("https://test.onion/") || Destination("x.ONION./")!=null ||
+            Destination("test.onion extra")!=null || Destination("https://x.onion")!=null ||
+            Destination("example%2Eonion")!=null)throw new Exception("Onion input guard");
+        string temp=Path.Combine(Path.GetDirectoryName(log),"Preview Test");
+        bool rejected=false;
+        try{using(var bad=new MemoryStream(new byte[]{1,2,3}))TorPackage.CheckFile(bad);}
+        catch(InvalidDataException){rejected=true;}
+        if(!rejected)throw new Exception("Accepted corrupt package");
+        if(!log.EndsWith("reopen.txt")){
+            using(var prompt=new TorWindow(temp)){
+                if(Directory.Exists(temp))throw new Exception("Setup before consent");
+            }
+            try{TorPackage.Window(temp);throw new Exception("Missing component accepted");}
+            catch(IOException){}
+            Note("Onion guard, missing component and corrupt download checks passed");
+            if(Environment.GetEnvironmentVariable("FOXEDGE_COMPONENT_TEST")!="1")return;
+            await TorPackage.Install(temp,msg=>{if(!msg.EndsWith(" MB"))Note(msg);},System.Threading.CancellationToken.None);
+        }
+        if(Environment.GetEnvironmentVariable("FOXEDGE_COMPONENT_TEST")!="1")return;
+        var info=TorPackage.Window(temp);
+        if(info.Arguments!="" || info.UseShellExecute ||
+            info.FileName!=Path.Combine(temp,@"Tor Browser\Browser\firefox.exe") ||
+            info.WorkingDirectory!=Path.GetDirectoryName(info.FileName))
+            throw new Exception("Unexpected Tor launch data");
+        if(!log.EndsWith("reopen.txt")){
+            using(var app=System.Diagnostics.Process.Start(info)){
+                if(app==null)throw new Exception("No Tor process");
+                for(int i=0;i<100;i++){
+                    await Task.Delay(250);
+                    app.Refresh();
+                    if(app.HasExited)throw new Exception("Tor Browser exited before showing a window");
+                    if(app.MainWindowHandle!=IntPtr.Zero)break;
+                }
+                if(app.MainWindowHandle==IntPtr.Zero)throw new Exception("No Tor Browser window");
+                Note("Official Tor Browser window opened without any supplied URL");
+                app.CloseMainWindow();
+                if(!await Task.Run(()=>app.WaitForExit(15000)))throw new Exception("Tor window did not close");
+            }
+        }else{
+            Note("Tor component recognized after restart");
+            string daemon=Path.Combine(info.WorkingDirectory,@"TorBrowser\Tor\tor.exe");
+            File.Move(daemon,daemon+".test");
+            try {TorPackage.Window(temp);throw new Exception("Incomplete component accepted");}
+            catch(FileNotFoundException){}
+            finally {File.Move(daemon+".test",daemon);}
+        }
+    }
     async Task Test(){
         if(Destination("javascript:alert('x')")=="javascript:alert('x')" || Destination("https://name:password@example.org")!=null ||
             Destination("example.com")!="https://example.com/" || Web("file:///C:/"))throw new Exception("URL handling");
@@ -101,6 +150,7 @@ internal sealed partial class Browser {
         await WaitFor("document.querySelectorAll('a.tile').length===4");
         Note("New tab ready");
         TestPrivacy(log.EndsWith("reopen.txt"));
+        await TestTor();
         if(plus.Right>minimize.Left || exit.Right!=strip.Width || strip.Top!=0 || back.Enabled || next.Enabled)
             throw new Exception("Tab strip and navigation layout");
         if (log.EndsWith("reopen.txt")) {
