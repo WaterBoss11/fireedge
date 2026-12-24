@@ -12,11 +12,12 @@ using Microsoft.Web.WebView2.WinForms;
 
 [assembly: AssemblyTitle("FoxEdge")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 internal sealed partial class Browser : Form {
     readonly string pages = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Pages");
     readonly string profile;
+    readonly Updates updates;
     readonly Panel body = new Panel(), strip = new TabStrip(), toolbar = new Panel(), track = new Panel();
     readonly TextBox address = new TextBox();
     readonly ToolTip hints = new ToolTip();
@@ -130,6 +131,7 @@ internal sealed partial class Browser : Form {
 
     Browser(string dataFolder) {
         profile=dataFolder;
+        updates=new Updates(profile,Updates.Latest);
         Text="FoxEdge";
         Font=new Font("Segoe UI",10);
         BackColor=dark;
@@ -168,6 +170,13 @@ internal sealed partial class Browser : Form {
         saved.ForeColor=accent;
         var library=Tool(toolbar,"\uE8B7","Import from Chrome and saved items (Ctrl+Shift+I)",ShowImports);
         var gear=Tool(toolbar,"\uE713","Settings (Ctrl+,)",ShowSettings);
+        updates.Changed+=delegate{
+            bool available=updates.Available!=null;
+            gear.ForeColor=available?accent:ink;
+            gear.Text=available?"\uE118":"\uE713";
+            gear.AccessibleName=available?"Update available. Open Settings (Ctrl+,)":"Settings (Ctrl+,)";
+            hints.SetToolTip(gear,gear.AccessibleName);
+        };
         var downloads=Tool(toolbar,"\uE896","Downloads (Ctrl+J)",Downloads);
         toolbar.Controls.Add(track);
         track.Controls.Add(address);
@@ -181,6 +190,10 @@ internal sealed partial class Browser : Form {
             if(e.KeyCode==Keys.Escape){UpdateBar();if(active!=null)active.Focus();e.SuppressKeyPress=true;}
             if(e.KeyCode==Keys.Enter){
                 e.SuppressKeyPress=true;
+                if(OnionInput(address.Text)){
+                    MessageBox.Show(this,"Open a Tor window with Ctrl+Shift+P, connect, then enter the address there. FoxEdge did not submit this address.","Onion address");
+                    return;
+                }
                 string target=Destination(address.Text);
                 if(target==null){address.SelectAll();System.Media.SystemSounds.Beep.Play();return;}
                 Navigate(target);
@@ -208,7 +221,7 @@ internal sealed partial class Browser : Form {
         layout();
 #if !SMOKE
         Shown += async delegate {
-            try { await Initialize(); }
+            try { await Initialize(); if(!IsDisposed)updates.Start(); }
             catch (Exception e) {
                 if(IsDisposed)return;
                 MessageBox.Show(this,"FoxEdge could not start. Check that the Microsoft Edge WebView2 Runtime is installed.\n\n"+e.Message,"FoxEdge");
@@ -216,25 +229,41 @@ internal sealed partial class Browser : Form {
             }
         };
 #endif
-        FormClosed += delegate {hints.Dispose();};
+        FormClosed += delegate {updates.Dispose();hints.Dispose();};
     }
 
     int ScalePx(int value) {return (int)Math.Round(value*Font.Height/17.0);}
     CoreWebView2 Core {get{return active==null||active.IsDisposed?null:active.CoreWebView2;}}
 
+    static bool OnionInput(string text) {
+        // Only normalize the privacy check. Never rewrite user input for navigation.
+        string probe=text;
+        try{
+            for(int layer=0;layer<3;layer++){
+                probe=System.Text.RegularExpressions.Regex.Replace(
+                    probe.Normalize(System.Text.NormalizationForm.FormKC),@"[\p{Cf}\x00-\x1f\x7f]","");
+                if(System.Text.RegularExpressions.Regex.IsMatch(probe,@"[.\u3002]onion(?![a-z0-9-])",
+                    System.Text.RegularExpressions.RegexOptions.IgnoreCase|System.Text.RegularExpressions.RegexOptions.CultureInvariant))return true;
+                if(probe.IndexOf('%')<0)break;
+                probe=Uri.UnescapeDataString(probe);
+            }
+            return false;
+        }catch(ArgumentException){return true;}
+        catch(UriFormatException){return true;}
+    }
     static bool Web(string url) {
         Uri u;
         return Uri.TryCreate(url,UriKind.Absolute,out u) &&
-            (u.Scheme=="https" || u.Scheme=="http") && u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host);
+            (u.Scheme=="https" || u.Scheme=="http") && u.UserInfo.Length==0 && !String.IsNullOrEmpty(u.Host) && !OnionInput(u.Host);
     }
     static string Destination(string input) {
         string text=input.Trim();
-        if(text.Length==0 || text.Length>8192 || text.Contains("\\") || text.Any(Char.IsControl))return null;
+        if(text.Length==0 || text.Length>8192 || OnionInput(text) || text.Contains("\\") || text.Any(Char.IsControl))return null;
         if(Web(text))return new Uri(text).AbsoluteUri;
         if(text.Contains("://") || (text.Contains("@") && text.Contains(":")))return null;
         Uri target;
         if(!text.Any(Char.IsWhiteSpace) && Uri.TryCreate("https://"+text,UriKind.Absolute,out target)
-            && String.IsNullOrEmpty(target.UserInfo) && (target.Host.Contains(".")||target.Host=="localhost"||target.Host.Contains(":")))
+            && String.IsNullOrEmpty(target.UserInfo) && !OnionInput(target.Host) && (target.Host.Contains(".")||target.Host=="localhost"||target.Host.Contains(":")))
             return target.AbsoluteUri;
         return "https://www.google.com/search?q="+Uri.EscapeDataString(text);
     }
@@ -412,9 +441,17 @@ internal sealed partial class Browser : Form {
             Autofill=c.Settings.IsGeneralAutofillEnabled
         };
     }
+    void NewTorWindow(){
+        using(var tor=new TorWindow(Path.GetDirectoryName(profile)))tor.ShowDialog(this);
+    }
     void ShowSettings(){
         if(Core==null)return;
-        using(var dialog=new PrivacySettings(profile,PrivacyFlags))dialog.ShowDialog(this);
+        using(var dialog=new PrivacySettings(profile,PrivacyFlags)){
+            if(updates.Available!=null)dialog.ShowUpdateNotice();
+            var choice=dialog.ShowDialog(this);
+            if(choice==DialogResult.Retry)NewTorWindow();
+            if(choice==DialogResult.Yes)using(var window=new UpdateWindow(updates))window.ShowDialog(this);
+        }
     }
     void ShowImports(){
         if(Core==null)return;
@@ -439,6 +476,7 @@ internal sealed partial class Browser : Form {
             case Keys.Control|Keys.T: case Keys.Control|Keys.W: case Keys.Control|Keys.L:
             case Keys.Control|Keys.R: case Keys.F5: case Keys.Control|Keys.J:
             case Keys.Alt|Keys.Left: case Keys.Alt|Keys.Right: case Keys.Alt|Keys.Home:
+            case Keys.Control|Keys.Shift|Keys.P:
             case Keys.Control|Keys.Oemcomma:
             case Keys.Control|Keys.Shift|Keys.I:
             case Keys.Control|Keys.Shift|Keys.Y: case Keys.Control|Keys.Tab:
@@ -457,6 +495,7 @@ internal sealed partial class Browser : Form {
             case Keys.Alt|Keys.Left: if(Core.CanGoBack)Core.GoBack();break;
             case Keys.Alt|Keys.Right: if(Core.CanGoForward)Core.GoForward();break;
             case Keys.Alt|Keys.Home: Navigate(home);break;
+            case Keys.Control|Keys.Shift|Keys.P: NewTorWindow();break;
             case Keys.Control|Keys.Oemcomma: ShowSettings();break;
             case Keys.Control|Keys.Shift|Keys.I: ShowImports();break;
             case Keys.Control|Keys.Shift|Keys.Y: NewTab(resume);break;

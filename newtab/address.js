@@ -1,7 +1,25 @@
 'use strict';
+function onionInput(text) {
+  // Check a separate copy before any text can be sent to the search provider.
+  // Leave ordinary addresses and user queries unchanged.
+  let probe = text;
+  for (let layer = 0; layer < 3; layer++) {
+    probe = probe.normalize('NFKC').replace(/[\p{Cf}\x00-\x1f\x7f]/gu, '');
+    if (/[.\u3002]onion(?![a-z0-9-])/i.test(probe)) return true;
+    if (!probe.includes('%')) break;
+    probe = probe.replace(/(?:%[0-9a-f]{2})+/gi, (group) => {
+      try {
+        return decodeURIComponent(group);
+      } catch {
+        return group.replace(/%([0-7][0-9a-f])/gi, (_, hex) => String.fromCharCode(parseInt(hex, 16)));
+      }
+    });
+  }
+  return false;
+}
 function webAddress(raw) {
   const str = raw.trim();
-  if (!str || /[\u0000-\u001f\u007f\\]/.test(str)) return null;
+  if (!str || onionInput(str) || /[\u0000-\u001f\u007f\\]/.test(str)) return null;
   if (
     !/^https?:\/\//i.test(str) &&
     /^[a-z][\w+.-]*:/i.test(str) &&
@@ -10,7 +28,7 @@ function webAddress(raw) {
     return null;
   try {
     const url = new URL(/^https?:\/\//i.test(str) ? str : 'https://' + str);
-    if (url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return null;
+    if (onionInput(url.hostname) || url.username || url.password || !['https:', 'http:'].includes(url.protocol)) return null;
     if (
       !url.hostname.includes('.') &&
       !url.hostname.includes(':') &&
@@ -25,7 +43,7 @@ function webAddress(raw) {
 }
 function destination(input) {
   const text = input.trim();
-  if (!text) return null;
+  if (!text || onionInput(text)) return null;
   const url = !/\s/.test(text) && webAddress(text);
   if (url) return url;
   // Don't turn a rejected URL with login details into a search query.

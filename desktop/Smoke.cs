@@ -92,6 +92,151 @@ internal sealed partial class Browser {
         }
         Note("Privacy check passed: opt-in, exact report, disable and preference persistence");
     }
+    static Updates.Release ParseUpdate(string value){
+        using(var s=new MemoryStream(Encoding.UTF8.GetBytes(value)))return Updates.Parse(s);
+    }
+    async Task TestUpdates(bool reopen){
+        const string json=@"{""tag_name"":""v1.4.1"",""draft"":false,""prerelease"":false,""assets"":[{""name"":""FoxEdge-Setup.exe"",""state"":""uploaded"",""digest"":""sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"",""browser_download_url"":""https://github.com/WaterBoss11/fireedge/releases/download/v1.4.1/FoxEdge-Setup.exe""}]}";
+        var next=ParseUpdate(json);
+        using(var good=new MemoryStream(Encoding.UTF8.GetBytes("abc")))
+        using(var bad=new MemoryStream(Encoding.UTF8.GetBytes("abc!"))){
+            if(!next.Matches(good) || next.Matches(bad))throw new Exception("Update checksum");
+        }
+        foreach(string invalid in new[]{json.Replace("github.com","example.org"),json.Replace("false","true"),
+            json.Replace("1.4.1","1.4.1-preview"),json.Replace("sha256:",""),json.Replace("uploaded","incomplete"),
+            json.Replace("WaterBoss11","Other"),json.Replace("https:","http:"),json.Replace("Setup.exe","Setup.cmd")}){
+            bool rejected=false;
+            try{ParseUpdate(invalid);}catch(Exception){rejected=true;}
+            if(!rejected)throw new Exception("Invalid update accepted");
+        }
+        int calls=0;
+        using(var service=new Updates(profile,delegate{calls++;return Task.FromResult(next);})){
+            if(service.Automatic!=reopen)throw new Exception("Opt-in persistence");
+            using(var prompt=new UpdateWindow(service)){
+                if(calls!=0)throw new Exception("Opening settings checked for updates");
+            }
+            service.Start();
+            if(!reopen){
+                if(calls!=0)throw new Exception("Automatic check on fresh installation");
+                service.SetAutomatic(true);
+            }
+            if(calls!=1 || service.Available!=next)throw new Exception("New release check");
+            service.SetAutomatic(false);
+            service.Start();
+            if(calls!=1 || service.Automatic)throw new Exception("Automatic checks still running");
+        }
+        foreach(string tag in new[]{"1.3.1","1.4.0"}){
+            using(var service=new Updates(profile,delegate{return Task.FromResult(ParseUpdate(json.Replace("1.4.1",tag)));})){
+                await service.Check();
+                if(service.Available!=null)throw new Exception("Same version or downgrade offered");
+            }
+        }
+        if(!reopen && Environment.GetEnvironmentVariable("FOXEDGE_UPDATE_TEST")=="1"){
+            var remote=await Updates.Latest(System.Threading.CancellationToken.None);
+            Note("Verified public GitHub update feed v"+remote.Number);
+        }
+        if(!reopen)using(var service=new Updates(profile,delegate{return Task.FromResult(next);}))service.SetAutomatic(true);
+        Note("Updates passed: user choice, restart, higher version, approved source and checksum");
+    }
+    async Task TestTor(){
+        if(!BrowserKey(Keys.Control|Keys.Shift|Keys.P))throw new Exception("Tor shortcut");
+        if(Web("https://test.onion/") || Destination("x.ONION./")!=null ||
+            Destination("test.onion extra")!=null || Destination("https://x.onion")!=null ||
+            Destination("example%2Eonion")!=null)throw new Exception("Onion input guard");
+        foreach(string blocked in new[]{"example.%6Fnion","example%252e%256fnion","example.on\u200bion",
+            "example.ｏｎｉｏｎ","example%EF%BC%8Eonion","example.on\tion","https://example.net/?next=test%2e%6fnion"}){
+            if(Destination(blocked)!=null)throw new Exception("Onion search guard");
+        }
+        if(Destination("onion soup 50% off")!="https://www.google.com/search?q=onion%20soup%2050%25%20off")
+            throw new Exception("Normal search changed");
+        string temp=Path.Combine(Path.GetDirectoryName(log),"Preview Test");
+        bool rejected=false;
+        try{using(var bad=new MemoryStream(new byte[]{1,2,3}))TorPackage.CheckFile(bad);}
+        catch(InvalidDataException){rejected=true;}
+        if(!rejected)throw new Exception("Accepted corrupt package");
+        if(!log.EndsWith("reopen.txt")){
+            using(var prompt=new TorWindow(temp)){
+                if(Directory.Exists(temp))throw new Exception("Setup before consent");
+            }
+            try{TorPackage.Window(temp);throw new Exception("Missing component accepted");}
+            catch(IOException){}
+            Note("Onion guard, missing component and corrupt download checks passed");
+            if(Environment.GetEnvironmentVariable("FOXEDGE_COMPONENT_TEST")!="1")return;
+            await TorPackage.Install(temp,msg=>{if(!msg.EndsWith(" MB"))Note(msg);},System.Threading.CancellationToken.None);
+        }
+        if(Environment.GetEnvironmentVariable("FOXEDGE_COMPONENT_TEST")!="1")return;
+        var info=TorPackage.Window(temp);
+        if(info.Arguments!="" || info.UseShellExecute ||
+            info.FileName!=Path.Combine(temp,@"Tor Browser\Browser\firefox.exe") ||
+            info.WorkingDirectory!=Path.GetDirectoryName(info.FileName))
+            throw new Exception("Unexpected Tor launch data");
+        if(!log.EndsWith("reopen.txt")){
+            using(var launch=System.Diagnostics.Process.Start(info)){
+                if(launch==null)throw new Exception("No Tor process");
+                bool seen=false;
+                for(int i=0;i<110 && !seen;i++){
+                    await Task.Delay(300);
+                    // Firefox can hand the window over to a child. Match only
+                    // the exact binary from this temporary test installation.
+                    foreach(var app in System.Diagnostics.Process.GetProcessesByName("firefox")){
+                        using(app){
+                            try{
+                                if(seen || app.MainWindowHandle==IntPtr.Zero ||
+                                   !String.Equals(app.MainModule.FileName,info.FileName,StringComparison.OrdinalIgnoreCase))continue;
+                                Note("Window for verified installation: "+app.MainWindowTitle);
+                                if(app.MainWindowTitle.IndexOf("Tor Browser",StringComparison.OrdinalIgnoreCase)<0)continue;
+                            }catch(InvalidOperationException){continue;}
+                            catch(System.ComponentModel.Win32Exception){continue;}
+                            seen=true;
+                            Note("Official Tor Browser window opened without any supplied URL");
+                            // Wait for first-run browser initialization before posting WM_CLOSE.
+                            await Task.Delay(6500);
+                            app.Refresh();
+                            if(app.HasExited || app.MainWindowHandle==IntPtr.Zero || !app.Responding)
+                                throw new Exception("Tor Browser window did not become ready");
+                            Note("Ready: "+app.MainWindowTitle);
+                            int liveResult=0;
+                            if(Environment.GetEnvironmentVariable("FOXEDGE_LIVE_TEST")=="1"){
+                                var script=new System.Diagnostics.ProcessStartInfo(Path.Combine(Environment.SystemDirectory,@"WindowsPowerShell\v1.0\powershell.exe"),
+                                    @"-NoProfile -NonInteractive -STA -File tests\tor-window.ps1 -WindowProcess "+app.Id){
+                                    UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true
+                                };
+                                using(var test=System.Diagnostics.Process.Start(script)){
+                                    var reader=test.StandardOutput.ReadToEndAsync();
+                                    if(!await Task.Run(()=>test.WaitForExit(235000)))throw new Exception("Live check timeout");
+                                    liveResult=test.ExitCode;
+                                    string evidence=await reader;
+                                    foreach(string line in evidence.Split('\n')){
+                                        if(line.StartsWith("Samples=") || line.StartsWith("Tor Project positive") ||
+                                           line.StartsWith("Tor check shows") || line.StartsWith("Official Tor Project onion") ||
+                                           line.StartsWith("Final host matches") || line.StartsWith("Local fixture reports"))
+                                            Note(line.Trim());
+                                    }
+                                    if(!evidence.Contains("LIVE_CHECK_OK"))liveResult=1;
+                                }
+                            }
+                            for(int attempt=0;attempt<3 && !app.HasExited;attempt++){
+                                app.Refresh();
+                                if(app.MainWindowHandle!=IntPtr.Zero)app.CloseMainWindow();
+                                if(await Task.Run(()=>app.WaitForExit(8000)))break;
+                            }
+                            if(!app.HasExited)throw new Exception("Tor window did not close");
+                            Note("Tor Browser closed normally");
+                            if(liveResult!=0)throw new Exception("Live UI checks did not pass");
+                        }
+                    }
+                }
+                if(!seen)throw new Exception("No Tor Browser window. Initial process exit: "+(launch.HasExited?launch.ExitCode.ToString():"running"));
+            }
+        }else{
+            Note("Tor component recognized after restart");
+            string daemon=Path.Combine(info.WorkingDirectory,@"TorBrowser\Tor\tor.exe");
+            File.Move(daemon,daemon+".test");
+            try {TorPackage.Window(temp);throw new Exception("Incomplete component accepted");}
+            catch(FileNotFoundException){}
+            finally {File.Move(daemon+".test",daemon);}
+        }
+    }
     async Task Test(){
         if(Destination("javascript:alert('x')")=="javascript:alert('x')" || Destination("https://name:password@example.org")!=null ||
             Destination("example.com")!="https://example.com/" || Web("file:///C:/"))throw new Exception("URL handling");
@@ -101,6 +246,8 @@ internal sealed partial class Browser {
         await WaitFor("document.querySelectorAll('a.tile').length===4");
         Note("New tab ready");
         TestPrivacy(log.EndsWith("reopen.txt"));
+        await TestUpdates(log.EndsWith("reopen.txt"));
+        await TestTor();
         if(plus.Right>minimize.Left || exit.Right!=strip.Width || strip.Top!=0 || back.Enabled || next.Enabled)
             throw new Exception("Tab strip and navigation layout");
         if (log.EndsWith("reopen.txt")) {

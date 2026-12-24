@@ -59,3 +59,24 @@ test('the two extensions keep separate permissions', () => {
     assert.match(m.content_security_policy.extension_pages, /connect-src 'none'/);
   }
 });
+
+test('onion inputs never fall through to a normal tab or a search', () => {
+  for (const text of ['example.onion', 'https://example.ONION./path', 'sub.example.onion:80/',
+    'example%2eonion', 'example。onion', 'open example.onion please']) {
+    assert.equal(destination(text), null);
+    assert.equal(webAddress(text), null);
+  }
+  assert.equal(destination('onion soup'), 'https://www.google.com/search?q=onion%20soup');
+});
+
+test('encoded and formatted onion text stays out of search and shortcuts', () => {
+  for (const text of [
+    'example.%6Fnion', 'example%252e%256fnion', 'example.on\u200bion', 'example.ｏｎｉｏｎ',
+    'example%EF%BC%8Eonion', 'example.on\tion', 'https://example.net/?next=test%2e%6fnion',
+  ]) {
+    assert.equal(destination(text), null);
+    assert.equal(webAddress(text), null);
+  }
+  assert.equal(destination('onion soup 50% off'), 'https://www.google.com/search?q=onion%20soup%2050%25%20off');
+  assert.equal(destination('example.onionring.org'), 'https://example.onionring.org/');
+});

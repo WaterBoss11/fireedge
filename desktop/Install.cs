@@ -8,7 +8,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("FoxEdge for Windows")]
 [assembly: AssemblyProduct("FoxEdge")]
-[assembly: AssemblyVersion("1.3.1.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
 
 static class Install {
     static readonly Assembly Source = typeof(Install).Assembly;
@@ -20,20 +20,24 @@ static class Install {
             throw new IOException("The FoxEdge folder is a link. Setup stopped.");
     }
 
-    // Only these files changed since the 1.2.x and 1.3.0 releases and local preview.
+    // Only these files changed since the 1.2.x and 1.3.x releases.
     // Every other installed file must match the new package byte for byte.
     static bool KnownPreviousFile(string name, byte[] data) {
         string hash;
         using (var sha = SHA256.Create()) hash = BitConverter.ToString(sha.ComputeHash(data)).Replace("-","");
         switch (name) {
             case "FoxEdge.exe":
-                return hash=="E1C0E2A48B4FE34F3A921AC8F3F14381D761051B3F9465431CCFB1F83B77C137" ||
+                return hash=="82FBF55DA17F0EFDA6BB3B2B55AD7985A018AC05AF95F6FEEFCBAD28D7B744A3" ||
+                       hash=="E1C0E2A48B4FE34F3A921AC8F3F14381D761051B3F9465431CCFB1F83B77C137" ||
                        hash=="B8CD695377404814A5225EC521E839D68BFE6B0745CF9F0A7E292B447549BEC0" ||
                        hash=="596C18780249508D466B799F709C1DDCAF838663FD32B7FE5E6C695BC9B91B66" ||
                        hash=="E8F7ADAD8CD26A9D925972213BE093096B9416BC14680A5F67D90B66EF72D278";
-            case "manifest.json": return hash=="60B4536BB1CA0D4A236F5E45A6651DC8AB3A9D63047CD4B4A900CDC3AD1AFFA0" ||
+            case "manifest.json": return hash=="4365BC9B0557034D7E1A223611599D3B2DC63DF09FAA26FB807375971E9E04AA" ||
+                                         hash=="60B4536BB1CA0D4A236F5E45A6651DC8AB3A9D63047CD4B4A900CDC3AD1AFFA0" ||
                                          hash=="DA38FCE7B191B15297F0EA1DB095CA3955C5693CAB9390B55795E73144887309" ||
                                          hash=="34BB0FF82E1B27650252642ED781FE8DE25F247838F73CE456AD4BAEDE2BF5FA";
+            case "app.js": return hash=="97AA19BEAF02BD14D267342066B4D2AF91D2B953B21322D0204960B12EC43650";
+            case "address.js": return hash=="2F29FB6CFF6785F92260941BCAAF012CA8D7BE07A36C6DCEC9A1934918C1C638";
             case "popup.js": return hash=="33F99AEF2CCEFAD4AFE4531D8CF7F29080ECF060441948B905E35750C74C0B44";
             case "resume.js": return hash=="A323BB7DA6EE2606D04954F15735E4BCFD1E23570EB6341B7749A52191FDFF7B";
             default: return false;

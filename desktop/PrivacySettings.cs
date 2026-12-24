@@ -21,7 +21,7 @@ internal sealed class PrivacySettings : Form {
     readonly CheckBox choice=new CheckBox();
     readonly TextBox preview=new TextBox();
     readonly Label status=new Label();
-    readonly Button run,copy;
+    readonly Button run,copy,update;
     readonly string marker;
     readonly Func<Flags> read;
     bool saving;
@@ -38,7 +38,7 @@ internal sealed class PrivacySettings : Form {
         MaximizeBox=false; MinimizeBox=false; ShowInTaskbar=false;
         Font=new Font("Segoe UI",10);
         AutoScaleDimensions=new SizeF(96,96); AutoScaleMode=AutoScaleMode.Dpi;
-        ClientSize=new Size(548,452);
+        ClientSize=new Size(548,506);
         BackColor=Color.FromArgb(20,19,24); ForeColor=Color.White;
         var muted=Color.FromArgb(201,198,212);
         choice.Text="Boss AI Check";
@@ -57,12 +57,20 @@ internal sealed class PrivacySettings : Form {
         Place(status,24,362,500,28);
         copy=Make("Copy results",CopyResults,false);
         Place(copy,24,396,146,36);
+        var tor=Make("New Tor window",delegate{DialogResult=DialogResult.Retry;Close();},false);
+        tor.ForeColor=Color.FromArgb(220,193,255);
+        tor.AccessibleDescription="Open the Tor Browser component (Ctrl+Shift+P)";
+        Place(tor,184,396,195,36);
         var close=Make("Close",Close,false);
-        Place(close,416,396,108,36);
+        Place(close,416,450,108,36);
+        update=Make("Updates",delegate{DialogResult=DialogResult.Yes;Close();},false);
+        Place(update,391,396,133,36);
+        Place(new Label{Text="FoxEdge  "+Updates.Current,ForeColor=muted},24,458,330,28);
         CancelButton=close;
         ResetPreview();
         choice.CheckedChanged+=delegate {SaveChoice();};
     }
+    internal void ShowUpdateNotice(){update.Text="Update ready";update.ForeColor=Color.FromArgb(255,172,114);}
     void Place(Control c,int x,int y,int w,int h) {
         c.SetBounds(x,y,w,h); Controls.Add(c);
     }
