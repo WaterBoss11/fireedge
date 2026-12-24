@@ -1,0 +1,43 @@
+name: Inventory of supported stable FoxEdge packages
+on:
+  push:
+    branches: [test/known-foxedge-packages]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: windows-2022
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        shell: pwsh
+        run: |
+          $releases = @{
+            '1.2.0' = '69f87cb7f599b52ff22630db1c99662196767f1ae931633828f409cfc6dad8df'
+            '1.2.1' = '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759'
+            '1.3.0' = 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7'
+            '1.3.1' = '4b596adf27969a80594eb7bc6083d01e22bb7e22873182a6ea9a36a81590d25e'
+            '1.4.0' = 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7'
+            '51573547391' = 'da58cac8a8e4367b591030d5f38c69614cedde4225a0f11768d4d00bfc5e2d86'
+            '51577657305' = '784062d067d45d8bafc6b93cc8160fc7a363ca89d9d868e694cddc1712a0b326'
+            '51578026001' = '3e9f8150ec91af85224ff60a3b9cdf9ec601fbad03bfaa9a1c3af8ef52727b73'
+          }
+          foreach ($version in $releases.Keys) {
+            if ($version.StartsWith('1.')) {
+              curl.exe -fsSL --retry 2 "https://github.com/WaterBoss11/fireedge/releases/download/v$version/FoxEdge-Setup.exe" -o "$version.exe"
+            } else {
+              gh run download $version -R WaterBoss11/fireedge -n FoxEdge-1.4.1-Windows-x64 -D "artifact-$version"
+              Copy-Item "artifact-$version/FoxEdge-Setup.exe" "$version.exe"
+            }
+            if ((Get-FileHash "$version.exe").Hash -ne $releases[$version]) { throw 'Unexpected package' }
+            $p = Start-Process -FilePath ".\$version.exe" -ArgumentList "--extract files-$version" -Wait -PassThru
+            if ($p.ExitCode) {throw 'Could not extract old installer'}
+            $root = (Resolve-Path "files-$version").Path
+            [string[]]$names = Get-ChildItem -Recurse -File $root | ForEach-Object { $_.FullName.Substring($root.Length+1).Replace('\','/') }
+            [array]::Sort($names,[StringComparer]::Ordinal)
+            $lines = foreach ($name in $names) { $name+'='+ (Get-FileHash "$root/$name").Hash }
+            $tree=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([Text.Encoding]::UTF8.GetBytes(($lines -join "`n"))))
+            Write-Host "PACKAGE $version $tree $($names.Length)"
+            if ($version -eq '1.4.0') { $names -join ' ' }
+          }
