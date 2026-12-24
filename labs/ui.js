@@ -95,6 +95,7 @@ fox.onChange(async s=>{
     privacy:'FoxEdge Labs · Independent Chromium test build. The stable FoxEdge profile stays separate.',
     downloads:'This session only. Files stay in the folder you chose.',error:s.error})[page];
   $('#privacy').hidden=page!=='privacy';$('#record').checked=s.recording;
+  $('#webLinks').hidden=s.storeBuild;
   $('#history').hidden=page!=='history';
   $('ul').hidden=!['history','downloads'].includes(page);
   if(page==='history'){

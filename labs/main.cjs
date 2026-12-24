@@ -18,6 +18,35 @@ const optout=path.join(root,'history.off');
 let win,sites,active,panel='',popup,visits=[],locked=false,serial=0;
 const tabs=[],closed=[],downloads=[];
 const valid=url=>typeof url==='string'&&url.length<=8192&&/^https?:\/\//i.test(url)&&!!webAddress(url);
+// Windows passes a link, never a search or a file. Apply the same policy
+// on both sides of the single-instance handoff.
+function externalLink(value){
+  if(storeBuild||!valid(value)||/[\s"]/.test(value))return null;
+  const url=webAddress(value);
+  return valid(url)?url:null;
+}
+function launchLink(args){
+  const marker=args.indexOf('--foxedge-link');
+  if(marker<0)return null;
+  const rest=args.slice(marker+1);
+  if(rest[0]==='--')rest.shift();
+  return rest.length===1?externalLink(rest[0]):null;
+}
+const pendingLinks=[];
+let acceptingLinks=false;
+function receiveLink(value){
+  const url=externalLink(value);
+  if(!url)return;
+  if(!acceptingLinks||panel==='welcome'){
+    if(pendingLinks.length<16)pendingLinks.push(url);
+    return;
+  }
+  tab(url);
+}
+function deliverLinks(){
+  if(!acceptingLinks||panel==='welcome')return;
+  for(const url of pendingLinks.splice(0))tab(url);
+}
 function remember(){
   if(locked)throw Error('History locked');
   const temp=historyFile+'.tmp';
@@ -178,6 +207,10 @@ async function dispatch(name,value){
     case 'exit':win.close();break;
     case 'resume':if(!popup)throw Error('Resume unavailable');tab(popup);break;
     case 'wallet':case 'history':case 'privacy':case 'downloads':case 'welcome':display(t,name);break;
+    case 'defaultApps':
+      if(!storeBuild&&panel==='privacy')
+        await require('electron').shell.openExternal('ms-settings:defaultapps?registeredAppUser=FoxEdge%20Labs');
+      break;
     case 'getVisits':return visits;
     case 'record':
       if(value===false){
@@ -205,7 +238,7 @@ async function dispatch(name,value){
       // The standalone edition includes the existing optional component dialog.
     case 'library':{const url=await library.show(name);if(valid(url))tab(url);break}
     case 'pick':case 'drop':case 'commit':if(panel==='welcome')return library.request(name,value);break;
-    case 'finish':if(panel==='welcome'){fs.writeFileSync(welcome,'1');display(t)}break;
+    case 'finish':if(panel==='welcome'){fs.writeFileSync(welcome,'1');display(t);deliverLinks()}break;
   }
 }
 function restrict(s){
@@ -269,12 +302,23 @@ async function boot(){
   win.on('resize',size).on('maximize',notify).on('unmaximize',notify);
   win.on('closed',()=>{library.close();for(const t of tabs)t.view?.webContents.close();win=null;app.quit()});
   await win.loadURL(ui);
-  tab();
-  if(!fs.existsSync(welcome))display(active,'welcome');
+  const firstVisit=!fs.existsSync(welcome);
+  tab(firstVisit?undefined:pendingLinks.shift());
+  if(firstVisit)display(active,'welcome');
+  acceptingLinks=true;
+  deliverLinks();
   win.show();
 }
-if(!app.requestSingleInstanceLock())app.quit();
+const initialLink=launchLink(process.argv);
+if(!app.requestSingleInstanceLock({link:initialLink}))app.quit();
 else{
-  app.on('second-instance',()=>{if(win){win.restore();win.focus()}});
+  receiveLink(initialLink);
+  app.on('second-instance',(_event,_argv,_cwd,data)=>{
+    receiveLink(data?.link);
+    if(win&&!win.isDestroyed()){
+      if(win.isMinimized())win.restore();
+      win.focus();
+    }
+  });
   app.whenReady().then(boot).catch(()=>{dialog.showErrorBox('FoxEdge Labs','Could not start the test profile. Please extract the entire folder and try again.');app.quit()});
 }

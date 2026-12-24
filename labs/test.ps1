@@ -30,10 +30,14 @@ try {
       $lines
     }
   }
-  foreach($pass in @('1','2','3')){
+  $passes=@('1','2','3')
+  if(!$Store){$passes+='4'}
+  foreach($pass in $passes){
     $env:LABS_PASS=$pass
     $before=if(Test-Path $env:LABS_LOG){(Get-Item $env:LABS_LOG).Length}else{0}
-    $proc=Start-Process "$dest\FoxEdge Labs.exe" -WorkingDirectory $PWD -PassThru
+    $launch=@{}
+    if($pass -eq '4'){$launch.ArgumentList='--foxedge-link -- "http://127.0.0.1:27189/from-app?test=1#section"'}
+    $proc=Start-Process "$dest\FoxEdge Labs.exe" -WorkingDirectory $PWD -PassThru @launch
     if(!$proc.WaitForExit(50000)){
       Show-CheckedLog
       throw 'Timed out waiting for Labs'

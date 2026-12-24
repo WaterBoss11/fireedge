@@ -86,6 +86,41 @@ async function test(){
   const homeJS=s=>js('document.querySelector("#home").contentWindow.'+s);
   const wiz=s=>js('document.querySelector("#wizard").contentDocument.'+s);
   const click=selector=>wiz('querySelector("'+selector+'").click()');
+  if(process.env.LABS_PASS==='4'){
+    const loaded=url=>wait(async()=>active.url===url&&active.view&&!active.view.webContents.isLoading()&&
+      await active.view.webContents.executeJavaScript('document.title==="Test link"'),'external link');
+    const launch=url=>new Promise((resolve,reject)=>{
+      const child=require('node:child_process').spawn(process.execPath,['--foxedge-link','--',url],{stdio:'ignore'});
+      child.once('error',reject);
+      child.once('exit',code=>code===0?resolve():reject(Error('Secondary launch failed')));
+    });
+    await loaded(local+'/from-app?test=1#section');
+    const original=active;
+    await launch(local+'/second');
+    await loaded(local+'/second');
+    assert.equal(tabs.length,2);
+    assert.equal(tabs[0],original);
+    await dispatch('welcome');
+    await wait(()=>wiz('querySelector(".option")'),'open wizard before link');
+    await launch(local+'/queued');
+    await wait(()=>pendingLinks.length===1,'pending link');
+    assert.equal(panel,'welcome');
+    assert.equal(tabs.length,2);
+    await click('#back');
+    await loaded(local+'/queued');
+    assert.equal(tabs.length,3);
+    assert.equal(pendingLinks.length,0);
+    assert.ok(fs.existsSync(optout));
+    assert.equal(visits.length,0);
+    assert.equal(fs.existsSync(historyFile),false);
+    assert.equal(launchLink(['--foxedge-link','--','https://example.org/path']),'https://example.org/path');
+    for(const item of ['file:///C:/Windows','http://example.onion/','a search','about:blank','https://user@example.org/'])
+      assert.equal(launchLink(['--foxedge-link','--',item]),null);
+    await dispatch('privacy');
+    await wait(()=>js('!document.querySelector("#privacy").hidden && !document.querySelector("#webLinks").hidden && !!document.querySelector("[data-do=defaultApps]")'),'default apps control');
+    log('PASS External links on cold start, running browser and onboarding, with history off');
+    return finish();
+  }
   await wait(async()=>await homeJS('document.querySelectorAll("a.tile").length')===(process.env.LABS_PASS==='1'?4:5),'shortcuts');
   assert.ok(popup,'resume extension');
   log('Chromium '+process.versions.chrome+' / Electron '+process.versions.electron);
@@ -254,4 +289,4 @@ async function test(){
 }
 process.on('uncaughtException',e=>{log('ERROR '+e.stack);app.exit(1)});
 process.on('unhandledRejection',e=>{log('ERROR '+e.stack);app.exit(1)});
-app.whenReady().then(test).catch(e=>{log('FAIL '+e.stack);app.exit(1)});
+if(app.hasSingleInstanceLock())app.whenReady().then(test).catch(e=>{log('FAIL '+e.stack);app.exit(1)});

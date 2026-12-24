@@ -5,6 +5,9 @@ Unicode true
 !define DIR "$LOCALAPPDATA\Programs\FoxEdge Labs"
 !define APP "FoxEdge Labs.exe"
 !define LINK "$SMPROGRAMS\FoxEdge Labs.lnk"
+!define CLIENT "Software\Clients\StartMenuInternet\FoxEdgeLabs"
+!define URLKEY "Software\Classes\FoxEdgeLabs.URL"
+!define REGISTERED "Software\RegisteredApplications"
 Name "FoxEdge Labs 2.0 alpha 1"
 OutFile "..\dist\FoxEdge-Labs-Setup.exe"
 Icon "..\dist\labs.ico"
@@ -79,8 +82,24 @@ Section "FoxEdge Labs"
   WriteRegStr HKCU "${KEY}" "UninstallString" '"$INSTDIR\Uninstall.exe"'
   WriteRegDWORD HKCU "${KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${KEY}" "NoRepair" 1
+  ; Offer web links in Windows Settings. The user keeps control of both defaults.
+  WriteRegStr HKCU "${URLKEY}" "" "FoxEdge Labs web link"
+  WriteRegStr HKCU "${URLKEY}" "URL Protocol" ""
+  WriteRegStr HKCU "${URLKEY}\DefaultIcon" "" '"$INSTDIR\labs.ico",0'
+  WriteRegStr HKCU "${URLKEY}\shell\open\command" "" '"$INSTDIR\${APP}" --foxedge-link -- "%1"'
+  WriteRegStr HKCU "${CLIENT}" "" "FoxEdge Labs"
+  WriteRegStr HKCU "${CLIENT}\DefaultIcon" "" '"$INSTDIR\labs.ico",0'
+  WriteRegStr HKCU "${CLIENT}\shell\open\command" "" '"$INSTDIR\${APP}"'
+  WriteRegStr HKCU "${CLIENT}\Capabilities" "ApplicationName" "FoxEdge Labs"
+  WriteRegStr HKCU "${CLIENT}\Capabilities" "ApplicationDescription" "Open HTTP and HTTPS links in the FoxEdge test browser."
+  WriteRegStr HKCU "${CLIENT}\Capabilities" "ApplicationIcon" '"$INSTDIR\labs.ico",0'
+  WriteRegStr HKCU "${CLIENT}\Capabilities\Startmenu" "StartMenuInternet" "FoxEdgeLabs"
+  WriteRegStr HKCU "${CLIENT}\Capabilities\URLAssociations" "http" "FoxEdgeLabs.URL"
+  WriteRegStr HKCU "${CLIENT}\Capabilities\URLAssociations" "https" "FoxEdgeLabs.URL"
+  WriteRegStr HKCU "${REGISTERED}" "FoxEdge Labs" "${CLIENT}\Capabilities"
   IfErrors 0 +2
     Abort "Windows could not finish registering FoxEdge Labs."
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   Exec '"$INSTDIR\${APP}"'
   IfErrors 0 +2
     Abort "Open FoxEdge Labs from Start to finish setup."
@@ -100,5 +119,12 @@ Section "Uninstall"
   Delete "$INSTDIR\labs.ico"
   Delete "$INSTDIR\Uninstall.exe"
   DeleteRegKey HKCU "${KEY}"
+  ReadRegStr $2 HKCU "${REGISTERED}" "FoxEdge Labs"
+  ${If} $2 == "${CLIENT}\Capabilities"
+    DeleteRegValue HKCU "${REGISTERED}" "FoxEdge Labs"
+  ${EndIf}
+  DeleteRegKey HKCU "${CLIENT}"
+  DeleteRegKey HKCU "${URLKEY}"
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
   RMDir "$INSTDIR"
 SectionEnd

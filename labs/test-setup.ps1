@@ -11,7 +11,17 @@ $link="$programs\FoxEdge Labs.lnk"
 $key='HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FoxEdgeLabsAlpha1'
 $exe="$install\FoxEdge Labs.exe"
 $setup=(Resolve-Path dist\FoxEdge-Labs-Setup.exe).Path
-foreach($p in @($install,$stable,$profile,$link,$key)){if(Test-Path $p){throw "Expected clean account at $p"}}
+$client='Software\Clients\StartMenuInternet\FoxEdgeLabs'
+$handler='HKCU:\Software\Classes\FoxEdgeLabs.URL'
+$registered='HKCU:\Software\RegisteredApplications'
+function Read-WebDefaults {
+    foreach($scheme in 'http','https'){
+        $choice="HKCU:\Software\Microsoft\Windows\Shell\Associations\UrlAssociations\$scheme\UserChoice"
+        "$scheme=" + (Get-ItemProperty -Path $choice -ErrorAction SilentlyContinue).ProgId
+    }
+}
+$before=(Read-WebDefaults) -join '|'
+foreach($p in @($install,$stable,$profile,$link,$key,$handler,"HKCU:\$client")){if(Test-Path $p){throw "Expected clean account at $p"}}
 New-Item "$stable\DesktopProfile" -ItemType Directory|Out-Null
 Set-Content "$stable\DesktopProfile\sentinel" 'stable'
 function Invoke-LabsSetup {
@@ -30,6 +40,13 @@ function Invoke-LabsSetup {
     if((New-Object -ComObject WScript.Shell).CreateShortcut($link).TargetPath -ne $exe){throw 'Start link failed'}
     if((Get-ItemProperty $key).InstallLocation -ne $install){throw 'Uninstall entry missing'}
     if(!(Test-Path "$profile\Profile")){throw 'Expected separate Labs profile'}
+    if((Get-ItemPropertyValue $registered 'FoxEdge Labs') -cne "$client\Capabilities"){throw 'Missing Windows app registration'}
+    foreach($scheme in 'http','https'){
+        if((Get-ItemPropertyValue "HKCU:\$client\Capabilities\URLAssociations" $scheme) -cne 'FoxEdgeLabs.URL'){throw 'Missing protocol registration'}
+    }
+    if((Get-Item "$handler\shell\open\command").GetValue('') -cne ('"'+$exe+'" --foxedge-link -- "%1"')){throw 'Incorrect web link command'}
+    if(((Read-WebDefaults) -join '|') -cne $before){throw 'Setup changed existing defaults'}
+    Write-Host 'PASS Per-user HTTP and HTTPS registration without changing Windows choices'
     if(!$browser.CloseMainWindow() -or !$browser.WaitForExit(15000)){throw 'Close failed'}
     Start-Sleep -Seconds 2
 }
@@ -49,6 +66,9 @@ $uninstall=Start-Process "$install\Uninstall.exe" -ArgumentList '/S' -PassThru
 if(!$uninstall.WaitForExit(15000)){throw 'Uninstaller did not start'}
 for($i=0;$i -lt 120 -and ((Test-Path $key) -or (Test-Path "$install\Uninstall.exe"));$i++){Start-Sleep -Milliseconds 250}
 foreach($p in @($exe,$link,$key,"$install\Uninstall.exe","$install\resources\app\Library.exe")){if(Test-Path $p){throw "Leftover file or registration $p"}}
+if((Test-Path $handler) -or (Test-Path "HKCU:\$client") -or (Get-ItemProperty $registered -ErrorAction SilentlyContinue).'FoxEdge Labs'){throw 'Web link registration left behind'}
+if(((Read-WebDefaults) -join '|') -cne $before){throw 'Removal changed existing defaults'}
+Write-Host 'PASS Removal cleaned up web link registration and preserved Windows choices'
 if((Get-Content "$profile\Profile\sentinel") -ne 'labs' -or (Get-Content "$install\extra-user-file.txt") -ne 'keep'){throw 'User files changed'}
 if((Get-Content "$stable\DesktopProfile\sentinel") -ne 'stable' -or (Get-ChildItem $stable -Recurse -Force).Count -ne 2){throw 'Stable data changed'}
 Write-Host 'PASS Uninstall preserved Labs data, unrelated file and stable profile'

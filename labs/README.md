@@ -20,6 +20,12 @@ Choose the items you want, select an export for each and check the counts. Use *
 
 Imports are local snapshots. Labs stores them using Windows DPAPI for the current user. Anyone using that unlocked account can view saved logins. There is no account sync, automatic password fill or cookie transfer. Sign back into sites in Labs. Site cookies can persist across launches according to the site's expiry rules.
 
+## Web links from other apps
+
+The installer built from this branch registers FoxEdge Labs as a choice for HTTP and HTTPS. It leaves your current defaults alone. In a disposable Windows test account, open **Settings → Open Windows default apps** and choose FoxEdge Labs for the two link types. If Windows opens the full list, search for FoxEdge Labs. Choose your previous browser there again before removing Labs.
+
+The first link opens after you finish or skip setup. Later links open in new tabs in the same window. Labs declines local files, addresses with embedded logins and .onion links. Keep your everyday browser for sensitive accounts while this preview lacks automatic engine updates.
+
 ## Useful keys
 
 | Action | Keys |
