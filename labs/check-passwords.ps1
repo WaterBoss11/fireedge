@@ -1,4 +1,4 @@
-# Only for a fresh GitHub-hosted Windows account after the two-launch fixture.
+# Only for a fresh GitHub-hosted Windows account after the browser fixture.
 param([string]$AppDir,[string]$LabProfile)
 $ErrorActionPreference='Stop'
 if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true' -or !(Test-Path dist\Picker.cs)){
@@ -7,18 +7,20 @@ if($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true
 Add-Type -AssemblyName System.Windows.Forms
 $vault=Join-Path $LabProfile 'Library.dpapi'
 $original=(Get-FileHash $vault).Hash
-function Start-FixtureWindow([string]$Mode) {
+function Start-FixtureWindow([string]$Mode,[bool]$TestDisplay=$false) {
   $info=[Diagnostics.ProcessStartInfo]::new()
   $info.FileName=Join-Path $AppDir 'Library.exe'
   $info.Arguments=$Mode
   $info.UseShellExecute=$false
   $info.RedirectStandardOutput=$true
   $info.RedirectStandardInput=$true
+  if($TestDisplay){$info.EnvironmentVariables['LABS_TEST_DISPLAY']='1'}
   return [Diagnostics.Process]::Start($info)
 }
-function Read-FixtureLine($Child) {
+function Read-FixtureLine($Child,[int]$WaitMs=10000) {
   $read=$Child.StandardOutput.ReadLineAsync()
-  if(!$read.Wait(10000)){throw 'Native window timed out'}
+  if(!$read.Wait($WaitMs)){throw 'Native window timed out'}
+  if($null -eq $read.Result -and $Child.WaitForExit(2000)){throw "Native fixture stopped with code $($Child.ExitCode)"}
   return $read.Result
 }
 # Closing a preview must leave the encrypted file byte-for-byte unchanged.
@@ -31,11 +33,18 @@ try {
 } finally {if(!$p.HasExited){$p.Kill()};$p.Dispose()}
 Write-Host 'PASS DPAPI reopen, duplicate detection and canceled preview'
 foreach($replace in @($false,$true)){
-  $p=Start-FixtureWindow 'library'
+  $p=Start-FixtureWindow 'library' (-not $replace)
   try {
+    if(!$replace){
+      if((Read-FixtureLine $p 32000) -ne 'timer-masked'){throw 'Login display timeout failed'}
+      Write-Host 'PASS Native login masked after 20 seconds without copying'
+      if((Read-FixtureLine $p) -ne 'switch-masked'){throw 'Login window switch failed'}
+      Write-Host 'PASS Native login masked on window switch and remained masked on return'
+    }
     if((Read-FixtureLine $p) -ne 'clipboard-pending'){throw 'Masked login or copy action failed'}
     if(![Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')){throw 'Expected clipboard exclusion'}
     if(![Windows.Forms.Clipboard]::ContainsText()){throw 'Expected the synthetic copy to be available'}
+    if([Windows.Forms.Clipboard]::GetText() -cne ((Get-Content sample.csv -Tail 1) -split ',')[2]){throw 'Unexpected synthetic copy'}
     if($replace){
       [Windows.Forms.Clipboard]::SetText('later test copy')
       if(!$p.WaitForExit(5000) -or $p.ExitCode -or [Windows.Forms.Clipboard]::GetText() -ne 'later test copy'){throw 'Newer copy should survive'}

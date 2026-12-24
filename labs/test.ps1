@@ -15,27 +15,38 @@ $fixture=$fixture.Replace('catch(Exception){Console.WriteLine("error");}', 'catc
 $fixture=$fixture.Replace('if(view.ShowDialog()==DialogResult.OK)', 'PasswordFixture.Drive(view);if(view.ShowDialog()==DialogResult.OK)')
 Set-Content dist\Picker.cs $fixture
 Set-Content sample.json '{"Browser History":[{"url":"https://example.com/","title":"Site","time_usec":1700000000000000}]}'
-Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo-$([guid]::NewGuid().ToString('N'))"
-Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
-& $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs labs\PasswordFixture.cs
-if($LASTEXITCODE){throw 'Fixture compile failed'}
-(Get-Content "$folder\main.cjs" -Raw).Replace("then(boot).catch(()=>{dialog.showErrorBox","then(boot).catch(e=>{log(e.stack);dialog.showErrorBox") | Set-Content "$folder\main.cjs"
-(Get-Content "$folder\import.cjs" -Raw).Replace("const done=()=>{", "const done=code=>{require('node:fs').appendFileSync(process.env.LABS_LOG,'native closed '+code+'\n');") | Set-Content "$folder\import.cjs"
-Add-Content "$folder\main.cjs" ("`n"+(Get-Content labs\test.cjs -Raw))
-foreach($pass in @('1','2')){
-  $env:LABS_PASS=$pass
-  $proc=Start-Process "$dest\FoxEdge Labs.exe" -WorkingDirectory $PWD -PassThru
-  if(!$proc.WaitForExit(50000)){
-    if(Test-Path $env:LABS_LOG){Get-Content $env:LABS_LOG}
-    throw 'Timed out waiting for Labs'
-  }
-  Get-Content $env:LABS_LOG
-  if($proc.ExitCode -or (Get-Content $env:LABS_LOG -Tail 1) -ne 'PASS'){throw 'Browser fixture failed'}
-}
-if((Get-Content "$stable\sentinel.txt") -ne 'stable' -or (Get-ChildItem $stable).Count -ne 1){throw 'Stable profile changed'}
-Write-Host 'Stable profile untouched'
-
 try {
+  Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo-$([guid]::NewGuid().ToString('N'))"
+  Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
+  & $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs labs\PasswordFixture.cs
+  if($LASTEXITCODE){throw 'Fixture compile failed'}
+  (Get-Content "$folder\main.cjs" -Raw).Replace("then(boot).catch(()=>{dialog.showErrorBox","then(boot).catch(e=>{log(e.stack);dialog.showErrorBox") | Set-Content "$folder\main.cjs"
+  (Get-Content "$folder\import.cjs" -Raw).Replace("const done=()=>{", "const done=code=>{require('node:fs').appendFileSync(process.env.LABS_LOG,'native closed '+code+'\n');") | Set-Content "$folder\import.cjs"
+  Add-Content "$folder\main.cjs" ("`n"+(Get-Content labs\test.cjs -Raw))
+  function Show-CheckedLog {
+    if(Test-Path $env:LABS_LOG){
+      $lines=Get-Content -LiteralPath $env:LABS_LOG
+      if($lines -match 'private-demo-'){throw 'Synthetic password marker in browser log. Output withheld.'}
+      $lines
+    }
+  }
+  foreach($pass in @('1','2','3')){
+    $env:LABS_PASS=$pass
+    $before=if(Test-Path $env:LABS_LOG){(Get-Item $env:LABS_LOG).Length}else{0}
+    $proc=Start-Process "$dest\FoxEdge Labs.exe" -WorkingDirectory $PWD -PassThru
+    if(!$proc.WaitForExit(50000)){
+      Show-CheckedLog
+      throw 'Timed out waiting for Labs'
+    }
+    if($proc.ExitCode -or (Get-Item $env:LABS_LOG).Length -le $before -or (Get-Content $env:LABS_LOG -Tail 1) -ne 'PASS'){
+      Show-CheckedLog
+      throw 'Browser fixture failed'
+    }
+  }
+  Show-CheckedLog
+  if((Get-Content "$stable\sentinel.txt") -ne 'stable' -or (Get-ChildItem $stable).Count -ne 1){throw 'Stable profile changed'}
+  Write-Host 'Stable profile untouched'
+
   & ./labs/check-passwords.ps1 -AppDir $folder -LabProfile $lab
 }finally{
   Remove-Item -LiteralPath sample.csv -Force

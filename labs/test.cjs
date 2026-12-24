@@ -12,6 +12,54 @@ async function wait(check,message){
   }
   throw Error('Timeout: '+message);
 }
+async function checkReceivePanel(){
+  await dispatch('wallet');
+  await wait(()=>js('!document.querySelector("#walletCheck").disabled'),'wallet module');
+  await js('document.querySelector("#publicAddress").value="4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";document.querySelector("#walletCheck").click()');
+  assert.ok(await js('!document.querySelector("#walletResult").hidden && document.querySelector("#walletCode").width>100 && document.querySelector("#walletCopy").disabled'));
+  assert.equal(await js('document.querySelector("#walletCode").hidden'),true);
+  const resetWallet=()=>js('!document.querySelector("#walletText").value && !document.querySelector("#walletCode").width && document.querySelector("#walletCopy").disabled && !document.querySelector("#compared").checked && document.querySelector("#walletResult").hidden');
+  const sampleAddress=await js('document.querySelector("#publicAddress").value');
+  await js('document.querySelector("#compared").click()');
+  assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
+  assert.equal(await js('document.querySelector("#walletCode").hidden'),false);
+  // Reference 196x196 Monero QR decoded independently with ZBar to the exact
+  // public example. Compare every displayed grayscale pixel, including margins.
+  const raster=await js(`(()=>{
+    const c=document.querySelector("#walletCode");
+    if(c.width!==196||c.height!==196)return null;
+    const data=c.getContext("2d").getImageData(0,0,c.width,c.height).data;
+    const pixels=[];
+    for(let i=0;i<data.length;i+=4){
+      if(data[i]!==data[i+1]||data[i]!==data[i+2]||data[i+3]!==255)return null;
+      pixels.push(data[i]);
+    }
+    return pixels;
+  })()`);
+  assert.ok(raster);
+  assert.equal(require('node:crypto').createHash('sha256').update(Buffer.from(raster)).digest('hex'),
+    'f669f5fca451a2c5ad77a40b810b4356bfaa5029d0b916f98a437bd987775a6c');
+  log('PASS Windows QR pixels match independently decoded public XMR example');
+  await js('document.querySelector("#compared").click()');
+  assert.ok(await js('document.querySelector("#walletCode").hidden && document.querySelector("#walletCopy").disabled'));
+  await js('document.querySelector("#compared").click()');
+  await js('document.querySelector("#chain").value="BTC";document.querySelector("#chain").dispatchEvent(new Event("change"))');
+  assert.ok(await resetWallet());
+  assert.equal(await js('document.querySelector("#publicAddress").value.length'),0);
+  await js('document.querySelector("#chain").value="XMR";document.querySelector("#chain").dispatchEvent(new Event("change"))');
+  const prepareWallet=()=>js('document.querySelector("#publicAddress").value='+JSON.stringify(sampleAddress)+';document.querySelector("#walletCheck").click();document.querySelector("#compared").click()');
+  await prepareWallet();
+  assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
+  await js('document.querySelector("#publicAddress").value="";document.querySelector("#publicAddress").dispatchEvent(new Event("input"))');
+  assert.ok(await resetWallet());
+  await prepareWallet();
+  assert.equal(await js('document.querySelector("#walletText").value===document.querySelector("#publicAddress").value'),true);
+  log('Wallet network switch, address edit and copy gating passed');
+  await dispatch('back');
+  await wait(()=>js('!document.querySelector("#publicAddress").value && !document.querySelector("#walletText").value && !document.querySelector("#walletCode").width'),'wallet cleared');
+  assert.ok(await resetWallet());
+  log('Wallet QR, copy confirmation and panel cleanup passed');
+}
 async function test(){
   const server=http.createServer((req,res)=>{
     if(req.url==='/set')res.setHeader('Set-Cookie','demo=ok; Max-Age=3600; Path=/; HttpOnly; SameSite=Lax');
@@ -27,6 +75,26 @@ async function test(){
   await wait(async()=>await homeJS('document.querySelectorAll("a.tile").length')===(process.env.LABS_PASS==='1'?4:5),'shortcuts');
   assert.ok(popup,'resume extension');
   log('Chromium '+process.versions.chrome+' / Electron '+process.versions.electron);
+  if(process.env.LABS_PASS==='3'){
+    assert.equal(panel,'');
+    assert.equal(locked,false);
+    assert.ok(fs.existsSync(optout));
+    assert.equal(visits.length,0);
+    await dispatch('privacy');
+    await wait(()=>js('!document.querySelector("#privacy").hidden && !document.querySelector("#record").checked'),'history still off');
+    await dispatch('back');
+    await dispatch('newLink',local+'/after-restart');
+    await wait(()=>active.url===local+'/after-restart'&&active.view&&!active.view.webContents.isLoading(),'visit after restart');
+    assert.equal(await active.view.webContents.executeJavaScript('document.title'),'Test link');
+    await dispatch('close');
+    assert.equal(closed.length,0);
+    assert.equal(visits.length,0);
+    assert.equal(locked,false);
+    assert.equal(fs.existsSync(historyFile),false);
+    assert.equal(fs.existsSync(historyFile+'.tmp'),false);
+    log('PASS History opt-out survived restart, new visit and close without new history or restore entries');
+    return finish();
+  }
   if(process.env.LABS_PASS==='1'){
     await wait(()=>wiz('querySelectorAll(".option").length===3'),'first run');
     if(storeBuild)win.setContentSize(1440,900);
@@ -99,34 +167,21 @@ async function test(){
   await dispatch('prevTab');assert.equal(active.url,local+'/set');
   await dispatch('close');await dispatch('restore');
   await wait(()=>active.url===local+'/set'&&active.view&&!active.view.webContents.isLoading(),'reopened tab');
-  await dispatch('wallet');
-  await wait(()=>js('!document.querySelector("#walletCheck").disabled'),'wallet module');
-  await js('document.querySelector("#publicAddress").value="4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge";document.querySelector("#walletCheck").click()');
-  assert.ok(await js('!document.querySelector("#walletResult").hidden && document.querySelector("#walletCode").width>100 && document.querySelector("#walletCopy").disabled'));
-  assert.equal(await js('document.querySelector("#walletCode").hidden'),true);
-  const resetWallet=()=>js('!document.querySelector("#walletText").value && !document.querySelector("#walletCode").width && document.querySelector("#walletCopy").disabled && !document.querySelector("#compared").checked && document.querySelector("#walletResult").hidden');
-  const sampleAddress=await js('document.querySelector("#publicAddress").value');
-  await js('document.querySelector("#compared").click()');
-  assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
-  assert.equal(await js('document.querySelector("#walletCode").hidden'),false);
-  await js('document.querySelector("#compared").click()');
-  assert.ok(await js('document.querySelector("#walletCode").hidden && document.querySelector("#walletCopy").disabled'));
-  await js('document.querySelector("#compared").click()');
-  await js('document.querySelector("#chain").value="BTC";document.querySelector("#chain").dispatchEvent(new Event("change"))');
-  assert.ok(await resetWallet());
-  assert.equal(await js('document.querySelector("#publicAddress").value.length'),0);
-  await js('document.querySelector("#chain").value="XMR";document.querySelector("#chain").dispatchEvent(new Event("change"))');
-  const prepareWallet=()=>js('document.querySelector("#publicAddress").value='+JSON.stringify(sampleAddress)+';document.querySelector("#walletCheck").click();document.querySelector("#compared").click()');
-  await prepareWallet();
-  assert.equal(await js('document.querySelector("#walletCopy").disabled'),false);
-  await js('document.querySelector("#publicAddress").value="";document.querySelector("#publicAddress").dispatchEvent(new Event("input"))');
-  assert.ok(await resetWallet());
-  await prepareWallet();
-  assert.equal(await js('document.querySelector("#walletText").value===document.querySelector("#publicAddress").value'),true);
-  log('Wallet network switch, address edit and copy gating passed');
-  await dispatch('back');
-  await wait(()=>js('!document.querySelector("#publicAddress").value && !document.querySelector("#walletText").value && !document.querySelector("#walletCode").width'),'wallet cleared');
-  log('Wallet QR, copy confirmation and panel cleanup passed');
+  const page=active.view.webContents, shell=win.webContents.session;
+  const online=()=>page.executeJavaScript('fetch("/control",{cache:"no-store"}).then(r=>r.ok,()=>false)');
+  await wait(online,'loopback control before offline mode');
+  try{
+    shell.enableNetworkEmulation({offline:true});
+    sites.enableNetworkEmulation({offline:true});
+    await wait(async()=>!(await online()),'offline loopback control');
+    await checkReceivePanel();
+    assert.equal(await online(),false);
+  }finally{
+    sites.disableNetworkEmulation();
+    shell.disableNetworkEmulation();
+  }
+  await wait(online,'loopback control after offline mode');
+  log('PASS First wallet open, validation and QR with both sessions in offline emulation');
   await dispatch('resume');
   await wait(()=>active.view.webContents.executeJavaScript('document.querySelector("#status")?.textContent.includes("Play a regular")'),'Resume UI');
   assert.equal(await dispatch('address','example.onion'),false);
@@ -159,11 +214,14 @@ async function test(){
     log('Persistent cookie, cookie clearing, history clearing and opt-out passed');
   }
   log('Shortcut, tab switch, reopen, Ctrl+H, site isolation, Resume page and navigation restrictions passed');
-  server.close();
-  session.defaultSession.flushStorageData();
-  await sleep(600);
-  log('PASS');
-  win.close();
+  await finish();
+  async function finish(){
+    server.close();
+    session.defaultSession.flushStorageData();
+    await sleep(600);
+    log('PASS');
+    win.close();
+  }
 }
 process.on('uncaughtException',e=>{log('ERROR '+e.stack);app.exit(1)});
 process.on('unhandledRejection',e=>{log('ERROR '+e.stack);app.exit(1)});
