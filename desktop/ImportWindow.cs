@@ -126,7 +126,7 @@ internal sealed class ImportWindow : Form {
         open.Enabled=remove.Enabled=Selected!=null;
         view.Visible=current==Kind.Passwords;
         view.Enabled=Selected!=null;
-        open.Left=view.Visible?view.Left-open.Width-10:view.Right-open.Width;
+        open.Left=current==Kind.Passwords?view.Left-open.Width-10:view.Right-open.Width;
     }
     void Visit(){
         if(Selected==null)return;
@@ -145,15 +145,23 @@ internal sealed class ImportWindow : Form {
             var notes=new TextBox{ReadOnly=true,BackColor=panel,ForeColor=muted,Multiline=true,ScrollBars=ScrollBars.Vertical,ShortcutsEnabled=false};
             var reveal=Make("Show for 20 seconds",()=>{secret.Text=i.Password;notes.Text=i.Note;timer.Stop();timer.Start();},true);
             var done=Make("Done",box.Close,false);
-            var warning=new Label{Text="Only reveal a password in private. Nothing is filled into the website.",ForeColor=muted};
+            var warning=new Label{Text="Copy closes this window. Other apps may read the clipboard.",ForeColor=muted};
+            var copy=Make("Copy for 20 seconds",()=>{
+                if(!LoginClipboard.Copy(i.Password)){
+                    MessageBox.Show(box,"Clipboard unavailable. Please try again.","FoxEdge");
+                    return;
+                }
+                box.DialogResult=DialogResult.OK;
+            },false);
             site.SetBounds(20,18,530,26);account.SetBounds(20,50,530,28);secret.SetBounds(20,85,530,28);
             notes.SetBounds(20,119,530,64);warning.SetBounds(20,192,530,32);
             reveal.SetBounds(20,232,204,36);done.SetBounds(443,232,107,36);
-            box.Controls.AddRange(new Control[]{site,account,secret,notes,warning,reveal,done});
+            copy.SetBounds(232,232,200,36);
+            box.Controls.AddRange(new Control[]{site,account,secret,notes,warning,reveal,copy,done});
             box.CancelButton=done;
             Action hide=()=>{timer.Stop();secret.Text="••••••••";notes.Clear();};
             box.Deactivate+=delegate{hide();};timer.Tick+=delegate{hide();};
-            box.ShowDialog(this);
+            if(box.ShowDialog(this)==DialogResult.OK)DialogResult=DialogResult.Cancel;
         }
     }
     void RemoveItem(){
@@ -191,5 +199,52 @@ internal sealed class ImportWindow : Form {
             Switch(batch.Type);
             if(batch.Type==Kind.Passwords)MessageBox.Show(this,"Check your saved logins, then delete the unencrypted CSV and its copy in the Recycle Bin. FoxEdge never removes your original file.","Import complete");
         }
+    }
+}
+
+// Invoked only by the explicit Copy password button. Never read clipboard contents.
+internal static class LoginClipboard {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern uint GetClipboardSequenceNumber();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool OpenClipboard(IntPtr owner);
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool EmptyClipboard();
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool CloseClipboard();
+
+    const string Exclude="ExcludeClipboardContentFromMonitorProcessing";
+    static readonly Timer expiry=new Timer();
+    static uint sequence;
+    static int attempts;
+    static LoginClipboard(){
+        expiry.Tick+=delegate{Expire();};
+        Application.ApplicationExit+=delegate{Expire();};
+    }
+    internal static DataObject Package(string password){
+        var data=new DataObject();
+        data.SetData(Exclude,false,new MemoryStream(new byte[4]));
+        data.SetData(DataFormats.UnicodeText,false,password);
+        return data;
+    }
+    internal static bool Copy(string password){
+        try {
+            Clipboard.SetDataObject(Package(password),true,4,40);
+            sequence=GetClipboardSequenceNumber();
+            expiry.Stop();attempts=0;
+            expiry.Interval=20000;expiry.Start();
+            return true;
+        } catch(System.Runtime.InteropServices.ExternalException){return false;}
+    }
+    internal static void Expire(){
+        expiry.Stop();
+        if(sequence==0)return;
+        if(OpenClipboard(IntPtr.Zero)){
+            try{
+                // Test under the same clipboard lock, so a later copy stays intact.
+                if(GetClipboardSequenceNumber()!=sequence || EmptyClipboard()){sequence=0;return;}
+            }finally{CloseClipboard();}
+        }
+        if(++attempts<12){expiry.Interval=500;expiry.Start();}
     }
 }

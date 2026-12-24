@@ -27,6 +27,22 @@ internal sealed partial class Browser {
         Require(logins.Items.Count==1 && logins.Invalid==2 && logins.Conflicts==1,"CSV validation");
         var entry=logins.Items.Single();
         Require(entry.Note=="two\r\nlines" && entry.Password==" test, \"value\" " && entry.Url=="https://demo.example","CSV fidelity");
+        var package=LoginClipboard.Package(entry.Password);
+        Require(package.GetDataPresent("ExcludeClipboardContentFromMonitorProcessing",false) &&
+            (string)package.GetData(System.Windows.Forms.DataFormats.UnicodeText,false)==entry.Password,"Clipboard package");
+        // Only exercise the system clipboard on the disposable hosted Windows runner.
+        if(Environment.GetEnvironmentVariable("GITHUB_ACTIONS")=="true" &&
+            Environment.GetEnvironmentVariable("RUNNER_ENVIRONMENT")=="github-hosted"){
+            Require(LoginClipboard.Copy(entry.Password),"Copy sample");
+            Require(System.Windows.Forms.Clipboard.ContainsData("ExcludeClipboardContentFromMonitorProcessing"),"Clipboard history opt-out");
+            LoginClipboard.Expire();
+            Require(!System.Windows.Forms.Clipboard.ContainsText(),"Timed clear");
+            Require(LoginClipboard.Copy(entry.Password),"Copy sample again");
+            System.Windows.Forms.Clipboard.SetText("later copy");
+            LoginClipboard.Expire();
+            Require(System.Windows.Forms.Clipboard.GetText()=="later copy","Keep newer copy");
+            Note("Clipboard exclusions, expiry and replacement passed");
+        }
         items.Add(entry);
         Require(ChromeImport.Parse(csv,items).Duplicates==1,"Duplicate account");
         File.WriteAllText(csv,"url,username,password\nhttps://example.org,test,\"broken");

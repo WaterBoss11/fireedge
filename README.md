@@ -6,7 +6,7 @@ I wanted a black new tab with just my shortcuts and a search box. I also wanted 
 
 Run **FoxEdge-Setup.exe** once. It opens FoxEdge and adds **FoxEdge Desktop** to Start. No Developer mode, folder picker or admin access required.
 
-**Updating from 1.2.0?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
+**Updating from 1.2.x?** Close FoxEdge first, then run the same download. It keeps your shortcuts and saved video times. Updates are manual.
 
 ![FoxEdge new tab with Google search and four shortcuts on a black background](docs/new-tab.png)
 
@@ -21,6 +21,7 @@ You'll need 64-bit Windows 10 or 11, .NET Framework 4.8 and the [Microsoft WebVi
 | New or close tab | Ctrl+T or Ctrl+W |
 | Switch tabs | Ctrl+Tab |
 | Search Google or open a URL | Ctrl+L |
+| Import from Chrome or find a saved item | Ctrl+Shift+I |
 | Downloads | Ctrl+J |
 | Last unfinished video | Ctrl+Shift+Y |
 | Return home | Alt+Home |
@@ -54,6 +55,24 @@ To uninstall the extension, remove FoxEdge from `edge://extensions` before delet
 
 </details>
 
+## Bring your Chrome data over
+
+Click the folder next to the orange play button, or press **Ctrl+Shift+I**. Select **Choose file**, pick one export and review the counts. Click **Yes** to save. Repeat for each file.
+
+| What to bring | Where to find it |
+| --- | --- |
+| Websites, usernames, passwords and notes | [Google Password Manager](https://support.google.com/chrome/answer/13068232) → Settings → Export passwords. Choose the CSV. |
+| Bookmarks with folder names | [Chrome Bookmark Manager](https://support.google.com/chrome/answer/96816) → menu → Export bookmarks. Choose the HTML file. |
+| Browsing history | [Google Takeout](https://takeout.google.com/) → Chrome → History. Unzip the archive and select the JSON file with a `Browser History` list. |
+
+**A password CSV is plaintext.** Keep it in a private local folder, away from cloud sync. Never send it to anyone. Once you've checked your logins in FoxEdge, delete the CSV and remove its copy from the Recycle Bin.
+
+Open the same panel to search, open a site or remove an entry. Select **View login** to reveal one password and its notes for 20 seconds. **Copy for 20 seconds** closes the panel so you can paste. FoxEdge requests exclusion from Windows clipboard history and cloud sync, then tries to clear that copy after 20 seconds. Other apps can still read the clipboard, and a crash can leave the password there. FoxEdge never fills a page automatically. It keeps existing entries when you repeat an import. For a changed password, remove the old entry and import the updated export again.
+
+FoxEdge reads only the files you choose. It accepts HTTP and HTTPS sites, skips unsupported rows and keeps the first login per site and username. Limits are 16 MB per CSV, 64 MB per HTML or JSON file and 100,000 items total. Cookies, active sessions, passkeys, cards, address autofill and extensions stay in Chrome. You'll need to sign in again.
+
+The saved library is in `%LOCALAPPDATA%\FoxEdge\DesktopProfile\ChromeImports.dpapi`. FoxEdge uses [Windows data protection](https://learn.microsoft.com/en-us/dotnet/standard/security/how-to-use-data-protection) for your current account. Anyone using your unlocked account can view your logins. Encryption on disk cannot protect against malware running as you. The importer never uploads your files.
+
 ## New tab
 
 Type a web address to go straight there, or press Enter on a search to send it to Google. Right-click a shortcut to edit or remove it. The sliders in the bottom right let you change the font, switch off the glow, reorder your shortcuts or hide the whole row.
@@ -77,7 +96,7 @@ Resume runs on `www.youtube.com`. It stores the video ID, playback position, pau
 
 The [desktop app](desktop) uses the same [new tab](newtab) and [playback code](resume) as the original extensions. To build on Windows x64 with Node.js 24, run `node desktop/build.cjs --smoke`. It downloads a pinned WebView2 SDK from NuGet, checks its SHA-256 digest and compiles with the .NET Framework compiler. The installer and checksum land in `dist/standalone`.
 
-The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from the [original 1.2.0 installer](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
+The smoke test uses a temporary profile and a local media fixture. It exercises setup, shortcuts, tabs, navigation, Downloads and video recovery across two app launches. Add `--upgrade-from path/to/FoxEdge-Setup.exe` to test an upgrade from [1.2.0](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.0) or [1.2.1](https://github.com/WaterBoss11/fireedge/releases/tag/v1.2.1). The test checks the old installer's checksum before running it. A regular build skips the browser test if you omit `--smoke`.
 
 Run the offline tests with Node.js 24 from the repository root.
 

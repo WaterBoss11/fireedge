@@ -33,6 +33,7 @@ internal static class ChromeImport {
         internal readonly List<Item> Items = new List<Item>();
         internal int Invalid, Duplicates, Conflicts;
         internal Kind Type;
+        int size;
         readonly Dictionary<string,Item> known;
         internal Batch(Kind type, IEnumerable<Item> existing) {
             Type=type;
@@ -48,14 +49,18 @@ internal static class ChromeImport {
             }
             i.Type=Type;
             i.Url=Type==Kind.Passwords?uri.GetLeftPart(UriPartial.Authority):uri.AbsoluteUri;
-            if(String.IsNullOrWhiteSpace(i.Title)) i.Title=uri.IdnHost;
+            try{
+                string host=uri.IdnHost;
+                if(String.IsNullOrWhiteSpace(i.Title)) i.Title=host;
+            }catch(UriFormatException){Invalid++;return;}
             Item old;
             if(known.TryGetValue(i.Key,out old)){
                 if(old.Password!=i.Password || old.Note!=i.Note) Conflicts++;
                 else Duplicates++;
                 return;
             }
-            if(known.Count>=100000) throw new InvalidDataException();
+            size+=i.Url.Length+i.Title.Length+(i.Password??"").Length+(i.Note??"").Length+(i.User??"").Length;
+            if(known.Count>=100000 || size>48*MiB) throw new InvalidDataException();
             known.Add(i.Key,i);
             Items.Add(i);
         }
