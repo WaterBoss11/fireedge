@@ -2,13 +2,13 @@
 
 ## Check where the installer came from
 
-Use the version of GitHub CLI that includes `gh attestation verify`. From the extracted Windows candidate folder, run this command with the commit from the trusted build run.
+Download **FoxEdge-Setup.exe** from the [latest release](https://github.com/WaterBoss11/fireedge/releases/latest). Open PowerShell in the download folder and run this command with GitHub CLI.
 
 ```powershell
-gh attestation verify FoxEdge-Setup.exe --repo WaterBoss11/fireedge --signer-workflow WaterBoss11/fireedge/.github/workflows/windows.yml --source-digest <commit-sha> --deny-self-hosted-runners
+gh attestation verify FoxEdge-Setup.exe --repo WaterBoss11/fireedge --signer-workflow WaterBoss11/fireedge/.github/workflows/windows.yml --deny-self-hosted-runners
 ```
 
-Replace `<commit-sha>` with the full Git commit ID. The **FoxEdge-1.4.1-with-provenance** artifact includes the matching verification bundle. To use that copy, add `--bundle FoxEdge-Setup.exe.sigstore.jsonl`. The workflow verifies both the bundle and the attestation on GitHub before packaging them.
+For [1.4.2](https://github.com/WaterBoss11/fireedge/releases/tag/v1.4.2), add `--source-digest fe435489269ab33720156106cb71c0cbba77ad3f` to require the [tested commit](https://github.com/WaterBoss11/fireedge/actions/runs/51580160453). You can also download **FoxEdge-Setup.exe.sigstore.jsonl** from the same release and add `--bundle FoxEdge-Setup.exe.sigstore.jsonl` to check the bundled attestation. The release workflow verifies both copies before publishing.
 
 This check links the exact installer to its source and build workflow. It does not establish a Windows publisher identity or evaluate the safety of the program.
 

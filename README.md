@@ -130,7 +130,7 @@ The [Windows privacy test](https://github.com/WaterBoss11/fireedge/actions/runs/
 
 ## Build verification
 
-[Check the GitHub build record and Windows publisher status](desktop/SIGNING.md). The GitHub record covers the specific test installer produced by that run. Windows publisher signing requires a trusted certificate.
+[Check the GitHub build record and Windows publisher status](desktop/SIGNING.md). The [1.4.2 build record](https://github.com/WaterBoss11/fireedge/attestations/86337714) covers the exact installer on the release page. Windows publisher signing requires a trusted certificate.
 
 ## Working on it
 
