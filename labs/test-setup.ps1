@@ -94,7 +94,16 @@ for($i=0;$i -lt 80;$i++){
     Start-Sleep -Milliseconds 200
 }
 if(!$dialog){throw 'Tor launcher did not open a separate native dialog'}
-if(!$dialog.CloseMainWindow() -or !$dialog.WaitForExit(10000) -or $dialog.ExitCode -ne 0){throw 'Could not cancel Tor launcher'}
+# The shortcut ran through Explorer. Acquire the process handle before asking
+# the window to close so its exit status remains observable after termination.
+try {
+    if($dialog.SafeHandle.IsInvalid){throw 'Missing launcher process handle'}
+    if(!$dialog.WaitForInputIdle(10000)){throw 'Tor dialog did not become idle'}
+    if(!$dialog.CloseMainWindow()){throw 'Tor launcher rejected window close'}
+    if(!$dialog.WaitForExit(10000)){throw 'Tor launcher did not exit after cancel'}
+    if($null -eq $dialog.ExitCode){throw 'Missing Tor launcher exit code'}
+    if($dialog.ExitCode -ne 0){throw "Tor launcher returned $($dialog.ExitCode)"}
+} finally {$dialog.Dispose()}
 Assert-NoBrowser
 if((Get-LabsSnapshot) -cne $snapshot){throw 'Normal profile changed during Tor launcher check'}
 Write-Host 'PASS Separate Tor launcher, extra argument rejection, cancel without normal browser or profile changes'
