@@ -23,6 +23,7 @@ internal static class PasswordFixture {
                 var elapsed=new System.Diagnostics.Stopwatch();
                 Form other=null;
                 bool deactivated=false;
+                long copyStarted=0;
                 // Close a revealed login without copying, then reopen it in
                 // the same library process. Repeat after a process restart.
                 const string sentinel="unchanged fixture clipboard";
@@ -85,6 +86,7 @@ internal static class PasswordFixture {
                         tick.Stop();
                         if(!visible)Environment.Exit(33);
                         if(Clipboard.GetText()!=sentinel)Environment.Exit(44);
+                        copyStarted=System.Diagnostics.Stopwatch.GetTimestamp();
                         dialog.Controls.OfType<Button>().Single(b=>b.Text.StartsWith("Copy for")).PerformClick();
                     }
                 };
@@ -95,6 +97,8 @@ internal static class PasswordFixture {
                 tick.Start();
                 view.PerformClick();
                 tick.Dispose();
+                if(copyStarted==0 || !LoginClipboard.Pending)Environment.Exit(46);
+                Console.WriteLine("copy-start "+copyStarted);
             }));
         };
     }

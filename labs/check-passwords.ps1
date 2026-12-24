@@ -58,6 +58,9 @@ foreach($replace in @($false,$true)){
       if((Read-FixtureLine $p) -ne 'switch-masked'){throw 'Login window switch failed'}
       Write-Host 'PASS Native login masked on window switch and remained masked on return'
     }
+    $stamp=[regex]::Match((Read-FixtureLine $p),'^copy-start ([0-9]+)$')
+    if(!$stamp.Success){throw 'Missing native copy timestamp'}
+    $copyStart=[long]$stamp.Groups[1].Value
     if((Read-FixtureLine $p) -ne 'clipboard-pending'){throw 'Masked login or copy action failed'}
     if(![Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')){throw 'Expected clipboard exclusion'}
     if(![Windows.Forms.Clipboard]::ContainsText()){throw 'Expected the synthetic copy to be available'}
@@ -67,8 +70,21 @@ foreach($replace in @($false,$true)){
       if(!$p.WaitForExit(5000) -or $p.ExitCode -or [Windows.Forms.Clipboard]::GetText() -ne 'later test copy'){throw 'Newer copy should survive'}
       [Windows.Forms.Clipboard]::Clear()
     }else{
-      if($p.WaitForExit(17000) -or ![Windows.Forms.Clipboard]::ContainsText()){throw 'Clipboard timeout was too early'}
-      if(!$p.WaitForExit(12000) -or $p.ExitCode -or [Windows.Forms.Clipboard]::ContainsText()){throw 'Expected clipboard cleanup after the login window closed'}
+      # Measure from the native Copy click, including time in the checks above.
+      # Windows Stopwatch uses the same monotonic clock in both processes.
+      $expected=((Get-Content sample.csv -Tail 1) -split ',')[2]
+      do {
+        $elapsed=[Diagnostics.Stopwatch]::GetElapsedTime($copyStart).TotalMilliseconds
+        if($elapsed -gt 29000){throw 'Missed clipboard expiry observation window'}
+        if($p.HasExited -or [Windows.Forms.Clipboard]::GetText() -cne $expected){throw "Synthetic copy unavailable at $elapsed ms"}
+        if($elapsed -ge 17000){break}
+        Start-Sleep -Milliseconds 200
+      } while($true)
+      $remaining=[int][math]::Floor(29000-$elapsed)
+      if(!$p.WaitForExit($remaining) -or $p.ExitCode -or [Windows.Forms.Clipboard]::ContainsText()){throw 'Expected clipboard cleanup after the login window closed'}
+      $finished=[Diagnostics.Stopwatch]::GetElapsedTime($copyStart).TotalMilliseconds
+      if($finished -lt 19800 -or $finished -gt 29000){throw "Unexpected copy timer duration $finished ms"}
+      Write-Host "PASS Synthetic copy available at $([int]$elapsed) ms and cleared by $([int]$finished) ms"
     }
   }finally{if(!$p.HasExited){$p.Kill()};$p.Dispose()}
 }
