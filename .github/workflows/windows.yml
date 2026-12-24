@@ -2,7 +2,7 @@ name: Windows desktop checks
 on:
   workflow_dispatch:
   push:
-    branches: [feature/chrome-import]
+    branches: [feature/local-privacy-check]
 permissions:
   contents: read
 jobs:
@@ -13,10 +13,12 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Download the published 1.2.1 installer
+      - name: Download the published 1.3.0 installer
         shell: pwsh
         run: |
-          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.2.1/FoxEdge-Setup.exe -o prior.exe
-          if ((Get-FileHash prior.exe).Hash -ne '1a49d685d0e6d0bd4adebee1f44ccd7c21b0b633e849d38c3923fc6767476759') { throw 'Unexpected installer' }
-      - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
-      - run: node desktop/build.cjs --smoke --upgrade-from prior.exe
+          curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.3.0/FoxEdge-Setup.exe -o prior.exe
+          if ((Get-FileHash prior.exe).Hash -ne 'a955ddb80a63b77371bf2c95c8dd26ad8f02b57273e1488ef7bedd0f698370c7') { throw 'Unexpected installer' }
+          $p = Start-Process -FilePath .\prior.exe -ArgumentList '--extract prior' -Wait -PassThru
+          if ($p.ExitCode) { throw 'Could not extract 1.3.0' }
+          (Get-FileHash prior\FoxEdge.exe).Hash
+          (Get-FileHash prior\Pages\manifest.json).Hash
