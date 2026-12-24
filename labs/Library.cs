@@ -39,6 +39,7 @@ static class Library {
             using(var lease=new FileStream(file+".lock",FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)){
                 var all=ChromeImport.Load(file);
                 if(args.Length==1 && args[0]=="library"){
+                    LoginClipboard.Standalone=true;
                     using(var view=new ImportWindow(file,all)) {
                         if(view.ShowDialog()==DialogResult.OK) Console.WriteLine(view.Destination);
                     }
@@ -79,5 +80,12 @@ static class Library {
             }
             return 0;
         }catch(Exception){return 1;}
+        finally{
+            if(LoginClipboard.Pending){
+                try{Console.WriteLine("clipboard-pending");}
+                catch(IOException){} // The main window may already have closed.
+                finally{LoginClipboard.FinishStandalone();}
+            }
+        }
     }
 }

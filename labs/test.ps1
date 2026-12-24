@@ -12,11 +12,12 @@ $fixture=Get-Content labs\Library.cs -Raw
 $fixture=$fixture.Replace('if(choose.ShowDialog()!=DialogResult.OK)','choose.FileName=Path.Combine(Environment.GetEnvironmentVariable("LABS_FIXTURES"),k==Kind.Passwords?"sample.csv":k==Kind.History?"sample.json":"sample.html");if(String.IsNullOrEmpty(choose.FileName))')
 $env:LABS_FIXTURES=$PWD.Path
 $fixture=$fixture.Replace('catch(Exception){Console.WriteLine("error");}', 'catch(Exception ex){File.AppendAllText(Environment.GetEnvironmentVariable("LABS_LOG"),ex.ToString());Console.WriteLine("error");}')
+$fixture=$fixture.Replace('if(view.ShowDialog()==DialogResult.OK)', 'PasswordFixture.Drive(view);if(view.ShowDialog()==DialogResult.OK)')
 Set-Content dist\Picker.cs $fixture
 Set-Content sample.json '{"Browser History":[{"url":"https://example.com/","title":"Site","time_usec":1700000000000000}]}'
-Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo"
+Set-Content sample.csv "url,username,password`nhttps://example.org,person,private-demo-$([guid]::NewGuid().ToString('N'))"
 Set-Content sample.html "<!DOCTYPE NETSCAPE-Bookmark-file-1>`n<DT><A HREF=`"https://example.org/`">Example</A>"
-& $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs
+& $compiler /target:winexe "/out:$folder\Library.exe" @common dist\Picker.cs labs\PasswordFixture.cs
 if($LASTEXITCODE){throw 'Fixture compile failed'}
 (Get-Content "$folder\main.cjs" -Raw).Replace("then(boot).catch(()=>{dialog.showErrorBox","then(boot).catch(e=>{log(e.stack);dialog.showErrorBox") | Set-Content "$folder\main.cjs"
 (Get-Content "$folder\import.cjs" -Raw).Replace("const done=()=>{", "const done=code=>{require('node:fs').appendFileSync(process.env.LABS_LOG,'native closed '+code+'\n');") | Set-Content "$folder\import.cjs"
@@ -33,3 +34,9 @@ foreach($pass in @('1','2')){
 }
 if((Get-Content "$stable\sentinel.txt") -ne 'stable' -or (Get-ChildItem $stable).Count -ne 1){throw 'Stable profile changed'}
 Write-Host 'Stable profile untouched'
+
+try {
+  & ./labs/check-passwords.ps1 -AppDir $folder -LabProfile $lab
+}finally{
+  Remove-Item -LiteralPath sample.csv -Force
+}

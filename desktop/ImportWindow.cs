@@ -216,10 +216,14 @@ internal static class LoginClipboard {
     const string Exclude="ExcludeClipboardContentFromMonitorProcessing";
     static readonly Timer expiry=new Timer();
     static uint sequence;
+    // Labs uses a short-lived helper. The stable browser keeps its message loop.
+    static readonly System.Diagnostics.Stopwatch lifetime=new System.Diagnostics.Stopwatch();
+    internal static bool Standalone {get;set;}
+    internal static bool Pending {get{return sequence!=0;}}
     static int attempts;
     static LoginClipboard(){
         expiry.Tick+=delegate{Expire();};
-        Application.ApplicationExit+=delegate{Expire();};
+        Application.ApplicationExit+=delegate{if(!Standalone)Expire();};
     }
     internal static DataObject Package(string password){
         var data=new DataObject();
@@ -232,19 +236,34 @@ internal static class LoginClipboard {
             Clipboard.SetDataObject(Package(password),true,4,40);
             sequence=GetClipboardSequenceNumber();
             expiry.Stop();attempts=0;
-            expiry.Interval=20000;expiry.Start();
+            lifetime.Restart();
+            if(sequence==0)return false;
+            if(!Standalone){expiry.Interval=20000;expiry.Start();}
             return true;
         } catch(System.Runtime.InteropServices.ExternalException){return false;}
     }
+    // Run after releasing the vault lock and disposing the native form. No password
+    // is passed back to Electron. A later clipboard change ends the wait early.
+    internal static void FinishStandalone(){
+        if(!Standalone || !Pending)return;
+        while(lifetime.ElapsedMilliseconds<20000){
+            if(GetClipboardSequenceNumber()!=sequence){sequence=0;return;}
+            System.Threading.Thread.Sleep(100);
+        }
+        for(int i=0;i<12 && !TryExpire();i++)System.Threading.Thread.Sleep(500);
+    }
     internal static void Expire(){
         expiry.Stop();
-        if(sequence==0)return;
+        if(!TryExpire() && ++attempts<12){expiry.Interval=500;expiry.Start();}
+    }
+    static bool TryExpire(){
+        if(sequence==0)return true;
         if(OpenClipboard(IntPtr.Zero)){
             try{
                 // Test under the same clipboard lock, so a later copy stays intact.
-                if(GetClipboardSequenceNumber()!=sequence || EmptyClipboard()){sequence=0;return;}
+                if(GetClipboardSequenceNumber()!=sequence || EmptyClipboard()){sequence=0;return true;}
             }finally{CloseClipboard();}
         }
-        if(++attempts<12){expiry.Interval=500;expiry.Start();}
+        return false;
     }
 }

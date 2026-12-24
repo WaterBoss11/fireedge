@@ -44,9 +44,15 @@ function show(mode){
   return new Promise((resolve,reject)=>{
     const child=modal=launch(mode);
     let text='';
-    child.stdout.setEncoding('utf8').on('data',s=>text+=s);
+    child.stdout.setEncoding('utf8').on('data',s=>{
+      text+=s;
+      if(mode==='library'&&text.trim()==='clipboard-pending'){
+        if(modal===child)modal=null;
+        resolve('');
+      }
+    });
     child.on('error',reject).on('close',code=>{
-      modal=null;
+      if(modal===child)modal=null;
       if(code)reject(new Error('Window unavailable'));
       else resolve(mode==='library'?text.trim():'');
     });
