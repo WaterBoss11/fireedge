@@ -68,6 +68,10 @@
       </section>
       <section class="card">
         <strong>On startup</strong>
+        <div id="torStartup" hidden>
+          <button data-do="torStartup">Start with Tor Browser only</button>
+          <p>Closes Labs after confirmation. Future launches show the Tor Browser launcher. Regular tabs stay closed and external links are discarded. You can switch back in the launcher.</p>
+        </div>
         <label><input id="restoreTabs" type="checkbox"> Offer to restore open tabs</label>
         <p id="restoreDetails">Keep up to 32 encrypted addresses without queries or fragments. Requires history. Only the selected tab loads at first.</p>
       </section>

@@ -1,12 +1,31 @@
 'use strict';
 const {app, BrowserWindow, WebContentsView, ipcMain, session, protocol, safeStorage, dialog, Menu} = require('electron');
 const fs=require('node:fs'), path=require('node:path');
-const {webAddress,destination,onionInput}=require('./newtab/address.js');
-const library=require('./import.cjs');
 app.enableSandbox();
 app.setName('FoxEdge Labs');
 const storeBuild=fs.existsSync(path.join(__dirname,'store-build.json'));
 const root=path.join(process.env.LOCALAPPDATA,storeBuild?'FoxEdge Labs Store':'FoxEdge Labs');
+const torStartup=path.join(root,'tor-start.on');
+// Decide before loading any ordinary session, URL arguments, keys or recovery
+// data. No error, canceled prompt or launcher output can enter normal startup.
+if(!storeBuild){
+  function unavailable(){
+    dialog.showErrorBox('FoxEdge Labs','Could not open the Tor Browser launcher. Regular browsing remains closed.');
+    app.exit(1);
+  }
+  try{
+    if(fs.lstatSync(torStartup,{throwIfNoEntry:false})){
+      const child=require('node:child_process').spawn(path.join(__dirname,'Library.exe'),['tor-start'],{
+        cwd:__dirname,stdio:'ignore',detached:true,windowsHide:false
+      });
+      child.once('error',unavailable);
+      child.once('spawn',()=>{child.unref();app.exit(0)});
+      return;
+    }
+  }catch{unavailable();return}
+}
+const {webAddress,destination,onionInput}=require('./newtab/address.js');
+const library=require('./import.cjs');
 const existing=!storeBuild&&fs.existsSync(path.join(process.env.LOCALAPPDATA,'FoxEdge','DesktopProfile'));
 fs.mkdirSync(path.join(root,'Profile'),{recursive:true});
 app.setPath('userData',path.join(root,'Profile'));
@@ -72,7 +91,9 @@ function launchLink(args){
 }
 const pendingLinks=[];
 let acceptingLinks=false;
+let switchingStartup=false;
 function receiveLink(value){
+  if(switchingStartup)return;
   const url=externalLink(value);
   if(!url)return;
   if(!acceptingLinks||panel==='welcome'){
@@ -260,6 +281,21 @@ async function dispatch(name,value){
         await require('electron').shell.openExternal('ms-settings:defaultapps?registeredAppUser=FoxEdge%20Labs');
       break;
     case 'getVisits':return visits;
+    case 'torStartup':{
+      if(storeBuild||panel!=='privacy'||switchingStartup)return;
+      const busy=()=>downloads.some(d=>!['completed','cancelled','interrupted'].includes(d.state));
+      if(busy())return false;
+      const answer=await dialog.showMessageBox(win,{type:'question',message:'Close Labs and start with Tor Browser only?',
+        detail:'Save your work first. Open tabs will close. On future launches, links from other apps will be discarded and saved tabs will stay closed. Use the launcher to switch back.',
+        buttons:['Cancel','Enable and close Labs'],defaultId:0,cancelId:0,noLink:true});
+      if(answer.response!==1||panel!=='privacy'||switchingStartup)return;
+      if(busy())return false;
+      fs.writeFileSync(torStartup,'1',{flag:'wx',flush:true});
+      switchingStartup=true;
+      pendingLinks.length=0;
+      setImmediate(()=>win?.close());
+      return true;
+    }
     case 'httpsOnly':
       if(panel!=='privacy'||typeof value!=='boolean')return;
       try{

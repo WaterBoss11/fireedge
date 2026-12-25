@@ -28,6 +28,16 @@ The first link opens after you finish or skip setup. Later links open in new tab
 
 ## Choosing a connection
 
+### Start with Tor Browser only
+
+In the standalone Windows test build, choose **Settings → On startup → Start with Tor Browser only**. Save your work before confirming. Labs closes and remembers the choice. The next launch opens the separate Tor Browser dialog before loading any regular tabs. Links sent by other apps are discarded. A canceled or failed launch never opens the destination in a regular tab.
+
+Select **Install & open** on the first launch. This download uses your ordinary connection. Wait for Tor Browser to connect before entering a destination there. For the most restrictive browsing settings choose **Safest** in Tor Browser itself. Some sites will break. The launcher leaves Tor Browser's settings and update controls alone.
+
+To switch back, choose **Restore regular startup** in the native dialog, confirm and start Labs again. Your original profile and any previously saved tabs stay on disk. This preference applies to this Labs installation only. Other browsers, earlier releases, an already running application and Windows itself keep their own connections.
+
+### Regular browsing
+
 **Outside Tor** in the toolbar means that the current window uses your usual network. It stays that way even when Tor Browser is open. Select the label or press **Ctrl+Shift+P** to open the separate launcher. You must enter your destination in Tor Browser after it connects. No FoxEdge address is handed off. Closing the launcher leaves the regular tab alone.
 
 For a separate start, close Labs and choose **FoxEdge Labs - Open Tor Browser** in Windows Start. This opens the native dialog without starting Chromium or offering to restore normal tabs. It does not close other running apps. The first install contacts the Tor Project directly, checks the release URL and version against the reviewed build, then verifies the downloaded file's SHA-256 before setup. That check is distinct from verifying the project's detached signature. If the version has moved on, the launcher refuses to install it. For an existing installation follow Tor Browser's own update prompts.
@@ -44,7 +54,9 @@ Regular browsing can use **Settings → Connections → Require HTTPS for new we
 | Permissions | Camera and microphone start blocked. HTTPS-only is optional | Tor Browser's own settings and security levels |
 | Updates | Signed updater locked on unsigned builds | Update inside Tor Browser |
 
-Do not sign in to an identifying account if you want to keep that identity separate. Do not add FoxEdge extensions to Tor Browser. The launcher does not protect the rest of Windows. The Tor profile may remain after uninstall. The automated Labs checks cover local routing decisions, the separate dialog and cancellation. They do not certify anonymity or measure live Tor circuits.
+Do not sign in to an identifying account if you want to keep that identity separate. Do not add FoxEdge extensions to Tor Browser. The launcher does not protect the rest of Windows. The Tor profile may remain after uninstall.
+
+The Labs checks cover local routing decisions, the separate dialog and cancellation. On a reviewed push to the test branch only, a `[tor-live]` commit marker also selects a disposable installation and the Tor Project's own connection check and onion homepage in the Windows install job. The test compares public addresses in memory, checks the final onion host, tests WebRTC availability locally and samples established TCP connections and the Windows DNS cache. No profile or IP address is uploaded in the test artifacts. A passing sample cannot establish that all network activity is private or certify anonymity on a different machine.
 
 Read the Tor Project's guidance on [using other browsers](https://support.torproject.org/tor-browser/security/using-tor-with-other-browsers/), [fingerprinting](https://support.torproject.org/tor-browser/features/fingerprinting-protections/), [identities](https://support.torproject.org/tor-browser/features/managing-identities/), [security levels](https://support.torproject.org/tor-browser/features/security-levels/) and [updates](https://support.torproject.org/tor-browser/getting-started/updating/).
 

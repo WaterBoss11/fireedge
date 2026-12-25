@@ -1,5 +1,5 @@
 # Disposable Windows CI only. No credentials, custom Tor configuration or browser automation ports.
-param([Parameter(Mandatory)][int]$WindowProcess)
+param([Parameter(Mandatory)][int]$WindowProcess,[switch]$Labs)
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true' -or $env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or
     $env:FOXEDGE_LIVE_TEST -ne '1') { throw 'Hosted test runner only' }
@@ -11,6 +11,12 @@ Add-Type 'using System; using System.Runtime.InteropServices; public class TestF
 $app = Get-Process -Id $WindowProcess
 $exe = $app.Path
 $tree = Join-Path (Resolve-Path .\dist).Path 'desktop-*\Preview Test\Tor Browser\Browser\firefox.exe'
+if($Labs){
+    if($env:GITHUB_REPOSITORY -ne 'WaterBoss11/fireedge' -or $env:GITHUB_REF -ne 'refs/heads/labs/signing-review' -or
+       $env:GITHUB_JOB -ne 'install' -or $env:GITHUB_EVENT_NAME -ne 'push'){throw 'Expected isolated Labs installer job'}
+    $tree=Join-Path $env:LOCALAPPDATA 'FoxEdge Labs\Tor Browser\Browser\firefox.exe'
+    if($exe -ne $tree -or !(Test-Path "$env:LOCALAPPDATA\FoxEdge Labs\tor-start.on")){throw 'Unexpected Labs component'}
+}
 if ($exe -notlike $tree -or $app.MainWindowTitle -notmatch 'Tor Browser') { throw 'Unexpected test window' }
 $handle = $app.MainWindowHandle
 $window = [Windows.Automation.AutomationElement]::FromHandle($handle)
@@ -22,6 +28,7 @@ $script:dns = 0
 $site = '2gzyxa5ihm7nsggfxnu52rck2vv4rvmdlkiu3zzui5du4xyclen53wid.onion'
 $torExe = Join-Path (Split-Path $exe) 'TorBrowser\Tor\tor.exe'
 function Measure-WindowTraffic {
+    if($Labs -and (Get-Process -Name 'FoxEdge Labs' -ErrorAction SilentlyContinue)){throw 'Ordinary Labs process running during live check'}
     # Count only sockets of this disposable installation. Never print remote endpoints.
     $b = @(Get-Process -Name firefox -ErrorAction SilentlyContinue | Where-Object Path -eq $exe | Select-Object -ExpandProperty Id)
     $t = @(Get-Process -Name tor -ErrorAction SilentlyContinue | Where-Object Path -eq $torExe | Select-Object -ExpandProperty Id)

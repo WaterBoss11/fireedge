@@ -5,6 +5,42 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const {Readable}=require('node:stream');
 const {sessionStore,siteOrigin,mediaAllowed}=require('./daily.cjs');
 const {candidate,updater,writeChecked,verify}=require('./updates.cjs');
+test('Tor-only launch discards arguments and never loads ordinary modules, even on errors',()=>{
+  const source=fs.readFileSync(path.join(__dirname,'main.cjs'),'utf8');
+  const run=require('node:vm').runInNewContext('(function(require,__dirname,process){'+source+'\n})');
+  for(const mode of ['start','read-error','spawn-error','missing']){
+    const events=[],loaded=[],exits=[],helper=[];
+    const modules={
+      'electron':{app:{enableSandbox(){},setName(){},exit:code=>exits.push(code)},dialog:{showErrorBox(){events.push('error')}}},
+      'node:fs':{existsSync:()=>false,lstatSync:flag=>{
+        assert.equal(path.basename(flag),'tor-start.on');
+        if(mode==='read-error')throw Error('unavailable');
+        return {};
+      }},
+      'node:path':path,
+      'node:child_process':{spawn:(exe,args,options)=>{
+        helper.push([path.basename(exe),...args]);
+        assert.equal(options.stdio,'ignore');
+        if(mode==='spawn-error')throw Error('failed');
+        const child=new (require('node:events').EventEmitter)();
+        child.unref=()=>{};
+        const once=child.once.bind(child);
+        child.once=(event,cb)=>{
+          once(event,cb);
+          if(event==='spawn')child.emit(mode==='missing'?'error':'spawn');
+        };
+        return child;
+      }}
+    };
+    run(name=>{loaded.push(name);return modules[name]},__dirname,{
+      env:{LOCALAPPDATA:__dirname},get argv(){throw Error('Unexpected URL access')}
+    });
+    assert.deepEqual(loaded,mode==='read-error'?['electron','node:fs','node:path']:Object.keys(modules));
+    assert.deepEqual(helper,mode==='read-error'?[]:[['Library.exe','tor-start']]);
+    assert.deepEqual(exits,[mode==='start'?0:1]);
+    assert.equal(events.length,mode==='start'?0:1);
+  }
+});
 test('Ordinary web requests reject onion targets before upgrades, including nested resource URLs',()=>{
   const {requestPolicy}=require('./daily.cjs');
   const source=fs.readFileSync(path.join(__dirname,'../newtab/address.js'),'utf8');

@@ -31,6 +31,8 @@ The receive-only panel checks a public address and generates a QR code locally. 
 
 ## Labs daily browsing tests
 
+The optional Tor Browser only startup setting stores a local preference. When enabled, the standalone Labs launcher skips opening regular tabs, ignores incoming web links and does not forward them to Tor Browser. Windows can still pass the original link to the process. Normal profile data stays on disk. First-time setup downloads the component through your ordinary connection. Tor Browser manages its own connections and updates separately.
+
 Tab recovery is optional. It saves up to 32 recent open web addresses and the selected position using Windows data protection, without queries, fragments, titles or page contents. Address paths may contain identifying information. Closing the browser keeps the snapshot. Disabling recovery, pausing history, clearing recent visits or choosing Discard removes it. Selecting Restore contacts the active site and loads the others when selected.
 
 Camera and microphone access starts blocked. An explicit choice in Settings allows the current top-level page to request a device. A permitted page can keep using it in the background. Stop access in Settings, reload or close the tab to end access. Permission choices stay in memory.

@@ -20,7 +20,7 @@ static class Library {
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         // Reject any URL or extra argument before opening the profile or import pipe.
-        if(args.Length!=1 || (args[0]!="tor" && args[0]!="library" && args[0]!="wizard"))return 2;
+        if(args.Length!=1 || (args[0]!="tor" && args[0]!="tor-start" && args[0]!="library" && args[0]!="wizard"))return 2;
 #if STORE
         const string directory="FoxEdge Labs Store";
 #else
@@ -29,8 +29,9 @@ static class Library {
         string root=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),directory);
         Directory.CreateDirectory(root);
 #if !STORE
-        if(args.Length==1 && args[0]=="tor"){
+        if(args[0]=="tor" || args[0]=="tor-start"){
             using(var window=new TorWindow(root)){
+                if(args[0]=="tor-start")AddStartupControls(window,root);
                 window.ShowInTaskbar=true;
                 window.StartPosition=FormStartPosition.CenterScreen;
                 window.ShowDialog();
@@ -38,7 +39,7 @@ static class Library {
             return 0;
         }
 #else
-        if(args[0]=="tor")return 2;
+        if(args[0]=="tor" || args[0]=="tor-start")return 2;
 #endif
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
@@ -96,4 +97,30 @@ static class Library {
             }
         }
     }
+#if !STORE
+    static void AddStartupControls(TorWindow window,string root){
+        window.Text="FoxEdge Labs / Tor Browser only";
+        int top=window.ClientSize.Height;
+        window.ClientSize=new System.Drawing.Size(window.ClientSize.Width,top+100);
+        var note=new Label{Text="Regular tabs stay closed. Links sent by other apps are discarded."};
+        note.SetBounds(24,top,470,43);
+        window.Controls.Add(note);
+        var reset=new Button{Text="Restore regular startup...",FlatStyle=FlatStyle.Flat};
+        reset.SetBounds(24,top+45,250,36);
+        window.Controls.Add(reset);
+        // Do not reset while setup is busy.
+        foreach(Control control in window.Controls){
+            var action=control as Button;
+            if(action==null || action==reset || action==window.CancelButton)continue;
+            action.EnabledChanged+=delegate{reset.Enabled=action.Enabled;};
+        }
+        reset.Click+=delegate{
+            if(MessageBox.Show(window,"The next launch can open websites over your normal connection. Switch back and close this dialog?",
+                "Restore regular startup",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return;
+            try{File.Delete(Path.Combine(root,"tor-start.on"));}
+            catch(Exception){MessageBox.Show(window,"Could not restore regular startup. This window will stay open.");return;}
+            window.Close();
+        };
+    }
+#endif
 }

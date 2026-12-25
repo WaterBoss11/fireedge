@@ -32,6 +32,7 @@ function toast(text){
 async function call(key,arg){
   try{
     const result=await fox.call(key,arg);
+    if(key==='torStartup'&&result===false)toast('Finish or cancel your downloads before switching startup.');
     if(key==='clearCookies'&&result)toast('Cookies cleared.');
     if(key==='address'&&!result)toast('Check the address. Use a Tor window for .onion sites.');
   }catch{toast('Couldn’t open that item. Close other dialogs and try again.')}
@@ -53,6 +54,7 @@ $('#mic').onclick=()=>call('media','audio');
 $('#revoke').onclick=()=>call('media','stop');
 const restoreDetails=$('#restoreDetails').textContent;
 function settings(s){
+  $('#torStartup').hidden=s.storeBuild;
   $('#httpsOnly').checked=s.httpsOnly;
   $('#siteLabel').textContent=s.mediaSite?
     s.mediaSite+' · This page only. Access can continue in the background until you reload, leave the page or stop it.':

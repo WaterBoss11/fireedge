@@ -109,7 +109,32 @@ async function test(){
     await readyPage(local+'/available');
     assert.ok(requested.includes('/available'));
     log('PASS HTTPS preference persisted across restart and explicit opt-out restored HTTP');
-    return finish();
+    await dispatch('torStartup');
+    assert.equal(fs.existsSync(torStartup),false);
+    await dispatch('privacy');
+    await wait(()=>js('!document.querySelector("#torStartup").hidden'),'startup choice');
+    let consent=0;
+    dialog.showMessageBox=async(_,opts)=>{
+      assert.equal(opts.defaultId,0);assert.equal(opts.cancelId,0);
+      assert.equal(opts.buttons[1],'Enable and close Labs');
+      return {response:consent};
+    };
+    await dispatch('torStartup');
+    assert.equal(fs.existsSync(torStartup),false);
+    downloads.push({state:'Downloading'});
+    assert.equal(await dispatch('torStartup'),false);
+    downloads.pop();
+    consent=1;
+    assert.equal(await dispatch('torStartup'),true);
+    assert.equal(fs.readFileSync(torStartup,'utf8'),'1');
+    const count=tabs.length;
+    receiveLink(local+'/discarded');
+    assert.equal(tabs.length,count);
+    assert.equal(pendingLinks.length,0);
+    server.close();
+    log('PASS Tor-only startup requires Settings and consent, respects cancellation and active downloads, and drops pending links');
+    log('PASS');
+    return;
   }
   if(process.env.LABS_PASS==='6'){
     await readyPage(local+'/target');

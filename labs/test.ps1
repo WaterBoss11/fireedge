@@ -52,6 +52,7 @@ try {
     }
   }
   Show-CheckedLog
+  if(!$Store -and !(Test-Path "$lab\tor-start.on")){throw 'Expected Tor-only setting after exit'}
   if((Get-Content "$stable\sentinel.txt") -ne 'stable' -or (Get-ChildItem $stable).Count -ne 1){throw 'Stable profile changed'}
   Write-Host 'Stable profile untouched'
 

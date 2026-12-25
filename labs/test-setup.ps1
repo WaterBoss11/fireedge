@@ -107,6 +107,8 @@ try {
 Assert-NoBrowser
 if((Get-LabsSnapshot) -cne $snapshot){throw 'Normal profile changed during Tor launcher check'}
 Write-Host 'PASS Separate Tor launcher, extra argument rejection, cancel without normal browser or profile changes'
+& powershell.exe -NoProfile -NonInteractive -STA -File ./labs/test-tor-start.ps1
+if($LASTEXITCODE){throw 'Tor startup check failed'}
 $uninstall=Start-Process "$install\Uninstall.exe" -ArgumentList '/S' -PassThru
 if(!$uninstall.WaitForExit(15000)){throw 'Uninstaller did not start'}
 for($i=0;$i -lt 120 -and ((Test-Path $key) -or (Test-Path "$install\Uninstall.exe"));$i++){Start-Sleep -Milliseconds 250}
