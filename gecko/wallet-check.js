@@ -61,11 +61,21 @@ try {
     stage=c;
     prepare(c,a,v);
     assert(id('paySummary').textContent.includes(a) && id('payReveal').disabled && id('paymentCode').hidden);
+    stage='render';
     id('payMatch').click();id('payReveal').click();
+    assert(!id('paymentCode').hidden);
+    stage='decode';
     assert(!id('paymentCode').hidden && decode(id('paymentCode'))===uri);
+    stage='edit';
     fill('payAmount','3');assert(cleared());
     prepare(c,a,v);id('payMatch').click();id('payReveal').click();
+    stage='selection';
     fill('payChain',c==='XMR'?'BTC':'XMR');assert(cleared() && !id('payAddress').value);
+    prepare(c,a,v);id('payMatch').click();id('payReveal').click();
+    assert(!id('paymentCode').hidden);
+    id('payChain').value=c==='XMR'?'BTC':'XMR';
+    id('payChain').dispatchEvent(new Event('change'));
+    assert(cleared() && !id('payAddress').value);
   }
   stage='lifecycle';
   prepare('XMR',sample,'1');id('payMatch').click();id('payReveal').click();

@@ -57,7 +57,8 @@ for (const key of ['payAddress','payAmount']) {
     }
   };
 }
-el('payChain').onchange = clearPayment;
+// Clear at both selection time and commit, including keyboard navigation.
+el('payChain').oninput = el('payChain').onchange = clearPayment;
 el('payCheck').onclick = () => {
   invalidate();
   if(el('payment').hidden) return;

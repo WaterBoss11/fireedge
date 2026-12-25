@@ -28,7 +28,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(self.server.result_path):
             result = self.path[len(self.server.result_path):]
-            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool", "receiveQR", "payment", "XMR", "BTC", "lifecycle"):
+            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool", "receiveQR", "payment", "XMR", "BTC", "lifecycle", "render", "decode", "edit", "selection"):
                 self.server.result = result
                 self.server.done.set()
         if self.path.startswith("/foxedge/"):
