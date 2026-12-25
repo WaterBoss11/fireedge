@@ -1,0 +1,55 @@
+name: Native Gecko developer build
+on:
+  push:
+    branches: [labs/gecko-rebuild]
+    paths:
+      - '.github/workflows/gecko-native.yml'
+      - 'gecko/build_desktop.py'
+      - 'gecko/prepare.py'
+      - 'gecko/mozconfig'
+      - 'gecko/privacy.json'
+      - 'gecko/toolbar.css'
+      - 'gecko/upstream.json'
+      - 'newtab/**'
+permissions:
+  contents: read
+jobs:
+  native:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch and verify full upstream release
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, pathlib, shutil, subprocess
+          pin = json.loads(pathlib.Path("gecko/upstream.json").read_text())
+          root = pathlib.Path(os.environ["RUNNER_TEMP"]) / "gecko"
+          free = shutil.disk_usage(root.parent).free // 2**30
+          print(f"{free} GiB free", flush=True)
+          if free < 30:
+              raise SystemExit("Insufficient free space for a native build")
+          if pin["repository"] != "https://github.com/mozilla-firefox/firefox.git":
+              raise SystemExit("Unexpected source")
+          subprocess.run(["git", "clone", "--depth=1", "--single-branch", "--branch",
+                          pin["ref"], pin["repository"], str(root)], check=True)
+          if subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip() != pin["revision"]:
+              raise SystemExit("Upstream commit mismatch")
+          PY
+      - name: Bootstrap native toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/gecko"
+          ./mach --no-interactive bootstrap --application-choice browser --no-system-changes
+      - name: Compile and package locally
+        shell: bash
+        run: python3 gecko/build_desktop.py "$RUNNER_TEMP/gecko"

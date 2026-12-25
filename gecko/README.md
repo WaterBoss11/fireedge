@@ -56,8 +56,8 @@ export MOZCONFIG="$PWD/mozconfig.foxedge"
 The prepare script rejects the wrong source revision, a modified checkout and
 unexpected patch contexts. It does not install or launch a browser. Do not use
 artifact mode for the fully rebranded binary: native application identity
-changes require a full build. The free hosted Windows runner is not used for
-that full build, given its disk and time limitations.
+changes require a full build. Hosted Windows CI has not attempted
+that full build. Linux and macOS native CI attempts are separate from the runtime tests.
 
 The updater is intentionally absent from this unpublished developer config;
 never use it for sensitive browsing or distribute it until a maintained signed

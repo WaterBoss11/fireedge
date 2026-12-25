@@ -4,5 +4,6 @@ ac_add_options --enable-application=browser
 ac_add_options --with-branding=browser/branding/foxedge
 ac_add_options --with-app-basename=FoxEdgeGeckoLabs
 ac_add_options --disable-updater
+ac_add_options --disable-debug-symbols
 mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-foxedge-gecko
 export MOZ_APP_REMOTINGNAME=foxedge-gecko-labs
