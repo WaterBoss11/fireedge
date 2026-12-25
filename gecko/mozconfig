@@ -1,0 +1,8 @@
+# Experimental Windows desktop Gecko build. No Chromium or WebView2 fallback.
+# This is a full native build, not an artifact build.
+ac_add_options --enable-application=browser
+ac_add_options --with-branding=browser/branding/foxedge
+ac_add_options --with-app-basename=FoxEdgeGeckoLabs
+ac_add_options --disable-updater
+mk_add_options MOZ_OBJDIR=@TOPSRCDIR@/obj-foxedge-gecko
+export MOZ_APP_REMOTINGNAME=foxedge-gecko-labs

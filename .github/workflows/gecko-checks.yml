@@ -1,0 +1,46 @@
+name: Gecko migration (test only)
+on:
+  push:
+    branches: [labs/gecko-rebuild]
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test source overlay helpers
+        run: python gecko/test_prepare.py
+      - name: Exercise the original FoxEdge new-tab UI in Gecko
+        run: python gecko/test_gecko.py
+  source-overlay:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch just the checked upstream source paths
+        shell: pwsh
+        run: |
+          $ErrorActionPreference='Stop'
+          $pin=Get-Content gecko/upstream.json -Raw | ConvertFrom-Json
+          $source=Join-Path $env:RUNNER_TEMP 'foxedge-gecko-source'
+          git init $source
+          if($LASTEXITCODE){throw 'git init failed'}
+          git -C $source remote add origin $pin.repository
+          git -C $source sparse-checkout set --no-cone '/browser/branding/unofficial/' '/browser/moz.configure' '/browser/extensions/moz.build' '/browser/themes/shared/browser-shared.css' '/browser/config/version_display.txt'
+          if($LASTEXITCODE){throw 'sparse checkout failed'}
+          git -C $source -c protocol.version=2 fetch --depth=1 --filter=blob:none origin "refs/tags/$($pin.ref)"
+          if($LASTEXITCODE){throw 'upstream fetch failed'}
+          git -C $source checkout --detach FETCH_HEAD
+          if($LASTEXITCODE){throw 'upstream checkout failed'}
+          python gecko/prepare.py --source $source
+          if($LASTEXITCODE){throw 'source overlay failed'}
+          git -C $source diff --check
+          if($LASTEXITCODE){throw 'Whitespace check failed'}
+          if(!(Test-Path "$source/browser/extensions/foxedge-newtab/extension/manifest.json")){throw 'Missing built-in add-on'}
+          Write-Host 'PASS Exact upstream checkout and source-level branding, preferences and new tab overlay'

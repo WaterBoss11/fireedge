@@ -1,0 +1,24 @@
+/* Source-level FoxEdge chrome styling, preserving all native security controls.
+   Keep operating-system high-contrast colors and light themes intact. */
+@media (prefers-color-scheme: dark) and (not (forced-colors: active)) {
+  :root {
+    --toolbar-bgcolor: #18171c;
+    --toolbar-color: #f5f3f8;
+    --toolbarbutton-hover-background: #302a32;
+    --toolbarbutton-active-background: #3d3038;
+    --lwt-accent-color: #111015;
+    --tab-selected-bgcolor: #28252d;
+  }
+  #urlbar-background, #searchbar {
+    border-radius: 8px;
+  }
+  #nav-bar toolbarbutton:not([disabled="true"]) {
+    color: #f5f3f8;
+  }
+  #nav-bar toolbarbutton[disabled="true"] {
+    opacity: .65;
+  }
+  #navigator-toolbox {
+    border-bottom: 1px solid #40313b;
+  }
+}

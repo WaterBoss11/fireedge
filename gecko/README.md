@@ -1,0 +1,78 @@
+# FoxEdge Gecko Labs
+
+This is the separate source-fork migration, not the Electron or Edge browser.
+It preserves the existing Labs branch, stable releases and user profiles. No
+Chromium runtime, WebView2 control or Electron shell is part of this target.
+
+## Status and implementation
+
+- Upstream source: Firefox ESR 153.9.0, pinned to the release commit in
+  `upstream.json`. This is a development baseline, not a permanently safe engine.
+- Native build: separate application basename, vendor, remoting name and ID;
+  source-level branding from upstream's unofficial branding, FoxEdge's icon,
+  dark toolbar styling, and the existing local FoxEdge new-tab UI. The add-on
+  is included by Gecko's own built-in add-on packager, without host access or
+  native messaging. The original new-tab assets remain shared with Labs.
+- Native Gecko address bar, navigation, downloads, history, bookmarks, permission
+  controls and password manager replace the Electron implementations. Existing
+  user data is not automatically migrated.
+- Strict tracking protection, third-party cookie blocking and HTTPS-only
+  defaults; deny camera, microphone, location and notifications initially,
+  allow users to change them through the native site permission controls.
+  Search suggestions, speculative connections and telemetry upload are off.
+  Upstream sandboxing, certificate verification, Safe Browsing and remote
+  security settings are not disabled.
+- The official Tor Browser remains a separate application. Do not treat
+  ordinary Gecko tabs as Tor or add FoxEdge extensions to Tor Browser. The
+  existing Labs launcher remains intact; its new-fork integration is pending.
+
+The Windows test workflow validates source overlay preparation and exercises
+the shared start page in the official preinstalled Firefox runtime, using a
+disposable profile and a temporary add-on. It does not build or publish a
+FoxEdge executable. No real profiles, credentials, wallet addresses or web
+accounts are used. The native build, its exact startup behavior, chrome
+appearance, installer, signed updater, password-library migration, YouTube
+resume and test-only receive panel must be tested before distribution.
+
+## Full source build (developer workstation)
+
+Use the official [Windows build setup](https://source.firefox.dev/docs/setup/windows_build.html)
+with a dedicated checkout, adequate disk space and the supported toolchain.
+Do not change antivirus settings. From the MozillaBuild shell, clone the
+upstream repository at the exact reviewed release commit:
+
+```sh
+git clone --branch FIREFOX_153_9_0esr_RELEASE --depth 1 https://github.com/mozilla-firefox/firefox.git fx-gecko-dev
+cd fx-gecko-dev
+git rev-parse HEAD
+# Prepare using the separate FoxEdge repo checkout:
+python /path/to/fireedge/gecko/prepare.py --source .
+export MOZCONFIG="$PWD/mozconfig.foxedge"
+# After installing the supported tools, bootstrap dependencies:
+./mach bootstrap --application-choice browser --no-system-changes
+./mach build
+```
+
+The prepare script rejects the wrong source revision, a modified checkout and
+unexpected patch contexts. It does not install or launch a browser. Do not use
+artifact mode for the fully rebranded binary: native application identity
+changes require a full build. The free hosted Windows runner is not used for
+that full build, given its disk and time limitations.
+
+The updater is intentionally absent from this unpublished developer config;
+never use it for sensitive browsing or distribute it until a maintained signed
+engine-update channel and patch turnaround are demonstrated. Keep the upstream
+security list current. A release candidate needs a full native build, clean
+install and upgrade, stable/Gecko/Tor profile separation tests, signature
+verification and a redistribution/branding review. Respect MPL 2.0 and other
+upstream licenses, preserve the upstream notices and make corresponding source
+available. The current logo/remaining unofficial graphics and installer
+branding require review before redistribution. This project is independent and
+not endorsed by Mozilla or the Tor Project.
+
+## Evidence
+
+- [Source build docs](https://source.firefox.dev/docs/setup/windows_build.html)
+- [Branding docs](https://firefox-source-docs.mozilla.org/browser/branding/docs/index.html)
+- [Firefox ESR advisories](https://www.mozilla.org/en-US/security/known-vulnerabilities/firefox-esr/)
+- [Mozilla distribution policy](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/)
