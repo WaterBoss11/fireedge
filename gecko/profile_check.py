@@ -2,6 +2,8 @@
 from pathlib import Path
 import os
 import stat
+import subprocess
+import time
 
 
 def contains_marker(stream, needles, size=1024*512):
@@ -13,6 +15,36 @@ def contains_marker(stream, needles, size=1024*512):
             return True
         carry = data[-overlap:]
     return False
+
+
+def browser_alive(pid):
+    if not isinstance(pid, int) or pid <= 1:
+        raise AssertionError("Missing disposable browser PID")
+    if os.name == "nt":
+        # Query only the fixture process. Never terminate or modify any process.
+        result = subprocess.run(["pwsh", "-NoProfile", "-Command",
+                                 f"if (Get-Process -Id {pid} -ErrorAction SilentlyContinue) {{exit 1}} else {{exit 0}}"],
+                                capture_output=True, timeout=10)
+        if result.returncode not in (0, 1):
+            raise AssertionError("Cannot confirm browser exit")
+        return result.returncode == 1
+    try:
+        os.kill(pid, 0)  # POSIX process-existence query, sends no signal.
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def wait_for_exit(profile, pid):
+    deadline = time.monotonic() + 20
+    while browser_alive(pid):
+        if time.monotonic() >= deadline:
+            raise AssertionError("Browser shutdown unverified")
+        time.sleep(.25)
+    # Gecko on Unix can use a symlink as its active profile lock. Never
+    # follow it or delete it. A remaining link still fails the scan.
+    while (profile / 'lock').is_symlink() and time.monotonic() < deadline:
+        time.sleep(.25)
 
 
 def scan(profile, fixture_root, markers):
@@ -31,7 +63,10 @@ def scan(profile, fixture_root, markers):
             item = Path(path, name)
             meta = item.lstat()
             if stat.S_ISLNK(meta.st_mode) or getattr(meta, "st_file_attributes", 0) & 0x400:
-                raise AssertionError("Unexpected link in disposable fixture")
+                label = name if name in ('lock','parent.lock','.parentlock','extensions','gmp-gmpopenh264',
+                                       'gmp-widevinecdm','pkcs11.txt','cert9.db','security_state','storage',
+                                       'crashes','minidumps','compatibility.ini','chrome','startupCache') else 'other'
+                raise AssertionError("Unexpected link in disposable fixture: " + label)
             if stat.S_ISDIR(meta.st_mode):
                 continue
             if not stat.S_ISREG(meta.st_mode):

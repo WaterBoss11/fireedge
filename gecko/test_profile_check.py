@@ -10,3 +10,18 @@ class LiteralScanTests(TestCase):
             for prefix in (b'', b'abcdefgh', b'0123456789abcd'):
                 self.assertTrue(contains_marker(BytesIO(prefix + needle + b'!'), [needle], 7))
                 self.assertFalse(contains_marker(BytesIO(prefix + needle[:-1]), [needle], 7))
+
+    def test_shutdown_precedes_scan(self):
+        from unittest.mock import Mock, patch
+        from profile_check import wait_for_exit
+        profile = Mock()
+        class Fixture:
+            def __truediv__(self, name):
+                return profile
+        profile.is_symlink.side_effect = [True, False]
+        with patch('profile_check.browser_alive', side_effect=[True,False]), patch('profile_check.time.sleep') as sleep:
+            wait_for_exit(Fixture(), 42)
+            self.assertEqual(sleep.call_count,2)
+        with patch('profile_check.browser_alive', return_value=True), patch('profile_check.time.monotonic', side_effect=[1,22]):
+            with self.assertRaisesRegex(AssertionError,'shutdown unverified'):
+                wait_for_exit(Fixture(), 42)

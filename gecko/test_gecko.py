@@ -250,10 +250,11 @@ def main():
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
                 from wallet_test import exercise
-                from profile_check import scan
+                from profile_check import scan, wait_for_exit
                 markers = exercise(driver, folder, first)
                 driver.call("DELETE", "")
                 driver.session = None
+                wait_for_exit(disposable, caps["moz:processID"])
                 scan(disposable, folder, markers)
             finally:
                 if driver.session:
