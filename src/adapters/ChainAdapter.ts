@@ -1,10 +1,15 @@
-// [NEW DRAFT] Input is a decoded single native transfer, never a raw transaction.
+// [REFACTOR] Input is a decoded single native transfer, never a raw transaction.
 // Only a mock may reach the device prompt. All outcomes are unsigned.
 import { parsePayment, validAddress } from '../security/uriGuard.js';
 import type { Asset, Payment } from '../security/uriGuard.js';
 import { exact, simulateApproval, uint } from '../security/approvalGuard.js';
 import { DisabledHardware } from './hardware.js';
 import type { Display, HardwareTransport, ReviewResult } from './hardware.js';
+
+// Browser timers only. Keep the review module free of DOM/device capabilities.
+declare function setTimeout(callback: () => void, delay: number): number;
+declare function clearTimeout(handle: number): void;
+const lifetime = 120000;
 
 export type DecodedTransfer = Payment & Readonly<{fee: bigint; kind: 'native'; data: '0x'}>;
 export interface ChainAdapter {
@@ -28,8 +33,20 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
   if (asset !== 'BTC' && asset !== 'XMR' && asset !== 'ETH') throw Error('Unsupported asset');
   let epoch = 0;
   let pending: {display: Display; start: number} | undefined;
-  let busy = false;
-  function cancel() { pending = undefined; epoch++; }
+  let stopWaiting: (() => void) | undefined;
+  let timer: number | undefined;
+  function clear() {
+    if (timer !== undefined) clearTimeout(timer);
+    timer = undefined;
+    pending = undefined;
+    stopWaiting = undefined;
+  }
+  function cancel() {
+    const stop = stopWaiting;
+    ++epoch;
+    clear();
+    stop?.();
+  }
   function simulate(tx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display {
     exact(tx, ['asset','network','recipient','atomic','fee','kind','data']);
     const unitBits = asset === 'ETH' ? 256 : 64;
@@ -47,7 +64,7 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
   }
   function fresh(start: number): boolean {
     const time = now();
-    return Number.isSafeInteger(time) && time >= start && time - start < 120000;
+    return Number.isSafeInteger(time) && time >= start && time - start < lifetime;
   }
   return Object.freeze({
     validateAddress: (text: unknown) => validAddress(asset, text),
@@ -59,6 +76,7 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
     },
     cancel,
     review(uri, tx, balance, feeLimit) {
+      const busy = !!stopWaiting;
       cancel();
       if (busy) throw Error('Review already active');
       const parsed = parsePayment(uri, asset);
@@ -66,25 +84,32 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
       if (parsed.recipient !== display.recipient || parsed.atomic !== display.atomic) throw Error('Payment mismatch');
       const start = now();
       if (!Number.isSafeInteger(start) || start < 0) throw Error('Clock unavailable');
+      const token = epoch;
+      // One deadline covers both review and the subsequent device wait.
+      timer = setTimeout(() => { if (token === epoch) cancel(); }, lifetime);
       pending = {display, start};
       return display;
     },
     async requestSignature(review, confirmed): Promise<ReviewResult> {
       const request = pending;
       pending = undefined;
-      if (!request || request.display !== review || confirmed !== true || !fresh(request.start))
-        throw Error('Missing, stale or unconfirmed review');
-      if (device.mode !== 'fixture' || device.clearSign !== true) throw Error('Hardware unavailable or blind signing');
+      if (!request) throw Error('Missing review');
       const version = epoch;
-      busy = true;
       try {
-        const response = await device.requestClearSign(review);
+        if (request.display !== review || confirmed !== true || !fresh(request.start))
+          throw Error('Stale or unconfirmed review');
+        if (device.mode !== 'fixture' || device.clearSign !== true) throw Error('Hardware unavailable or blind signing');
+        const stopped = new Promise<never>((_, reject) => {
+          stopWaiting = () => reject(Error('Review ended'));
+        });
+        const response = await Promise.race([stopped, device.requestClearSign(review)]);
         exact(response, ['decision','displayed']);
         if (response.decision !== 'confirm' || !same(request.display, response.displayed)
             || version !== epoch || !fresh(request.start)) throw Error('Cancelled or device mismatch');
         return Object.freeze({status:'simulation-only', signed:false});
       } finally {
-        busy = false;
+        // A late callback must never clear a newer review.
+        if (version === epoch) clear();
       }
     }
   } satisfies ChainAdapter);

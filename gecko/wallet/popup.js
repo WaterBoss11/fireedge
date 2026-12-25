@@ -1,3 +1,4 @@
+// [REFACTOR] Keep the fictional pool inactive outside its own panel.
 import './panel.js';
 import {clearPayment} from './payment-ui.js';
 import {check} from './receive.js';
@@ -27,8 +28,12 @@ function paint(){
   el('advance').textContent=phase==='ready'?'Simulate deposit':'Simulate payout';
   el('restart').textContent=phase==='pooled'?'Cancel simulation':'Reset example';
 }
-el('advance').onclick=()=>{pool.advance();paint()};
-el('restart').onclick=()=>{pool.reset();paint()};
+function poolSelected(){
+  return !el('pool').hidden && el('mixer').getAttribute('aria-pressed')==='true' &&
+    ['payment','inbox','outbox'].every(id=>el(id).hidden);
+}
+el('advance').onclick=()=>{if(poolSelected()){pool.advance();paint()}};
+el('restart').onclick=()=>{if(poolSelected()){pool.reset();paint()}};
 function reset(){
   clearPayment();
   pool.reset();paint();
