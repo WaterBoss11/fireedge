@@ -1,6 +1,6 @@
 import './panel.js';
 import {check} from './receive.js';
-import {simulation} from './ledger.mjs';
+import {simulation,examplePool} from './ledger.mjs';
 const el = id => document.getElementById(id);
 const chain = () => el('chain').value;
 const inputs = () => [chain(),el('recipient').value,el('amount').value];
@@ -11,7 +11,25 @@ function invalidate(){
   el('summary').hidden = true;
   el('details').textContent = el('notice').textContent = '';
 }
+const pool = examplePool();
+function paint(){
+  const phase=pool.phase;
+  ['alice','carlos','held','bob','david'].forEach((name,i)=>{
+    el(name).textContent=pool.balances[i]+' BTC';
+  });
+  el('explain').textContent={
+    ready:'Alice wants to pay Bob 1 BTC. Carlos wants to pay David 2 BTC.',
+    pooled:'7 BTC pooled. Review the split. Bob gets 1, David gets 2, Alice gets 1 back and Carlos gets 3 back.',
+    settled:'Bob received 1 BTC and David received 2 BTC. The remaining 4 BTC returned to Alice and Carlos.'
+  }[phase];
+  el('advance').hidden=phase==='settled';
+  el('advance').textContent=phase==='ready'?'Simulate deposit':'Simulate payout';
+  el('restart').textContent=phase==='pooled'?'Cancel simulation':'Reset example';
+}
+el('advance').onclick=()=>{pool.advance();paint()};
+el('restart').onclick=()=>{pool.reset();paint()};
 function reset(){
+  pool.reset();paint();
   clearTimeout(timer);
   invalidate();
   el('recipient').value = el('amount').value = '';
@@ -22,11 +40,13 @@ function expire(){
   clearTimeout(timer);
   timer = setTimeout(reset,120000);
 }
-for (const id of ['receive','send']) el(id).onclick = () => {
+for (const id of ['receive','send','mixer']) el(id).onclick = () => {
   reset();
+  el('pool').hidden = id !== 'mixer';
+  el('networkLabel').hidden = el('walletClear').hidden = id === 'mixer';
   el('inbox').hidden = id !== 'receive';
   el('outbox').hidden = id !== 'send';
-  for (const item of ['receive','send']) el(item).setAttribute('aria-pressed',String(item===id));
+  for (const item of ['receive','send','mixer']) el(item).setAttribute('aria-pressed',String(item===id));
 };
 for (const id of ['recipient','amount']) el(id).oninput = () => {invalidate();expire()};
 el('review').onclick = () => {

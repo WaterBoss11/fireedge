@@ -48,6 +48,8 @@ jobs:
           if($LASTEXITCODE){throw 'upstream checkout failed'}
           python gecko/prepare.py --source $source
           if($LASTEXITCODE){throw 'source overlay failed'}
+          python gecko/wallet_test.py $source
+          if($LASTEXITCODE){throw 'Wallet source integration failed'}
           git -C $source diff --check
           if($LASTEXITCODE){throw 'Whitespace check failed'}
           if(!(Test-Path "$source/browser/extensions/foxedge-newtab/extension/manifest.json")){throw 'Missing built-in add-on'}

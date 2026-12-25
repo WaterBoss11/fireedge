@@ -36,3 +36,21 @@ export function simulation(validate) {
     }
   };
 }
+
+// Closed, fictional accounting exercise. No identifiers, addresses or network.
+export function examplePool() {
+  let phase = 'ready';
+  return {
+    get phase(){return phase},
+    get balances(){
+      if(phase==='pooled') return [0,0,7,0,0];
+      if(phase==='settled') return [1,3,0,1,2];
+      return [2,5,0,0,0];
+    },
+    advance(){
+      if(phase==='ready') phase='pooled';
+      else if(phase==='pooled') phase='settled';
+    },
+    reset(){phase='ready'}
+  };
+}

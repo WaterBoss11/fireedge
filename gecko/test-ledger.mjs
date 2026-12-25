@@ -15,3 +15,13 @@ assert.equal(s.balance('XMR'),'9.999999999999');assert.equal(s.balance('BTC'),'1
 assert(!s.review('XMR','fixture','10'));
 assert.equal(simulation(()=>true).balance('XMR'),'10');
 console.log('PASS Exact amounts, invalidation, cancellation, replay, overdraft and reset');
+import {examplePool} from './wallet/ledger.mjs';
+const pool=examplePool();
+assert.deepEqual(pool.balances,[2,5,0,0,0]);
+pool.advance();assert.deepEqual(pool.balances,[0,0,7,0,0]);
+pool.reset();assert.deepEqual(pool.balances,[2,5,0,0,0]);
+pool.advance();pool.advance();pool.advance();
+assert.deepEqual(pool.balances,[1,3,0,1,2]);
+assert.equal(pool.balances.reduce((a,b)=>a+b),7);
+assert.equal(s.balance('XMR'),'9.999999999999');
+console.log('PASS Fictional pool cancellation, conservation, payout and isolation');

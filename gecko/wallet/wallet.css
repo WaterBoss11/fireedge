@@ -12,3 +12,9 @@ label{display:block;margin:10px 0}textarea{resize:none;font:13px monospace}
 canvas{margin:6px auto;max-width:100%}canvas:not([hidden]){display:block}
 #details{white-space:pre-wrap;font:13px/1.5 monospace}
 #inbox,#outbox{max-height:370px;overflow:auto}
+h2{font-size:17px;margin-bottom:6px}
+.pair{display:flex;gap:8px}.pair div,.center{flex:1;padding:9px 12px;background:#25232e;border-radius:12px;text-align:center;color:#ccc8da}
+.center{margin:7px 0;background:#382836;color:#ffc5a6}
+b{display:block;font-size:18px;color:white}
+#advance{background:#ffad78;color:#241712}
+[hidden]{display:none!important}

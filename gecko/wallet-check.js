@@ -25,6 +25,14 @@ try {
   assert(id('confirm').disabled && !id('details').textContent && !id('recipient').value);
   fill('recipient',sample);fill('amount','1.25');id('review').click();id('confirm').click();
   assert(id('balance').textContent.endsWith('8.75 XMR') && id('confirm').disabled);
+  stage='pool';
+  id('mixer').click();assert(!id('pool').hidden && id('networkLabel').hidden);
+  id('advance').click();assert(id('held').textContent==='7 BTC');
+  id('restart').click();assert(id('alice').textContent==='2 BTC');
+  id('advance').click();id('advance').click();
+  assert(id('bob').textContent==='1 BTC' && id('david').textContent==='2 BTC');
+  assert(id('carlos').textContent==='3 BTC' && id('alice').textContent==='1 BTC');
+  id('send').click();assert(id('balance').textContent.endsWith('8.75 XMR'));
   stage='reload';
   window.dispatchEvent(new Event('pagehide'));
   assert(id('balance').textContent.endsWith('10 XMR') && !id('recipient').value && !localStorage.length);

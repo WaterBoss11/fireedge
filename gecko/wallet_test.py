@@ -55,4 +55,35 @@ def exercise(driver, folder, server):
     install("probe-wallet.xpi")
     if not server.done.wait(25) or server.result != "pass":
         raise AssertionError("Wallet self-test failed: " + server.result)
-    print("PASS Gecko wallet extension page: validation, gated QR, send review, cancellation, simulated debit and reset")
+    print("PASS Gecko wallet extension page: validation, gated QR, send review, cancellation, simulated debit, fictional pool and reset")
+
+
+def stage(source):
+    """Add the offline action only to a prepared, disposable Gecko source tree."""
+    import tempfile
+    from prepare import git, require, UPSTREAM
+    source = source.resolve()
+    require(git(source, "rev-parse", "HEAD") == UPSTREAM["revision"], "Wrong source")
+    parent = source / "browser/extensions"
+    build = parent / "moz.build"
+    original = build.read_text(encoding="utf-8")
+    marker = '    "foxedge-newtab",'
+    target = parent / "fireedge-wallet-labs"
+    require(original.count(marker) == 1 and not target.exists(), "Expected prepared source")
+    with tempfile.TemporaryDirectory() as tmp:
+        files = package(Path(tmp))
+    ext = target / "extension"
+    ext.mkdir(parents=True)
+    for name, content in files.items():
+        (ext / name).write_bytes(content)
+    (target / "moz.build").write_text('JAR_MANIFESTS += ["jar.mn"]\n', encoding="utf-8")
+    (target / "jar.mn").write_text("browser.jar:\n    builtin-addons/fireedge-wallet-labs/ (extension/**)\n", encoding="utf-8")
+    build.write_text(original.replace(marker, marker+'\n    "fireedge-wallet-labs",'), encoding="utf-8", newline="\n")
+    require(set(p.name for p in ext.iterdir()) == set(files), "Wallet inventory mismatch")
+    require(not any(name in files for name in ["check.js", "launch.js", "test.mjs"]), "Test files staged")
+    print("PASS Gecko source integration of offline wallet action without test harness")
+
+
+if __name__ == "__main__":
+    import sys
+    stage(Path(sys.argv[1]))

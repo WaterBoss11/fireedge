@@ -110,3 +110,21 @@ block this launch. Tests use simulated status output. No provider is bundled.
 This check cannot verify routes, DNS, exit IP or protection after startup.
 Use a separately configured system VPN with its own kill switch. Never rely
 on this check for anonymity or use this unsigned build for sensitive data.
+
+## Offline wallet experiment
+
+On a disposable Windows developer checkout with Python 3.10+, PowerShell 7
+and Node 22, run `python gecko/wallet_test.py PATH_TO_PREPARED_SOURCE`
+after prepare.py and before mach build to opt into the wallet toolbar action.
+Packaging uses the Labs dependency lock and verified QR generator download.
+The extension itself has no host or storage permissions and blocks network
+requests. The native packaging workflow leaves the wallet out by default.
+
+Receive validates a public test address and renders a QR for comparison.
+It cannot verify ownership or detect a payment. Send subtracts from a temporary
+fictional balance after review. Mixer runs a separate fixed seven-unit
+accounting example. Neither simulation signs or broadcasts anything. Closing
+the popup discards the session. Never enter keys, recovery phrases or real funds.
+Windows CI loads the clean extension temporarily, then exercises a test copy
+of the popup document in a tab. Clicking the native toolbar and testing a
+packaged executable remain separate manual checks.
