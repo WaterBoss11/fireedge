@@ -70,6 +70,22 @@ candidate through a protected workflow, and bind provenance to that actual
 workflow and commit. Require a separate Mozilla package signing decision.
 Never treat a skipped job as a passed control.
 
+## [REFACTOR] Launch priorities
+
+### 1. [NEEDS LOCAL RUN] Signed releases and update verification
+
+- [ ] Verify detached signatures, signer identity, build provenance, installer
+  and update integrity, downgrade prevention and rollback on every supported OS.
+- [ ] Verify the candidate and updater reject unsigned, tampered and wrong-signer
+  packages. Record the commit, digest, trusted publisher and test results.
+  Keep unsigned builds internal. Never distribute them to external testers.
+  A checksum or successful CI job alone cannot satisfy this gate.
+
+### 2. [NEEDS LOCAL RUN] Devnet transaction testing
+
+Complete the signing and update gate before starting devnet transactions.
+Keep device signing, broadcast and live pooling disabled.
+
 ## [NEEDS LOCAL RUN] Before devnet
 
 - [ ] All three OS gates pass at one revision. Preserve only sanitized counts,
@@ -124,8 +140,6 @@ Never treat a skipped job as a passed control.
   independent retest. Document acceptance or remediation of lower-risk items.
 - [ ] Confirm current hardware support, verified backups on the test device,
   recovery rehearsal, approved operational policies and maintained security updates.
-- [ ] Verify detached signatures, signer identity, build provenance, installer
-  and update integrity, downgrade prevention and rollback on every supported OS.
 - [ ] Obtain separate written release approval. Until then keep signing,
   broadcasting, real mixing and mainnet operations disabled.
 
