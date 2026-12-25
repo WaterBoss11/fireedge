@@ -1,0 +1,16 @@
+{
+  "name": "fireedge-wallet-review",
+  "description": "[NEW DRAFT] FoxEdge Gecko Labs offline review gates",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22.18.0" },
+  "scripts": {
+    "lint": "node scripts/lint-wallet.mjs",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc && node scripts/stage-wallet.mjs",
+    "test": "node --test tests/wallet/*.test.mjs",
+    "check": "npm run lint && npm run typecheck && npm run build && npm test"
+  },
+  "devDependencies": { "typescript": "5.9.3" }
+}

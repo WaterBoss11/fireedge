@@ -1,5 +1,25 @@
 # FoxEdge for Windows
 
+## [REFACTOR] Browser and wallet status on this development branch
+
+**FoxEdge** is the browser. **FireEdge Wallet** is its experimental offline panel.
+The Windows download below is the stable browser. It does not contain this
+development build. Never put funds or private material into a test build.
+
+| Part | What it does today |
+| --- | --- |
+| Gecko Labs panel | Checks receive address formats and displays BTC/XMR payment requests. A QR can instruct a separate wallet to make a real mainnet payment. Use synthetic examples only. |
+| Practice and Pool demo | Fictional balances in memory. No funds, account, privacy service or network. |
+| [NEW DRAFT] Review XPI | Adds strict QR revalidation and an offline adapter for testing. ETH request parsing and ERC-20/Permit2 projections are library tests. They have no transaction UI. |
+| [NEEDS LOCAL RUN] Hardware | Physical transport, recovery and on-device verification are unimplemented. The default adapter refuses signing. The test double can only return an unsigned simulation. |
+
+See the [wallet security boundaries](SECURITY.md) and
+[rebuild instructions and launch criteria](docs/OVERNIGHT_CHECKLIST.md).
+The review XPI is unsigned and separate from the native Gecko build. No release
+or independent wallet audit is claimed.
+
+## Stable Windows browser
+
 A black new tab with your shortcuts, YouTube playback recovery and a separate Tor Browser window when you need one.
 
 **[Download FoxEdge for Windows x64](https://github.com/WaterBoss11/fireedge/releases/latest/download/FoxEdge-Setup.exe)** · [Checksums](https://github.com/WaterBoss11/fireedge/releases/latest/download/SHA256SUMS.txt) · [Release notes](https://github.com/WaterBoss11/fireedge/releases/latest) · [Wallpaper](docs/foxedge.png)

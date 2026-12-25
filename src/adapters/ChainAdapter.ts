@@ -1,0 +1,91 @@
+// [NEW DRAFT] Input is a decoded single native transfer, never a raw transaction.
+// Only a mock may reach the device prompt. All outcomes are unsigned.
+import { parsePayment, validAddress } from '../security/uriGuard.js';
+import type { Asset, Payment } from '../security/uriGuard.js';
+import { exact, simulateApproval, uint } from '../security/approvalGuard.js';
+import { DisabledHardware } from './hardware.js';
+import type { Display, HardwareTransport, ReviewResult } from './hardware.js';
+
+export type DecodedTransfer = Payment & Readonly<{fee: bigint; kind: 'native'; data: '0x'}>;
+export interface ChainAdapter {
+  validateAddress(text: unknown): boolean;
+  parseQR(text: unknown): Payment;
+  simulate(tx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display;
+  simulateApproval: typeof simulateApproval;
+  review(uri: string, tx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display;
+  cancel(): void;
+  requestSignature(review: Display, confirmed: boolean): Promise<ReviewResult>;
+}
+
+function same(a: Display, b: Display): boolean {
+  exact(b, ['asset','network','recipient','atomic','fee','total']);
+  return a.asset === b.asset && a.network === b.network && a.recipient === b.recipient
+    && a.atomic === b.atomic && a.fee === b.fee && a.total === b.total;
+}
+
+export function createAdapter(asset: Asset, device: HardwareTransport = new DisabledHardware(),
+                              now: () => number = Date.now): ChainAdapter {
+  if (asset !== 'BTC' && asset !== 'XMR' && asset !== 'ETH') throw Error('Unsupported asset');
+  let epoch = 0;
+  let pending: {display: Display; start: number} | undefined;
+  let busy = false;
+  function cancel() { pending = undefined; epoch++; }
+  function simulate(tx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display {
+    exact(tx, ['asset','network','recipient','atomic','fee','kind','data']);
+    const unitBits = asset === 'ETH' ? 256 : 64;
+    uint(tx.atomic, unitBits);
+    uint(tx.fee, unitBits);
+    uint(balance, unitBits);
+    uint(feeLimit, unitBits);
+    const network = {BTC:'bitcoin-mainnet',XMR:'monero-mainnet',ETH:'eip155:1'}[asset];
+    if (tx.asset !== asset || tx.network !== network || tx.kind !== 'native' || tx.data !== '0x'
+        || !validAddress(asset, tx.recipient) || tx.atomic === 0n || tx.fee > feeLimit
+        || (asset === 'BTC' && balance > 2100000000000000n)
+        || tx.atomic + tx.fee > balance) throw Error('Unsupported transfer, fee or balance');
+    return Object.freeze({asset, network:tx.network, recipient:tx.recipient, atomic:tx.atomic,
+      fee:tx.fee, total:tx.atomic + tx.fee});
+  }
+  function fresh(start: number): boolean {
+    const time = now();
+    return Number.isSafeInteger(time) && time >= start && time - start < 120000;
+  }
+  return Object.freeze({
+    validateAddress: (text: unknown) => validAddress(asset, text),
+    parseQR: (text: unknown) => parsePayment(text, asset),
+    simulate,
+    simulateApproval: (grant, policy) => {
+      if (asset !== 'ETH') throw Error('Wrong adapter');
+      return simulateApproval(grant, policy);
+    },
+    cancel,
+    review(uri, tx, balance, feeLimit) {
+      cancel();
+      if (busy) throw Error('Review already active');
+      const parsed = parsePayment(uri, asset);
+      const display = simulate(tx, balance, feeLimit);
+      if (parsed.recipient !== display.recipient || parsed.atomic !== display.atomic) throw Error('Payment mismatch');
+      const start = now();
+      if (!Number.isSafeInteger(start) || start < 0) throw Error('Clock unavailable');
+      pending = {display, start};
+      return display;
+    },
+    async requestSignature(review, confirmed): Promise<ReviewResult> {
+      const request = pending;
+      pending = undefined;
+      if (!request || request.display !== review || confirmed !== true || !fresh(request.start))
+        throw Error('Missing, stale or unconfirmed review');
+      if (device.mode !== 'fixture' || device.clearSign !== true) throw Error('Hardware unavailable or blind signing');
+      const version = epoch;
+      busy = true;
+      try {
+        const response = await device.requestClearSign(review);
+        exact(response, ['decision','displayed']);
+        if (response.decision !== 'confirm' || !same(request.display, response.displayed)
+            || version !== epoch || !fresh(request.start)) throw Error('Cancelled or device mismatch');
+        return Object.freeze({status:'simulation-only', signed:false});
+      } finally {
+        busy = false;
+      }
+    }
+  } satisfies ChainAdapter);
+}

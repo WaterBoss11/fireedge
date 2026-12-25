@@ -1,4 +1,4 @@
-"""Disposable desktop CI only: run FoxEdge's shared start page in real Gecko."""
+"""[REFACTOR] Disposable desktop CI only: run FoxEdge's shared start page in real Gecko."""
 from __future__ import annotations
 import http.server
 import json
@@ -78,7 +78,8 @@ class Driver:
         req = urllib.request.Request(self.base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
         try:
-            with self.opener.open(req, timeout=45) as response:
+            timeout = 110 if method == "DELETE" and path == f"/session/{self.session}" else 45
+            with self.opener.open(req, timeout=timeout) as response:
                 value = json.load(response)["value"]
         except urllib.error.HTTPError as error:
             # The profile and all addresses are disposable, synthetic fixtures.
@@ -250,12 +251,13 @@ def main():
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
                 from wallet_test import exercise
-                from profile_check import scan, wait_for_exit
+                from profile_check import scan, snapshot_lock, wait_for_exit
+                lock = snapshot_lock(disposable, caps["moz:processID"])
                 markers = exercise(driver, folder, first)
                 driver.call("DELETE", "")
                 driver.session = None
                 wait_for_exit(disposable, caps["moz:processID"])
-                scan(disposable, folder, markers)
+                scan(disposable, folder, markers, lock)
             finally:
                 if driver.session:
                     try:

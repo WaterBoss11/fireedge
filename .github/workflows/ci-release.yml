@@ -1,0 +1,82 @@
+# [NEW DRAFT] Test-branch verification only. No artifacts, OIDC, secrets or publication.
+name: '[NEW DRAFT] FireEdge offline wallet gates'
+on:
+  push:
+    branches: [labs/gecko-rebuild]
+    paths:
+      - 'src/**'
+      - 'scripts/**'
+      - 'tests/wallet/**'
+      - 'labs/wallet/**'
+      - 'gecko/**'
+      - 'package*.json'
+      - 'tsconfig.json'
+      - 'LICENSE'
+      - '.github/workflows/ci-release.yml'
+permissions:
+  contents: read
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.gate.outputs.wallet_sha256 }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: '[NEW DRAFT] Locked dependencies, lint, typecheck, unit and mutation tests, reproducible XPI'
+        id: gate
+        run: python3 scripts/check_wallet.py
+      - name: '[NEW DRAFT] Verify before install, QR and profile scan in disposable Gecko'
+        env:
+          FIREEDGE_REVIEW_XPI: '1'
+        run: python3 gecko/test_gecko.py
+  platforms:
+    needs: linux
+    if: ${{ !cancelled() && needs.linux.outputs.digest != '' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    env:
+      EXPECTED_WALLET_SHA256: ${{ needs.linux.outputs.digest }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: '[NEW DRAFT] Locked dependencies, lint, typecheck, unit and mutation tests, reproducible XPI'
+        id: gate
+        run: python3 scripts/check_wallet.py
+      - name: '[NEW DRAFT] Verify before install, QR and profile scan in disposable Gecko'
+        env:
+          FIREEDGE_REVIEW_XPI: '1'
+        run: python3 gecko/test_gecko.py
+  # [NEEDS LOCAL RUN] Verification hooks only for a separately authorized, signed candidate.
+  # Deliberately unreachable in Labs. Nothing here can sign or promote a release.
+  verify-provenance:
+    needs: [linux, platforms]
+    if: ${{ false }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: '[NEEDS LOCAL RUN] Verify detached signature and source-bound provenance'
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f dist/FireEdge-Wallet-Review.xpi
+          test -f dist/FireEdge-Wallet-Review.xpi.asc
+          gpgv --keyring /opt/approved/fireedge.gpg dist/FireEdge-Wallet-Review.xpi.asc dist/FireEdge-Wallet-Review.xpi
+          gh attestation verify dist/FireEdge-Wallet-Review.xpi --repo WaterBoss11/fireedge \
+            --source-digest "$GITHUB_SHA" --deny-self-hosted-runners \
+            --signer-workflow WaterBoss11/fireedge/.github/workflows/ci-release.yml

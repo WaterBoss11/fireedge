@@ -1,4 +1,4 @@
-"""Build and exercise a separate, permission-free Gecko wallet action in hosted CI."""
+"""[REFACTOR] Build and exercise a separate, permission-free Gecko wallet action in hosted CI."""
 import json
 import os
 import shutil
@@ -35,23 +35,36 @@ def package(folder):
 def exercise(driver, folder, server):
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise RuntimeError("Hosted fixture only")
-    files = package(folder)
+    clean = None
+    if os.environ.get("FIREEDGE_REVIEW_XPI") == "1":
+        import sys
+        sys.path.insert(0, str(HERE.parent / 'scripts'))
+        from bundle_wallet import verify
+        clean, files, digest = verify()
+        print("[NEW DRAFT] Checked clean review XPI before temporary install", digest)
+    else:
+        files = package(folder)
 
-    def install(name):
+    def install(name, raw=None):
         path = folder / name
-        with zipfile.ZipFile(path, "w") as archive:
-            for key, content in files.items():
-                archive.writestr(key, content)
+        if raw is not None:
+            path.write_bytes(raw)
+            if path.read_bytes() != raw:
+                raise AssertionError("Review package changed before install")
+        else:
+            with zipfile.ZipFile(path, "w") as archive:
+                for key, content in files.items():
+                    archive.writestr(key, content)
         if driver.call("POST", "/moz/addon/install", {"path": str(path), "temporary": True}) != ID:
             raise AssertionError("Unexpected wallet identity")
 
-    install("clean-wallet.xpi")
+    install("clean-wallet.xpi", clean)
     driver.call("POST", "/moz/addon/uninstall", {"id": ID})
     # Only this second test archive opens its own popup document in a tab.
     server.done.clear()
     server.result = "timeout"
     endpoint = f"http://127.0.0.1:{server.server_port}{server.result_path}"
-    files["manifest.json"] = json.dumps(dict(MANIFEST, background={"scripts":["launch.js"]})).encode()
+    files["manifest.json"] = json.dumps(dict(json.loads(files["manifest.json"]), background={"scripts":["launch.js"]})).encode()
     files["launch.js"] = b'browser.runtime.onInstalled.addListener(()=>browser.tabs.create({url:browser.runtime.getURL("popup.html")}));'
     # Test-only decoder. Resolve the pinned package separately from production.
     decoder = folder / "decoder"
