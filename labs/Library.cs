@@ -105,13 +105,19 @@ static class Library {
         var note=new Label{Text="Regular tabs stay closed. Links sent by other apps are discarded."};
         note.SetBounds(24,top,470,43);
         window.Controls.Add(note);
-        var reset=new Button{Text="Restore regular startup...",FlatStyle=FlatStyle.Flat};
+        var reset=new Button{Text="Restore regular startup..."};
         reset.SetBounds(24,top+45,250,36);
         window.Controls.Add(reset);
         // Do not reset while setup is busy.
         foreach(Control control in window.Controls){
             var action=control as Button;
-            if(action==null || action==reset || action==window.CancelButton)continue;
+            if(action==null)continue;
+            // Standard Windows buttons expose names and actions to screen readers.
+            action.FlatStyle=FlatStyle.System;
+            action.AccessibleRole=AccessibleRole.PushButton;
+            action.AccessibleName=action.Text.Replace("&&","and");
+            action.Name=action==reset?"restoreStartup":action==window.CancelButton?"cancelTor":"openTor";
+            if(action==reset || action==window.CancelButton)continue;
             action.EnabledChanged+=delegate{reset.Enabled=action.Enabled;};
         }
         reset.Click+=delegate{

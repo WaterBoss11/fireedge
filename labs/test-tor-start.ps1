@@ -41,13 +41,25 @@ function Open-Startup([switch]$External) {
     throw 'No native Tor-only dialog'
 }
 function Get-LauncherButton($proc,[string]$pattern){
-    $window=[Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
-    $buttons=$window.FindAll([Windows.Automation.TreeScope]::Descendants,
-      [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty,[Windows.Automation.ControlType]::Button))
-    foreach($button in $buttons){
-        if($button.Current.ProcessId -eq $proc.Id -and $button.Current.Name -like $pattern -and $button.Current.IsEnabled){return $button}
+    for($attempt=0;$attempt -lt 30;$attempt++){
+        $proc.Refresh()
+        $window=[Windows.Automation.AutomationElement]::FromHandle($proc.MainWindowHandle)
+        $controls=$window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+        foreach($button in $controls){
+            $info=$button.Current
+            if($info.ProcessId -eq $proc.Id -and $info.ControlType -eq [Windows.Automation.ControlType]::Button -and
+               $info.Name -like $pattern -and $info.IsEnabled -and !$info.IsOffscreen){
+                $null=$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+                return $button
+            }
+        }
+        Start-Sleep -Milliseconds 200
     }
-    throw 'Missing expected startup control'
+    foreach($control in $controls){
+        $info=$control.Current
+        Write-Host "Native control $($info.ControlType.ProgrammaticName) ID=$($info.AutomationId) enabled=$($info.IsEnabled) visible=$(!$info.IsOffscreen) nameMatch=$($info.Name -like $pattern)"
+    }
+    throw "Missing expected startup control $pattern"
 }
 Assert-LabsClosed
 $snapshot=Get-RegularSnapshot
@@ -58,7 +70,9 @@ try{
     foreach($external in @($false,$true)){
         $launcher=Open-Startup -External:$external
         $null=Get-LauncherButton $launcher 'Restore regular startup*'
-        if(!$launcher.CloseMainWindow() -or !$launcher.WaitForExit(10000) -or $launcher.ExitCode -ne 0){throw 'Cancel failed'}
+        $cancelButton=Get-LauncherButton $launcher 'Cancel'
+        $cancelButton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        if(!$launcher.WaitForExit(10000) -or $launcher.ExitCode -ne 0){throw 'Cancel failed'}
         Assert-LabsClosed
         if($listener.Pending() -or (Test-Path $component) -or !(Test-Path $flag) -or (Get-RegularSnapshot) -cne $snapshot){
             throw 'External link, component, preference or profile changed on cancellation'
