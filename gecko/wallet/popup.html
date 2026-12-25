@@ -2,17 +2,32 @@
 <html lang="en"><head><meta charset="utf-8"><title>FireEdge Wallet</title>
 <link rel="stylesheet" href="wallet.css"><script type="module" src="popup.js"></script></head>
 <body>
-<header><strong>FireEdge Wallet</strong><span>Offline test</span></header>
-<p>Public test addresses only. No real funds, keys or transfers.</p>
-<nav><button id="receive" aria-pressed="true">Receive</button><button id="send" aria-pressed="false">Send</button><button id="mixer" aria-pressed="false">Mixer</button></nav>
+<header><strong>FireEdge Wallet</strong><span>Offline · Labs</span></header>
+<p>Never enter a key or recovery phrase. Test build. Use public examples only.</p>
+<nav><button id="pay" aria-pressed="false">Pay</button><button id="receive" aria-pressed="true">Receive</button><button id="send" aria-pressed="false">Practice</button><button id="mixer" aria-pressed="false">Pool demo</button></nav>
+<section id="payment" hidden>
+<h2>Payment request</h2>
+<p>Create a mainnet QR to scan in a separate wallet. FoxEdge cannot sign or confirm a transfer.</p>
+<label>Network<select id="payChain"><option value="XMR">Monero · XMR</option><option value="BTC">Bitcoin · BTC</option></select></label>
+<label>Recipient’s public address<input id="payAddress" autocomplete="off" autocapitalize="off" spellcheck="false" dir="ltr"></label>
+<label>Amount in selected coin<input id="payAmount" inputmode="decimal" placeholder="0.00" autocomplete="off" spellcheck="false"></label>
+<button id="payCheck">Review request</button>
+<div id="payReview" hidden>
+<p id="paySummary" dir="ltr"></p>
+<label id="payVerify"><input id="payMatch" type="checkbox" autocomplete="off"> I checked the full address, network and amount against the original request.</label>
+<button id="payReveal" disabled>Show payment QR</button>
+<canvas id="paymentCode" aria-label="Payment request for an external wallet" hidden></canvas>
+</div>
+<p id="payStatus" role="status"></p>
+</section>
 <label id="networkLabel">Network<select id="chain"><option value="XMR">Monero</option><option value="BTC">Bitcoin</option><option value="ETH">Ethereum</option><option value="LTC">Litecoin</option><option value="DOGE">Dogecoin</option></select></label>
 <section id="inbox">
 <p id="walletHint"></p>
-<label>Your public test address<input id="publicAddress" autocomplete="off" spellcheck="false"></label>
+<label>Your public receive address<input id="publicAddress" autocomplete="off" spellcheck="false"></label>
 <button id="walletCheck" disabled>Check address</button>
 <div id="walletResult" hidden><textarea id="walletText" readonly rows="3"></textarea>
 <label><input type="checkbox" id="compared"> I verified the full address and network</label>
-<canvas id="walletCode" hidden></canvas><button id="walletCopy" disabled>Copy address</button></div>
+<canvas id="walletCode" hidden></canvas><p>Copying can leave the address in clipboard history.</p><button id="walletCopy" disabled>Copy address</button></div>
 <p id="walletStatus" role="status"></p></section>
 <section id="outbox" hidden>
 <p id="balance"></p>

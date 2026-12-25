@@ -1,4 +1,5 @@
 import './panel.js';
+import {clearPayment} from './payment-ui.js';
 import {check} from './receive.js';
 import {simulation,examplePool} from './ledger.mjs';
 const el = id => document.getElementById(id);
@@ -29,6 +30,7 @@ function paint(){
 el('advance').onclick=()=>{pool.advance();paint()};
 el('restart').onclick=()=>{pool.reset();paint()};
 function reset(){
+  clearPayment();
   pool.reset();paint();
   clearTimeout(timer);
   invalidate();
@@ -40,13 +42,15 @@ function expire(){
   clearTimeout(timer);
   timer = setTimeout(reset,120000);
 }
-for (const id of ['receive','send','mixer']) el(id).onclick = () => {
+for (const id of ['pay','receive','send','mixer']) el(id).onclick = () => {
   reset();
   el('pool').hidden = id !== 'mixer';
-  el('networkLabel').hidden = el('walletClear').hidden = id === 'mixer';
+  el('payment').hidden = id !== 'pay';
+  el('networkLabel').hidden = id === 'mixer' || id === 'pay';
+  el('walletClear').hidden = id === 'mixer';
   el('inbox').hidden = id !== 'receive';
   el('outbox').hidden = id !== 'send';
-  for (const item of ['receive','send','mixer']) el(item).setAttribute('aria-pressed',String(item===id));
+  for (const item of ['pay','receive','send','mixer']) el(item).setAttribute('aria-pressed',String(item===id));
 };
 for (const id of ['recipient','amount']) el(id).oninput = () => {invalidate();expire()};
 el('review').onclick = () => {
@@ -67,5 +71,11 @@ el('confirm').onclick = () => {
 };
 el('chain').addEventListener('change',reset);
 el('walletClear').addEventListener('click',reset);
-window.addEventListener('pagehide',()=>{ledger=simulation(check);reset()});
+function closeSession(){
+  ledger=simulation(check);
+  reset();
+}
+window.addEventListener('pagehide',closeSession);
+document.addEventListener('visibilitychange',()=>{ if(document.hidden) closeSession(); });
+document.addEventListener('keydown',event=>{if(event.key==='Escape') closeSession();});
 reset();

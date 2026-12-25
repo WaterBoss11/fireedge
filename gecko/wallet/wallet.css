@@ -18,3 +18,11 @@ h2{font-size:17px;margin-bottom:6px}
 b{display:block;font-size:18px;color:white}
 #advance{background:#ffad78;color:#241712}
 [hidden]{display:none!important}
+nav button{font-size:13px;white-space:nowrap;padding:9px 5px}
+nav{gap:5px}
+#payment{max-height:385px;overflow:auto;scrollbar-width:thin;padding-inline:2px}
+#paySummary{font:13px/1.5 monospace;white-space:pre-wrap;color:#fff;background:#25232e;padding:10px;border-radius:9px}
+#payReveal:enabled{background:#ffad78;color:#241712}
+#paymentCode{image-rendering:pixelated}
+#payStatus:empty{display:none}
+#payAddress,#publicAddress,#recipient{font-family:monospace}

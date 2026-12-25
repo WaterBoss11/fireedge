@@ -28,7 +28,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path.startswith(self.server.result_path):
             result = self.path[len(self.server.result_path):]
-            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool"):
+            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool", "receiveQR", "payment", "XMR", "BTC", "lifecycle"):
                 self.server.result = result
                 self.server.done.set()
         if self.path.startswith("/foxedge/"):
@@ -238,9 +238,8 @@ def main():
                 driver.wait("return location.href === " + json.dumps(endpoint + "pass"))
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
-                if os.name == "nt":
-                    from wallet_test import exercise
-                    exercise(driver, folder, first)
+                from wallet_test import exercise
+                exercise(driver, folder, first)
             finally:
                 if driver.session:
                     try:

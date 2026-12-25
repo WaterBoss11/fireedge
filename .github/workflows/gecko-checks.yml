@@ -22,7 +22,9 @@ jobs:
           python3 -m unittest discover -s gecko -v
       - name: Test offline wallet amounts and cancellation
         run: node gecko/test-ledger.mjs
-      - name: Exercise the original FoxEdge new-tab UI in Gecko
+      - name: Test external payment requests
+        run: node gecko/test-payment.mjs
+      - name: Exercise the new tab and offline wallet in Gecko
         run: python3 gecko/test_gecko.py
   source-overlay:
     runs-on: windows-2022
