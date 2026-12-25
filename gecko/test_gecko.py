@@ -26,9 +26,11 @@ def check(condition, label):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == self.server.sentinel:
+            self.server.hits += 1
         if self.path.startswith(self.server.result_path):
             result = self.path[len(self.server.result_path):]
-            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool", "receiveQR", "payment", "XMR", "BTC", "lifecycle", "render", "decode", "edit", "selection"):
+            if result in ("pass", "identity", "initial", "search", "shortcut", "reload", "pool", "receiveQR", "payment", "XMR", "BTC", "lifecycle", "render", "decode", "edit", "selection", "policy", "fixture"):
                 self.server.result = result
                 self.server.done.set()
         if self.path.startswith("/foxedge/"):
@@ -53,6 +55,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def start_server():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.assets = addon_files()
+    server.hits = 0
+    server.sentinel = "/policy-" + secrets.token_hex(16)
     server.done = threading.Event()
     server.result_path = "/" + secrets.token_hex(16) + "/"
     server.result = "timeout"
@@ -133,10 +137,16 @@ def main():
                 test.writestr("native-check.js", script.replace("RESULT_ORIGIN", endpoint))
             profiles = folder / "profiles"
             profiles.mkdir()
+            disposable = profiles / "disposable"
+            disposable.mkdir()
             port = free_port()
+            marionette_port = free_port()
+            while marionette_port == port:
+                marionette_port = free_port()
             driver = Driver(port)
             proc = subprocess.Popen([str(driver_exe), "--host", "127.0.0.1", "--port", str(port),
-                                     "--profile-root", str(profiles)],
+                                     "--profile-root", str(profiles),
+                                     "--marionette-port", str(marionette_port)],
                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             try:
                 for _ in range(100):
@@ -152,7 +162,7 @@ def main():
                 session = driver.request("POST", "/session", {"capabilities": {"alwaysMatch": {
                     "browserName": "firefox",
                     "moz:firefoxOptions": {"binary": str(firefox),
-                        "args": ["-headless", "-no-remote"], "prefs": prefs}
+                        "args": ["-headless", "-no-remote", "--profile", str(disposable)], "prefs": prefs}
                 }}})
                 driver.session = session["sessionId"]
                 caps = session["capabilities"]
@@ -160,6 +170,7 @@ def main():
                       "Expected genuine Gecko WebDriver")
                 check(Path(caps["moz:profile"]).resolve().is_relative_to(profiles.resolve()),
                       "Unexpected browser profile")
+                check(Path(caps["moz:profile"]).resolve() == disposable.resolve(), "Unexpected fixture path")
                 print("PASS Gecko runtime", caps["browserVersion"], "with disposable profile")
                 origin1 = f"http://127.0.0.1:{first.server_port}/"
                 origin2 = f"http://127.0.0.1:{second.server_port}/"
@@ -239,7 +250,11 @@ def main():
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
                 from wallet_test import exercise
-                exercise(driver, folder, first)
+                from profile_check import scan
+                markers = exercise(driver, folder, first)
+                driver.call("DELETE", "")
+                driver.session = None
+                scan(disposable, folder, markers)
             finally:
                 if driver.session:
                     try:

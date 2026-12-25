@@ -14,6 +14,20 @@ const decode = canvas => {
 let stage='identity';
 try {
   assert(browser.runtime.id==='fireedge-wallet-labs@fireedge.invalid' && localStorage.length===0);
+  stage='policy';
+  const denied = new Promise(resolve => {
+    const timeout = setTimeout(()=>resolve(false),4000);
+    document.addEventListener('securitypolicyviolation', event => {
+      if (event.effectiveDirective === 'connect-src' && event.disposition === 'enforce') {
+        clearTimeout(timeout);
+        resolve(true);
+      }
+    });
+  });
+  // No wallet data is placed in this request. This code is absent from the clean build.
+  const blocked = await fetch('POLICY_ENDPOINT',{mode:'no-cors',credentials:'omit',referrerPolicy:'no-referrer'})
+    .then(()=>false,()=>true);
+  assert(blocked && await denied);
   stage='initial';
   fill('publicAddress',sample);id('walletCheck').click();
   assert(id('walletText').value===sample && id('walletCopy').disabled && id('walletCode').hidden);
@@ -82,6 +96,10 @@ try {
   id('receive').click();assert(cleared() && !id('payAddress').value);
   id('pay').click();prepare('XMR',sample,'1');id('payMatch').click();id('payReveal').click();
   assert(!id('paymentCode').hidden && !localStorage.length && !sessionStorage.length);
+  stage='fixture';
+  const amount=FIXTURE_PARTS.join('');
+  prepare('XMR',sample,amount);id('payMatch').click();id('payReveal').click();
+  assert(!id('paymentCode').hidden && id('paySummary').textContent.includes(amount));
   stage='reload';
   window.dispatchEvent(new Event('pagehide'));
   assert(cleared() && !id('payAddress').value && !id('payAmount').value);

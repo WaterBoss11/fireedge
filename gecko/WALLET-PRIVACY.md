@@ -76,3 +76,12 @@ Before any release, independently test the native toolbar and actual supported
 wallet scanners offline with public fixtures, review external-wallet behavior,
 verify signed updates, and audit network traffic, crash reporting and
 persistence on each supported OS. No real fund transfers are part of these checks.
+
+The policy regression first verifies that a disposable loopback listener is
+reachable. The instrumented page then tries a metadata-free local fetch. The
+test requires an enforced connect-src violation, a rejected fetch and no
+additional hit on that endpoint. This covers that API and destination only.
+After browser shutdown a temporary CI profile is checked for the literal
+public example addresses and a generated amount in UTF-8 and UTF-16. This
+cannot detect compressed records, encrypted data or files outside the fixture.
+The profile and decoder stay in the temporary directory and are never uploaded.

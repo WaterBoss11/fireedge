@@ -2,6 +2,8 @@
 import json
 import os
 import shutil
+import secrets
+import urllib.request
 from pathlib import Path
 import subprocess
 import zipfile
@@ -59,11 +61,27 @@ def exercise(driver, folder, server):
     files["decoder.js"] = (decoder / "node_modules/jsqr/dist/jsQR.js").read_bytes()
     files["popup.html"] = files["popup.html"].replace(b"</head>", b'<script src="decoder.js"></script></head>')
     files["popup.html"] += b'<script type="module" src="check.js"></script>'
-    files["check.js"] = (HERE / "wallet-check.js").read_text().replace("RESULT_ORIGIN", endpoint).encode()
+    # Positive control: the listener must work, then observe no additional hits.
+    sentinel = f"http://127.0.0.1:{server.server_port}{server.sentinel}"
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    with opener.open(sentinel, timeout=5) as reply:
+        if reply.status != 200 or server.hits != 1:
+            raise AssertionError("Loopback control failed")
+    # Synthetic decimal amount assembled only at runtime, absent from test source.
+    amount = "0." + str(10000000000 + secrets.randbelow(90000000000)) + "7"
+    script = (HERE / "wallet-check.js").read_text(encoding="utf-8")
+    script = script.replace("RESULT_ORIGIN", endpoint).replace("POLICY_ENDPOINT", sentinel)
+    script = script.replace("FIXTURE_PARTS", json.dumps([amount[:7],amount[7:]]))
+    files["check.js"] = script.encode()
     install("probe-wallet.xpi")
     if not server.done.wait(25) or server.result != "pass":
         raise AssertionError("Wallet self-test failed: " + server.result)
+    if server.hits != 1:
+        raise AssertionError("Unexpected wallet request to loopback")
+    print("PASS Wallet connect-src denial and loopback positive control")
     print("PASS Gecko wallet extension page: validation, gated QR, send review, cancellation, simulated debit, fictional pool, BTC/XMR QR decode, invalidation and reset")
+    return [amount, "4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge",
+            "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4"]
 
 
 def stage(source):
