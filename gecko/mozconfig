@@ -1,4 +1,4 @@
-# Experimental Windows desktop Gecko build. No Chromium or WebView2 fallback.
+# Experimental desktop Gecko build. No Chromium or WebView2 fallback.
 # This is a full native build, not an artifact build.
 ac_add_options --enable-application=browser
 ac_add_options --with-branding=browser/branding/foxedge

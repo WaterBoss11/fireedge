@@ -26,7 +26,7 @@ Chromium runtime, WebView2 control or Electron shell is part of this target.
   ordinary Gecko tabs as Tor or add FoxEdge extensions to Tor Browser. The
   existing Labs launcher remains intact; its new-fork integration is pending.
 
-The Windows test workflow validates source overlay preparation and exercises
+The desktop test workflow validates source overlay preparation and exercises
 the shared start page in the official preinstalled Firefox runtime, using a
 disposable profile and a temporary add-on. It does not build or publish a
 FoxEdge executable. No real profiles, credentials, wallet addresses or web
@@ -34,7 +34,7 @@ accounts are used. The native build, its exact startup behavior, chrome
 appearance, installer, signed updater, password-library migration, YouTube
 resume and test-only receive panel must be tested before distribution.
 
-## Full source build (developer workstation)
+## Full source build (Windows developer workstation)
 
 Use the official [Windows build setup](https://source.firefox.dev/docs/setup/windows_build.html)
 with a dedicated checkout, adequate disk space and the supported toolchain.
@@ -76,3 +76,37 @@ not endorsed by Mozilla or the Tor Project.
 - [Branding docs](https://firefox-source-docs.mozilla.org/browser/branding/docs/index.html)
 - [Firefox ESR advisories](https://www.mozilla.org/en-US/security/known-vulnerabilities/firefox-esr/)
 - [Mozilla distribution policy](https://www.mozilla.org/en-US/foundation/trademarks/distribution-policy/)
+
+## Linux and macOS development
+
+Use a dedicated 64-bit Linux or macOS build host. Follow Mozilla's
+[Linux](https://source.firefox.dev/docs/setup/linux_build.html) or
+[macOS](https://source.firefox.dev/docs/setup/macos_build.html) setup first.
+Use the release clone command above with a fresh full checkout and install
+the native browser toolchain before running this from the FoxEdge repository.
+
+```sh
+python3 gecko/build_desktop.py /absolute/path/to/fx-gecko-dev
+```
+
+This invokes mach build and package locally. Nothing is installed or uploaded.
+CPU and disk checks are prerequisites only. The CI matrix runs on stock
+Firefox with synthetic fixtures. It installs the clean temporary XPI, then
+checks native routing with a second copy that includes a local self-test.
+Only the latter loads native-tab assertions. The test script is excluded
+from the source overlay. The Linux and Mac packages, platform branding,
+updates, keychain integration and default-browser behavior need native QA.
+
+## Optional launch check for an existing VPN
+
+```sh
+python3 gecko/vpn_launch.py /path/to/foxedgegeckolabs --service SERVICE_UUID
+```
+
+Only launches through this command check the selected VPN service. Linux
+requires an activated NetworkManager VPN connection. macOS requires a service
+known to scutil. Unsupported clients, missing status tools and unknown states
+block this launch. Tests use simulated status output. No provider is bundled.
+This check cannot verify routes, DNS, exit IP or protection after startup.
+Use a separately configured system VPN with its own kill switch. Never rely
+on this check for anonymity or use this unsigned build for sensitive data.
