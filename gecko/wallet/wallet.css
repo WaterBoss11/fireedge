@@ -1,0 +1,14 @@
+:root{color-scheme:dark;font:14px/1.45 system-ui;background:#141319;color:#faf8ff}
+body{width:340px;padding:18px;margin:0}
+header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
+strong{font-size:20px;letter-spacing:-.7px}header span{color:#ffb580}
+p{color:#cbc6d4;overflow-wrap:anywhere;margin:10px 0}
+button,input:not([type=checkbox]),select,textarea{box-sizing:border-box;width:100%;background:#282630;border:1px solid #484452;border-radius:9px;padding:10px;color:inherit;font:inherit}
+button{cursor:pointer;font-weight:600;margin:4px 0}
+button:enabled:hover{border-color:#ff9463}
+button[aria-pressed=true],#confirm:enabled,#walletCopy:enabled{background:#ffad78;color:#241712}
+button:disabled{opacity:.55;cursor:default}
+label{display:block;margin:10px 0}textarea{resize:none;font:13px monospace}
+canvas{margin:6px auto;max-width:100%}canvas:not([hidden]){display:block}
+#details{white-space:pre-wrap;font:13px/1.5 monospace}
+#inbox,#outbox{max-height:370px;overflow:auto}

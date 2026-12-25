@@ -238,6 +238,9 @@ def main():
                 driver.wait("return location.href === " + json.dumps(endpoint + "pass"))
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
+                if os.name == "nt":
+                    from wallet_test import exercise
+                    exercise(driver, folder, first)
             finally:
                 if driver.session:
                     try:

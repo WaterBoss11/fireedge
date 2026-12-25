@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>FireEdge Wallet</title>
+<link rel="stylesheet" href="wallet.css"><script type="module" src="popup.js"></script></head>
+<body>
+<header><strong>FireEdge Wallet</strong><span>Offline test</span></header>
+<p>Public test addresses only. No real funds, keys or transfers.</p>
+<nav><button id="receive" aria-pressed="true">Receive</button><button id="send" aria-pressed="false">Send</button></nav>
+<label>Network<select id="chain"><option value="XMR">Monero</option><option value="BTC">Bitcoin</option><option value="ETH">Ethereum</option><option value="LTC">Litecoin</option><option value="DOGE">Dogecoin</option></select></label>
+<section id="inbox">
+<p id="walletHint"></p>
+<label>Your public test address<input id="publicAddress" autocomplete="off" spellcheck="false"></label>
+<button id="walletCheck" disabled>Check address</button>
+<div id="walletResult" hidden><textarea id="walletText" readonly rows="3"></textarea>
+<label><input type="checkbox" id="compared"> I verified the full address and network</label>
+<canvas id="walletCode" hidden></canvas><button id="walletCopy" disabled>Copy address</button></div>
+<p id="walletStatus" role="status"></p></section>
+<section id="outbox" hidden>
+<p id="balance"></p>
+<label>Recipient test address<input id="recipient" spellcheck="false" autocomplete="off"></label>
+<label>Test amount<input id="amount" inputmode="decimal" autocomplete="off"></label>
+<button id="review">Review simulation</button>
+<div id="summary" hidden><p id="details"></p><button id="confirm" disabled>Simulate send</button></div>
+<p id="notice" role="status"></p>
+</section>
+<button id="walletClear">Clear fields</button>
+</body></html>

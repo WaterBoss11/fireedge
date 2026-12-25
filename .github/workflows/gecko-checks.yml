@@ -20,6 +20,8 @@ jobs:
         run: |
           python3 -c "import shutil, platform; print(platform.machine(), shutil.disk_usage('.').free // 2**30, 'GiB free')"
           python3 -m unittest discover -s gecko -v
+      - name: Test offline wallet amounts and cancellation
+        run: node gecko/test-ledger.mjs
       - name: Exercise the original FoxEdge new-tab UI in Gecko
         run: python3 gecko/test_gecko.py
   source-overlay:
