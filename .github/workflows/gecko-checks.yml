@@ -6,16 +6,20 @@ permissions:
   contents: read
 jobs:
   runtime:
-    runs-on: windows-2022
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Test source overlay helpers
-        run: python gecko/test_prepare.py
+        run: python3 gecko/test_prepare.py
       - name: Exercise the original FoxEdge new-tab UI in Gecko
-        run: python gecko/test_gecko.py
+        run: python3 gecko/test_gecko.py
   source-overlay:
     runs-on: windows-2022
     timeout-minutes: 12

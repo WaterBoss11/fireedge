@@ -1,9 +1,12 @@
-"""Disposable Windows CI only: run FoxEdge's shared start page in real Gecko."""
+"""Disposable desktop CI only: run FoxEdge's shared start page in real Gecko."""
 from __future__ import annotations
 import http.server
 import json
 import mimetypes
 import os
+import sys
+import shutil
+import secrets
 from pathlib import Path
 import socket
 import subprocess
@@ -23,6 +26,11 @@ def check(condition, label):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path.startswith(self.server.result_path):
+            result = self.path[len(self.server.result_path):]
+            if result in ("pass", "identity", "initial", "search", "shortcut", "reload"):
+                self.server.result = result
+                self.server.done.set()
         if self.path.startswith("/foxedge/"):
             asset = self.path.removeprefix("/foxedge/")
             if asset not in self.server.assets:
@@ -45,6 +53,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def start_server():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.assets = addon_files()
+    server.done = threading.Event()
+    server.result_path = "/" + secrets.token_hex(16) + "/"
+    server.result = "timeout"
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -90,10 +101,16 @@ class Driver:
         raise AssertionError("Expected Gecko document condition")
 
 def main():
-    check(os.name == "nt" and os.environ.get("GITHUB_ACTIONS") == "true" and
-          os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Hosted Windows only")
-    firefox = Path(os.environ["ProgramFiles"]) / "Mozilla Firefox" / "firefox.exe"
-    driver_exe = Path(os.environ["GECKOWEBDRIVER"]) / "geckodriver.exe"
+    check(os.environ.get("GITHUB_ACTIONS") == "true" and
+          os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted", "Hosted CI only")
+    if sys.platform == "win32":
+        firefox = Path(os.environ["ProgramFiles"]) / "Mozilla Firefox" / "firefox.exe"
+    elif sys.platform == "darwin":
+        firefox = Path("/Applications/Firefox.app/Contents/MacOS/firefox")
+    else:
+        firefox = Path(shutil.which("firefox") or "/missing")
+    driver_exe = Path(shutil.which("geckodriver") or "/missing")
+    print("Runtime found", firefox.is_file(), "driver found", driver_exe.is_file())
     check(firefox.is_file() and driver_exe.is_file(), "Preinstalled Gecko runtime unavailable")
     first, second = start_server(), start_server()
     try:
@@ -101,6 +118,19 @@ def main():
             folder = Path(tmp)
             xpi = folder / "newtab.xpi"
             make_xpi(xpi)
+            # Keep the production archive byte-for-byte intact. Add a single
+            # deferred script to a separate test copy with unchanged CSP.
+            probe = folder / "instrumented.xpi"
+            endpoint = f"http://127.0.0.1:{second.server_port}{second.result_path}"
+            script = Path(__file__).with_name("native-check.js").read_text(encoding="utf-8")
+            with zipfile.ZipFile(xpi) as clean, zipfile.ZipFile(probe, "w") as test:
+                for name in clean.namelist():
+                    data = clean.read(name)
+                    if name == "index.html":
+                        check(data.count(b"</head>") == 1, "Unexpected page structure")
+                        data = data.replace(b"</head>", b'<script defer src="native-check.js"></script></head>')
+                    test.writestr(name, data)
+                test.writestr("native-check.js", script.replace("RESULT_ORIGIN", endpoint))
             profiles = folder / "profiles"
             profiles.mkdir()
             port = free_port()
@@ -168,6 +198,10 @@ def main():
                 print("PASS Gecko ordinary-content FoxEdge UI, search destination, onion rejection and shortcut reload")
                 installed = driver.call("POST", "/moz/addon/install", {"path": str(xpi), "temporary": True})
                 check(installed == ADDON_ID, "Unexpected temporary extension ID")
+                driver.call("POST", "/moz/addon/uninstall", {"id": ADDON_ID})
+                check(driver.call("POST", "/moz/addon/install",
+                                  {"path": str(probe), "temporary": True}) == ADDON_ID,
+                      "Test copy failed to install")
                 # Use a separate test-only, zero-permission helper extension to
                 # perform the ordinary tabs.create action. Do not navigate directly
                 # to a restricted internal URL, change privileged driver settings,
@@ -198,25 +232,10 @@ def main():
                         break
                     time.sleep(.2)
                 check(len(new_handles) == 1, "Expected one native new tab")
+                second.done.wait(20)
+                check(second.result == "pass", "Native tab self-test: " + second.result)
                 driver.call("POST", "/window", {"handle": new_handles.pop()})
-                driver.wait("return document.title === 'FoxEdge' && document.querySelectorAll('#links .tile').length === 5")
-                check(driver.script("return location.protocol === 'moz-extension:'"),
-                      "Native tab did not route to a real extension page")
-                check(driver.script("return navigator.userAgent.includes('Gecko/') && !navigator.userAgent.includes('Chrome/')"),
-                      "Wrong rendering engine")
-                check(driver.script("return document.querySelector('h1').innerText.replace(/\\s/g,'') === 'FoxEdge'"),
-                      "FoxEdge branding missing")
-                check(driver.script("return (window.wrappedJSObject || window).destination('normal search') === 'https://www.google.com/search?q=normal%20search'"),
-                      "Search URL changed")
-                check(driver.script("return (window.wrappedJSObject || window).destination('example.onion') === null"), "Onion text must not go to search")
-                driver.script("""document.querySelector('.tile.add').click();
-                    document.querySelector('#name').value='Local fixture';
-                    document.querySelector('#url').value=arguments[0];
-                    document.querySelector('#edit').requestSubmit();""",
-                    "https://example.invalid/")
-                driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
-                driver.call("POST", "/refresh", {})
-                driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
+                driver.wait("return location.href === " + json.dumps(endpoint + "pass"))
                 print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
             finally:
