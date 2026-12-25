@@ -18,7 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        # [REFACTOR] Scope a Linux package review without retrying macOS bootstrap.
+        os: ${{ fromJSON(contains(github.event.head_commit.message, '[linux-native-only]') && '["ubuntu-24.04"]' || '["ubuntu-24.04","macos-15"]') }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
     steps:
@@ -53,3 +54,19 @@ jobs:
       - name: Compile and package locally
         shell: bash
         run: python3 gecko/build_desktop.py --wallet-lab "$RUNNER_TEMP/gecko"
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        if: runner.os == 'Linux'
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: '[NEW DRAFT] Compare verified native wallet to same-commit unsigned XPI'
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha256sum "$RUNNER_TEMP"/gecko/obj-foxedge-gecko/dist/foxedgegeckolabs-*.tar.xz
+          npm ci --ignore-scripts --no-fund --no-audit
+          npm ci --prefix labs/wallet --ignore-scripts --no-fund --no-audit
+          npm run build
+          python3 scripts/bundle_wallet.py
+          python3 scripts/compare_native_wallet.py "$RUNNER_TEMP/gecko"

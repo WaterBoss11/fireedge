@@ -97,19 +97,12 @@ Only the latter loads native-tab assertions. The test script is excluded
 from the source overlay. The Linux and Mac packages, platform branding,
 updates, keychain integration and default-browser behavior need native QA.
 
-## Optional launch check for an existing VPN
+## [REFACTOR] VPN quarantine
 
-```sh
-python3 gecko/vpn_launch.py /path/to/foxedgegeckolabs --service SERVICE_UUID
-```
-
-Only launches through this command check the selected VPN service. Linux
-requires an activated NetworkManager VPN connection. macOS requires a service
-known to scutil. Unsupported clients, missing status tools and unknown states
-block this launch. Tests use simulated status output. No provider is bundled.
-This check cannot verify routes, DNS, exit IP or protection after startup.
-Use a separately configured system VPN with its own kill switch. Never rely
-on this check for anonymity or use this unsigned build for sensitive data.
+The optional launcher and its tests are archived as disabled source in
+`quarantine/vpn/`, outside the Gecko overlay, test discovery and both packages.
+No network protection is provided by this code. Removing that directory and
+this section fully removes the helper.
 
 ## FireEdge Wallet in Labs
 
@@ -117,7 +110,7 @@ The developer workflow opts into the wallet with
 `python3 gecko/build_desktop.py --wallet-lab /path/to/fx-gecko-dev`.
 For manual Windows builds run `python gecko/wallet_test.py PATH_TO_PREPARED_SOURCE`
 after preparation, before mach build. Requires PowerShell 7, Node 22 and npm.
-The normal build flag remains off. No packages are published by these workflows.
+The normal build flag remains off. Native builds are never uploaded. Wallet CI retains one unsigned review XPI for seven days.
 
 **Pay** creates a mainnet request with a recipient and amount for an external
 wallet. The QR can cause a real payment if approved elsewhere. Use public

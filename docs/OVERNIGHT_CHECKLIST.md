@@ -52,7 +52,19 @@ compares Windows and macOS digests to Ubuntu. Check each job and SHA manually.
 Only GitHub-hosted disposable profiles run the UI checks. They install the
 verified clean package temporarily, then use a separate instrumented copy to
 exercise the popup document and decode QR pixels. The standard Gecko workflow
-exercises the older source overlay separately. No uploads or publication.
+exercises the older source overlay separately.
+[REFACTOR] After the Linux checks, only the verified unsigned review XPI is
+retained as `unsigned-ci-review-only-<short-sha>` for seven days. Compare the
+extracted XPI digest, not the enclosing Actions ZIP. No release is published.
+
+On Linux with Python 3.12+, run `python3 scripts/reproduce_wallet.py` after
+the local gate from a clean checkout. It exports HEAD twice and uses separate
+installs and caches, UTC and America/Los_Angeles, and the commit epoch. It
+compares both results with the local XPI. Native Linux checks the tarball
+against staging, then compares staging with a same-revision review build.
+The review build adds the guard, adapters, security modules and license.
+It renames the payment source and changes one import and the manifest name
+and version.
 
 The JSON storage report includes status, file count and skipped lock links.
 Only the unchanged POSIX root lock captured from the live fixture PID may

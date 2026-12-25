@@ -25,6 +25,29 @@ class ReviewArchive(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'Synthetic marker'):
                 inspect(archive(change), change)
 
+    def test_native_mapping(self):
+        """[NEW DRAFT] Only explicitly accounted-for packaging differences pass."""
+        import json
+        from compare_native_wallet import MANIFEST, REVIEW_ONLY, compare
+        native = {name: data for name, data in self.files.items() if name not in REVIEW_ONLY}
+        native['manifest.json'] = json.dumps(MANIFEST).encode()
+        native['payment.mjs'] = native.pop('payment-original.mjs')
+        native['payment-ui.js'] = native['payment-ui.js'].replace(
+            b"from './guardedPayment.js'", b"from './payment.mjs'")
+        compare(native, self.files)
+        for name in [*native, 'extra.js']:
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                compare(native | {name: b'changed'}, self.files)
+
+    def test_repro_diagnostics(self):
+        """[NEW DRAFT] A file mismatch and a ZIP-only mismatch both fail."""
+        from reproduce_wallet import compare
+        raw = archive(self.files)
+        with self.assertRaisesRegex(ValueError, 'popup.html'):
+            compare(raw, archive(self.files | {'popup.html': b'changed'}))
+        with self.assertRaisesRegex(ValueError, 'container only'):
+            compare(raw, raw + b'changed')
+
 
 if __name__ == '__main__':
     unittest.main()

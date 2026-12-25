@@ -1,4 +1,4 @@
-# [NEW DRAFT] Test-branch verification only. No artifacts, OIDC, secrets or publication.
+# [REFACTOR] One unsigned review XPI only. No release, OIDC or signing.
 name: '[NEW DRAFT] FireEdge offline wallet gates'
 on:
   push:
@@ -36,6 +36,25 @@ jobs:
         env:
           FIREEDGE_REVIEW_XPI: '1'
         run: python3 gecko/test_gecko.py
+      - name: '[NEW DRAFT] Compare independent clean exports across paths and timezones'
+        run: python3 scripts/reproduce_wallet.py
+      - name: '[REFACTOR] Recheck exact unsigned payload before retention'
+        id: review
+        env:
+          EXPECTED_WALLET_SHA256: ${{ steps.gate.outputs.wallet_sha256 }}
+        run: |
+          set -euo pipefail
+          test -f dist/FireEdge-Wallet-Review.xpi
+          test ! -L dist/FireEdge-Wallet-Review.xpi
+          python3 scripts/bundle_wallet.py --verify
+          echo "short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      - name: '[NEW DRAFT] Unsigned review only, seven days'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-ci-review-only-${{ steps.review.outputs.short }}
+          path: dist/FireEdge-Wallet-Review.xpi
+          if-no-files-found: error
+          retention-days: 7
   platforms:
     needs: linux
     if: ${{ !cancelled() && needs.linux.outputs.digest != '' }}

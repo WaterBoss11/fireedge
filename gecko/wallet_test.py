@@ -91,6 +91,7 @@ def exercise(driver, folder, server):
         raise AssertionError("Wallet self-test failed: " + server.result)
     if server.hits != 1:
         raise AssertionError("Unexpected wallet request to loopback")
+    print("[REFACTOR] PASS visible non-dismissible scope warning at startup, after clearing and on all four panels")
     print("[NEW DRAFT] PASS hidden pool controls, 2890 Unicode UI rejections, 2 long destination layouts and QR decodes, 8 unsupported metadata inputs")
     print("PASS Wallet connect-src denial and loopback positive control")
     print("PASS Gecko wallet extension page: validation, gated QR, send review, cancellation, simulated debit, fictional pool, BTC/XMR QR decode, invalidation and reset")

@@ -4,6 +4,17 @@ import {keccak_256} from './sha3.js';
 import './popup.js';
 const id = key => document.getElementById(key);
 const assert = value => {if (!value) throw Error()};
+// [REFACTOR] Verify the rendered notice outside every switchable panel.
+function checkScope(){
+  const note=id('scopeWarning');
+  assert(document.querySelectorAll('#scopeWarning').length===1 &&
+    note.parentElement===document.body && note.childElementCount===0 &&
+    note.getAttribute('role')==='note' && !note.hasAttribute('aria-hidden') &&
+    note.checkVisibility({opacityProperty:true,visibilityProperty:true}) &&
+    note.offsetWidth>0 && note.offsetHeight>0 &&
+    note.scrollWidth<=note.clientWidth && note.scrollHeight<=note.clientHeight);
+  assert(note.innerText==='Unaudited · Non-custodial (no software private keys) · Simulated mixer only · QR generation does not sign or anonymize.');
+}
 const fill = (key,value) => {
   id(key).value = value;
   id(key).dispatchEvent(new Event(key==='chain'?'change':'input'));
@@ -17,6 +28,7 @@ const decode = canvas => {
 let stage='identity';
 try {
   assert(browser.runtime.id==='fireedge-wallet-labs@fireedge.invalid' && localStorage.length===0);
+  checkScope();
   stage='policy';
   const denied = new Promise(resolve => {
     const timeout = setTimeout(()=>resolve(false),4000);
@@ -46,17 +58,20 @@ try {
   fill('recipient',sample);fill('amount','1.25');id('review').click();
   assert(!id('confirm').disabled);fill('amount','2');assert(id('confirm').disabled);
   id('review').click();id('walletClear').click();
+  checkScope();
   assert(id('confirm').disabled && !id('details').textContent && !id('recipient').value);
   fill('recipient',sample);fill('amount','1.25');id('review').click();id('confirm').click();
   assert(id('balance').textContent.endsWith('8.75 XMR') && id('confirm').disabled);
   stage='pool';
   for(const control of ['pay','receive','send']){
     id(control).click();
+    checkScope();
     assert(id('pool').hidden && id('held').textContent==='0 BTC');
     id('advance').click();
     assert(id('held').textContent==='0 BTC');
   }
   id('mixer').click();assert(!id('pool').hidden && id('networkLabel').hidden);
+  checkScope();
   id('advance').click();assert(id('held').textContent==='7 BTC');
   id('restart').click();assert(id('alice').textContent==='2 BTC');
   id('advance').click();id('advance').click();

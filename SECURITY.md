@@ -69,7 +69,10 @@ operators and batch permits are unsupported. See the
 - CI uses public and synthetic examples. It checks closed disposable profiles
   for selected literals and archive contents for fixture markers. It cannot
   exclude compressed content, encrypted stores, device logs, swap, crash dumps,
-  external files or all network activity. No fixture, profile or XPI upload.
+  external files or all network activity. [REFACTOR] The Linux wallet job retains only the
+  verified unsigned review XPI for seven days as a GitHub Actions artifact.
+  Anyone with artifact access can download it for comparison. Never distribute
+  it as an installer. No fixtures, profiles or instrumented copies are uploaded.
 
 ## Reporting a security issue
 

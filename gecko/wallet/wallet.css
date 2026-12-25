@@ -3,6 +3,7 @@ body{width:340px;padding:18px;margin:0}
 header,nav{display:flex;align-items:center;justify-content:space-between;gap:8px}
 strong{font-size:20px;letter-spacing:-.7px}header span{color:#ffb580}
 p{color:#cbc6d4;overflow-wrap:anywhere;margin:10px 0}
+#scopeWarning{color:#ffe0bb;background:#34231f;border-inline-start:3px solid #ffad78;border-radius:5px;padding:8px 10px;font-size:13px;font-weight:600}
 button,input:not([type=checkbox]),select,textarea{box-sizing:border-box;width:100%;background:#282630;border:1px solid #484452;border-radius:9px;padding:10px;color:inherit;font:inherit}
 button{cursor:pointer;font-weight:600;margin:4px 0}
 button:enabled:hover{border-color:#ff9463}
