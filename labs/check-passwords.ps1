@@ -47,12 +47,12 @@ try {
   } finally {if(!$p.HasExited){$p.Kill()};$p.Dispose()}
 } finally {Set-Content -LiteralPath sample.csv -NoNewline -Value $source}
 Write-Host 'PASS Preview and cancellation of a new login preserved the encrypted library'
-foreach($replace in @($false,$true)){
-  $p=Start-FixtureWindow 'library' (-not $replace)
+foreach($replace in @('none','different','same')){
+  $p=Start-FixtureWindow 'library' ($replace -eq 'none')
   try {
     if((Read-FixtureLine $p) -ne 'reopened-masked'){throw 'Expected masked login on repeat view'}
     Write-Host 'PASS Closing a revealed login and reopening left it masked and the fixture clipboard unchanged'
-    if(!$replace){
+    if($replace -eq 'none'){
       if((Read-FixtureLine $p 32000) -ne 'timer-masked'){throw 'Login display timeout failed'}
       Write-Host 'PASS Native login masked after 20 seconds without copying'
       if((Read-FixtureLine $p) -ne 'switch-masked'){throw 'Login window switch failed'}
@@ -65,10 +65,15 @@ foreach($replace in @($false,$true)){
     if(![Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')){throw 'Expected clipboard exclusion'}
     if(![Windows.Forms.Clipboard]::ContainsText()){throw 'Expected the synthetic copy to be available'}
     if([Windows.Forms.Clipboard]::GetText() -cne ((Get-Content sample.csv -Tail 1) -split ',')[2]){throw 'Unexpected synthetic copy'}
-    if($replace){
-      [Windows.Forms.Clipboard]::SetText('later test copy')
-      if(!$p.WaitForExit(5000) -or $p.ExitCode -or [Windows.Forms.Clipboard]::GetText() -ne 'later test copy'){throw 'Newer copy should survive'}
+    if($replace -ne 'none'){
+      # A new clipboard write must survive even if its text is identical.
+      # Only the generated sample is ever used by this hosted fixture.
+      $replacement=if($replace -eq 'same'){((Get-Content sample.csv -Tail 1) -split ',')[2]}else{'later test copy'}
+      [Windows.Forms.Clipboard]::SetText($replacement)
+      if(!$p.WaitForExit(5000) -or $p.ExitCode -or [Windows.Forms.Clipboard]::GetText() -cne $replacement){throw 'Newer copy should survive'}
+      if([Windows.Forms.Clipboard]::ContainsData('ExcludeClipboardContentFromMonitorProcessing')){throw 'New clipboard data was not preserved'}
       [Windows.Forms.Clipboard]::Clear()
+      Write-Host "PASS Newer $replace text clipboard write preserved"
     }else{
       # Measure from the native Copy click, including time in the checks above.
       # Windows Stopwatch uses the same monotonic clock in both processes.

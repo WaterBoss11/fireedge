@@ -32,14 +32,19 @@ jobs:
           foreach($file in @('LICENSE.txt','PRIVACY.md','CODE_SIGNING.md')){
             if(!(Test-Path "dist\payload\resources\app\$file")){throw "Missing $file"}
           }
+      - name: Scan the exact upload directory before export
+        shell: pwsh
+        run: |
+          $stage=New-Item -ItemType Directory -Path dist/staged
+          Copy-Item -LiteralPath dist/payload -Destination $stage.FullName -Recurse
+          Copy-Item -LiteralPath dist/FoxEdge-Labs-Setup.exe,dist/SHA256SUMS.txt -Destination $stage.FullName
+          node labs/check-fixtures.cjs --staged $stage.FullName
+          if($LASTEXITCODE){throw 'Pre-upload artifact check failed'}
       - name: Stage unsigned test files for an isolated installation check
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: labs-unsigned-test-input
-          path: |
-            dist/payload/
-            dist/FoxEdge-Labs-Setup.exe
-            dist/SHA256SUMS.txt
+          path: dist/staged/
           if-no-files-found: error
           retention-days: 1
           compression-level: 1

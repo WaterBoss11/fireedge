@@ -59,15 +59,32 @@ function Invoke-LabsSetup {
 }
 Invoke-LabsSetup
 $source=(Resolve-Path dist\payload).Path
-$files=Get-ChildItem $source -Recurse -File -Force
-foreach($file in $files){
-    $rel=$file.FullName.Substring($source.Length+1)
-    if((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath "$install\$rel").Hash){throw "Payload mismatch $rel"}
+$files=Get-ChildItem -LiteralPath $source -Recurse -File -Force
+function Assert-InstalledInventory([bool]$Repeat=$false){
+    # Check extracted installer output, not just the uncompressed artifact.
+    # The installer generates these two files; the repeat test adds one sentinel.
+    $extra=@('labs.ico','Uninstall.exe')
+    if($Repeat){$extra+='extra-user-file.txt'}
+    $expected=@(Get-ChildItem -LiteralPath $source -Force -Recurse | ForEach-Object {
+        $_.FullName.Substring($source.Length+1)
+    })+$extra
+    $actual=@(Get-ChildItem -LiteralPath $install -Force -Recurse | ForEach-Object {
+        if($_.Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected linked installed entry'}
+        $_.FullName.Substring($install.Length+1)
+    })
+    if(Compare-Object -ReferenceObject $expected -DifferenceObject $actual -CaseSensitive){throw 'Unexpected or missing installed entry'}
+    foreach($file in $files){
+        $rel=$file.FullName.Substring($source.Length+1)
+        if((Get-FileHash -LiteralPath $file.FullName).Hash -ne (Get-FileHash -LiteralPath "$install\$rel").Hash){throw "Payload mismatch $rel"}
+    }
+    Write-Host "PASS Exact installed inventory and $($files.Count) payload hashes (repeat=$Repeat)"
 }
-Write-Host "PASS Normal setup, auto launch, shortcut, uninstall entry, $($files.Count) file hashes"
+Assert-InstalledInventory
+Write-Host 'PASS Normal setup, auto launch, shortcut and uninstall entry'
 Set-Content "$profile\Profile\sentinel" 'labs'
 Set-Content "$install\extra-user-file.txt" 'keep'
 Invoke-LabsSetup
+Assert-InstalledInventory $true
 Write-Host 'PASS Repeat setup and launch'
 # Open the actual Start shortcut. Dismiss the initial dialog without downloading
 # a component or initiating a Tor connection. No clipboard or keystrokes needed.

@@ -30,7 +30,9 @@ try {
   function Show-CheckedLog {
     if(Test-Path $env:LABS_LOG){
       $lines=Get-Content -LiteralPath $env:LABS_LOG
-      if($lines -match 'private-demo-'){throw 'Synthetic password marker in browser log. Output withheld.'}
+      $address=[regex]::Match((Get-Content labs/wallet/test.mjs -Raw), "const example='([^']+)'").Groups[1].Value
+      if(!$address){throw 'Missing public test marker. Output withheld.'}
+      if(($lines -match 'private-demo-') -or ($lines -cmatch ([regex]::Escape($address)))){throw 'Synthetic fixture marker in browser log. Output withheld.'}
       $lines
     }
   }
