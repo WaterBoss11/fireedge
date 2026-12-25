@@ -15,6 +15,36 @@ if((Get-Content "$root\Profile\sentinel") -ne 'labs' -or (Test-Path $flag) -or (
     throw 'Expected fresh installer fixture before startup tests'
 }
 Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Windows.Forms
+# Some runner images expose every WinForms child as a UIA Pane. Require
+# an actual enabled, visible Windows button owned by this exact dialog.
+Add-Type @'
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class LabsDialogButton {
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int GetClassName(IntPtr window, StringBuilder text, int count);
+    [DllImport("user32.dll")] static extern IntPtr GetParent(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window,out uint pid);
+    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern bool PostMessage(IntPtr window,uint message,IntPtr w,IntPtr l);
+    public static bool Matches(IntPtr window,IntPtr parent,int process){
+        uint owner;
+        var cls=new StringBuilder(256);
+        if(window==IntPtr.Zero || GetParent(window)!=parent || GetWindowThreadProcessId(window,out owner)==0 ||
+           owner!=process || !IsWindowEnabled(window) || !IsWindowVisible(window) ||
+           GetClassName(window,cls,cls.Capacity)==0)return false;
+        var name=cls.ToString();
+        return name.StartsWith("WindowsForms10.BUTTON.",StringComparison.OrdinalIgnoreCase) ||
+               name.Equals("Button",StringComparison.OrdinalIgnoreCase);
+    }
+    public static void Click(IntPtr window,IntPtr parent,int process){
+        if(!Matches(window,parent,process) || !PostMessage(window,0x00F5,IntPtr.Zero,IntPtr.Zero))
+            throw new InvalidOperationException("Expected launcher button unavailable");
+    }
+}
+'@
 function Assert-LabsClosed {
     if(Get-Process -Name 'FoxEdge Labs' -ErrorAction SilentlyContinue){throw 'Normal Labs process remained open'}
 }
@@ -47,10 +77,9 @@ function Get-LauncherButton($proc,[string]$pattern){
         $controls=$window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
         foreach($button in $controls){
             $info=$button.Current
-            if($info.ProcessId -eq $proc.Id -and $info.ControlType -eq [Windows.Automation.ControlType]::Button -and
-               $info.Name -like $pattern -and $info.IsEnabled -and !$info.IsOffscreen){
-                $null=$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
-                return $button
+            if($info.ProcessId -eq $proc.Id -and $info.Name -like $pattern -and $info.IsEnabled -and !$info.IsOffscreen -and
+               [LabsDialogButton]::Matches([IntPtr]$info.NativeWindowHandle,$proc.MainWindowHandle,$proc.Id)){
+                return [IntPtr]$info.NativeWindowHandle
             }
         }
         Start-Sleep -Milliseconds 200
@@ -71,7 +100,7 @@ try{
         $launcher=Open-Startup -External:$external
         $null=Get-LauncherButton $launcher 'Restore regular startup*'
         $cancelButton=Get-LauncherButton $launcher 'Cancel'
-        $cancelButton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        [LabsDialogButton]::Click($cancelButton,$launcher.MainWindowHandle,$launcher.Id)
         if(!$launcher.WaitForExit(10000) -or $launcher.ExitCode -ne 0){throw 'Cancel failed'}
         Assert-LabsClosed
         if($listener.Pending() -or (Test-Path $component) -or !(Test-Path $flag) -or (Get-RegularSnapshot) -cne $snapshot){
@@ -86,7 +115,7 @@ if($event.head_commit.message -notmatch '\[tor-live\]'){Write-Host 'Live Tor che
 if($event.after -ne $env:GITHUB_SHA -or $event.head_commit.id -ne $env:GITHUB_SHA){throw 'Unexpected source revision'}
 $launcher=Open-Startup
 $button=Get-LauncherButton $launcher 'Install*open'
-$button.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+[LabsDialogButton]::Click($button,$launcher.MainWindowHandle,$launcher.Id)
 if(!$launcher.WaitForExit(235000) -or $launcher.ExitCode -ne 0){throw 'Official installer or launch did not finish'}
 $torWindow=$null
 for($i=0;$i -lt 120;$i++){
