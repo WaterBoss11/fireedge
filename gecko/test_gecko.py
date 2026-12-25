@@ -10,12 +10,11 @@ import tempfile
 import threading
 import time
 import urllib.request
-from uuid import UUID
+import urllib.error
+from urllib.parse import urlsplit
 
 from prepare import ADDON_ID, PREFS, make_xpi
 
-UUID_TEST = str(UUID("9ac9d703-999e-4677-9a7e-2abd5da8d0e5"))
-ROOT = f"moz-extension://{UUID_TEST}/index.html"
 
 def check(condition, label):
     if not condition:
@@ -51,8 +50,15 @@ class Driver:
         data = None if body is None else json.dumps(body).encode()
         req = urllib.request.Request(self.base + path, data=data, method=method,
                                      headers={"Content-Type": "application/json"})
-        with self.opener.open(req, timeout=45) as response:
-            value = json.load(response)["value"]
+        try:
+            with self.opener.open(req, timeout=45) as response:
+                value = json.load(response)["value"]
+        except urllib.error.HTTPError as error:
+            # The profile and all addresses are disposable, synthetic fixtures.
+            detail = json.loads(error.read()).get("value", {})
+            raise RuntimeError("Gecko command " + path.rsplit("/", 1)[-1] + ": " +
+                               str(detail.get("error")) + ": " +
+                               str(detail.get("message"))) from None
         if isinstance(value, dict) and value.get("error"):
             raise RuntimeError("Gecko WebDriver command failed: " + value["error"])
         return value
@@ -101,7 +107,6 @@ def main():
                 else:
                     raise RuntimeError("Gecko driver was not ready")
                 prefs = dict(PREFS)
-                prefs["extensions.webextensions.uuids"] = json.dumps({ADDON_ID: UUID_TEST})
                 session = driver.request("POST", "/session", {"capabilities": {"alwaysMatch": {
                     "browserName": "firefox",
                     "moz:firefoxOptions": {"binary": str(firefox),
@@ -114,17 +119,31 @@ def main():
                 check(Path(caps["moz:profile"]).resolve().is_relative_to(profiles.resolve()),
                       "Unexpected browser profile")
                 print("PASS Gecko runtime", caps["browserVersion"], "with disposable profile")
-                driver.call("POST", "/moz/addon/install", {"path": str(xpi), "temporary": True})
-                # Gecko loads the actual packaged extension page, not a simulation.
-                driver.load(ROOT)
+                installed = driver.call("POST", "/moz/addon/install", {"path": str(xpi), "temporary": True})
+                check(installed == ADDON_ID, "Unexpected temporary extension ID")
+                # Gecko allocates its own internal UUID at installation. Read the
+                # manifest link from the browser's normal local debugging page.
+                # No privileged browser context or global extension setting change.
+                driver.load("about:debugging#/runtime/this-firefox")
+                manifest_url = driver.wait("""
+                    const target = [...document.querySelectorAll('.debug-target-item')]
+                        .find(item => item.textContent.includes(arguments[0]));
+                    return target?.querySelector('a.qa-manifest-url')?.href || null;
+                    """.replace("arguments[0]", json.dumps(ADDON_ID)), timeout=20)
+                parsed = urlsplit(manifest_url)
+                check(parsed.scheme == "moz-extension" and parsed.path == "/manifest.json",
+                      "Unexpected Gecko extension manifest URL")
+                root = f"moz-extension://{parsed.netloc}/index.html"
+                # Load genuine packaged extension in stock Firefox.
+                driver.load(root)
                 driver.wait("return document.title === 'FoxEdge' && document.querySelectorAll('#links .tile').length === 5")
                 check(driver.script("return navigator.userAgent.includes('Gecko/') && !navigator.userAgent.includes('Chrome/')"),
                       "Wrong rendering engine")
                 check(driver.script("return document.querySelector('h1').innerText.replace(/\\s/g,'') === 'FoxEdge'"),
                       "FoxEdge branding missing")
-                check(driver.script("return destination('normal search') === 'https://www.google.com/search?q=normal%20search'"),
+                check(driver.script("return (window.wrappedJSObject || window).destination('normal search') === 'https://www.google.com/search?q=normal%20search'"),
                       "Search URL changed")
-                check(driver.script("return destination('example.onion') === null"), "Onion text must not go to search")
+                check(driver.script("return (window.wrappedJSObject || window).destination('example.onion') === null"), "Onion text must not go to search")
                 driver.script("""document.querySelector('.tile.add').click();
                     document.querySelector('#name').value='Local fixture';
                     document.querySelector('#url').value=arguments[0];
@@ -138,7 +157,7 @@ def main():
                 # data permission. Omit URL so the native new-tab override is used.
                 previous_handles = driver.call("GET", "/window/handles")
                 created = driver.call("POST", "/execute/async", {"script":
-                    "const done=arguments[arguments.length-1]; window.browser.tabs.create({active:true}).then(()=>done(true),()=>done(false));",
+                    "const done=arguments[arguments.length-1]; (window.wrappedJSObject || window).browser.tabs.create({active:true}).then(()=>done(true),()=>done(false));",
                     "args": []})
                 check(created is True, "Gecko failed to open a native new tab")
                 handles = driver.call("GET", "/window/handles")
