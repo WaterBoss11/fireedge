@@ -28,3 +28,13 @@ class DesktopTests(unittest.TestCase):
                         (dist / ("fixture" + suffix)).write_bytes(b"fixture")
                 run.side_effect = generate
                 desktop.build(path)
+                path = path / "wallet_build"
+                path.mkdir()
+                (path / "mach").touch()
+                git.side_effect = [desktop.UPSTREAM["revision"], str(path), "false"]
+                with patch("wallet_test.stage") as stage:
+                    desktop.build(path, wallet_lab=True)
+                    stage.assert_called_once_with(path)
+                self.assertEqual(run.call_args.args[0][1], "python")
+                self.assertTrue(run.call_args.args[0][-1].endswith("verify_wallet.py"))
+                self.assertTrue(run.call_args.kwargs["check"])

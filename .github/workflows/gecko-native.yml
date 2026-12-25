@@ -52,4 +52,4 @@ jobs:
           ./mach --no-interactive bootstrap --application-choice browser --no-system-changes
       - name: Compile and package locally
         shell: bash
-        run: python3 gecko/build_desktop.py "$RUNNER_TEMP/gecko"
+        run: python3 gecko/build_desktop.py --wallet-lab "$RUNNER_TEMP/gecko"

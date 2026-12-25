@@ -80,3 +80,19 @@ test('encoded and formatted onion text stays out of search and shortcuts', () =>
   assert.equal(destination('onion soup 50% off'), 'https://www.google.com/search?q=onion%20soup%2050%25%20off');
   assert.equal(destination('example.onionring.org'), 'https://example.onionring.org/');
 });
+
+test('wallet addresses and payment requests stay out of shortcuts and search', () => {
+  for (const text of [
+    'monero:fixture?tx_amount=0.1', 'BITCOIN:fixture?amount=1',
+    'monero-wallet:fixture', 'pay ethereum:fixture@1', 'dogecoin:fixture',
+    'lightning:fixture', 'litecoin:fixture', 'wc:fixture',
+    'mon\u200bero%3Afixture', 'https://example.org/?uri=bitcoin%253Afixture',
+    'ｂｉｔｃｏｉｎ：fixture', '4AdUndXHHZ6cfufTMvppY6JwXNouMBzSkbLYfpAV5Usx3skxNgYeYTRj5UzqtReoS44qo9mtmXCqY45DJ852K5Jv2684Rge',
+    'BC1QW508D6QEJXTDG4Y5R3ZARVARY0C5XW7KV8F3T4', '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
+  ]) {
+    assert.equal(destination(text), null);
+    assert.equal(webAddress(text), null);
+  }
+  assert.equal(destination('bitcoin price'), 'https://www.google.com/search?q=bitcoin%20price');
+  assert.equal(destination('https://bitcoin.org'), 'https://bitcoin.org/');
+});

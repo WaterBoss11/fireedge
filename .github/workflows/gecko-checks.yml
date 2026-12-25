@@ -20,6 +20,8 @@ jobs:
         run: |
           python3 -c "import shutil, platform; print(platform.machine(), shutil.disk_usage('.').free // 2**30, 'GiB free')"
           python3 -m unittest discover -s gecko -v
+      - name: Test payment input handling before navigation
+        run: node --test tests/newtab.test.cjs
       - name: Test offline wallet amounts and cancellation
         run: node gecko/test-ledger.mjs
       - name: Test external payment requests

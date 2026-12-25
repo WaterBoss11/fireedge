@@ -32,7 +32,7 @@ disposable profile and a temporary add-on. It does not build or publish a
 FoxEdge executable. No real profiles, credentials, wallet addresses or web
 accounts are used. The native build, its exact startup behavior, chrome
 appearance, installer, signed updater, password-library migration, YouTube
-resume and test-only receive panel must be tested before distribution.
+resume and offline payment action must be tested before distribution.
 
 ## Full source build (Windows developer workstation)
 
@@ -111,20 +111,21 @@ This check cannot verify routes, DNS, exit IP or protection after startup.
 Use a separately configured system VPN with its own kill switch. Never rely
 on this check for anonymity or use this unsigned build for sensitive data.
 
-## Offline wallet experiment
+## FireEdge Wallet in Labs
 
-On a disposable Windows developer checkout with Python 3.10+, PowerShell 7
-and Node 22, run `python gecko/wallet_test.py PATH_TO_PREPARED_SOURCE`
-after prepare.py and before mach build to opt into the wallet toolbar action.
-Packaging uses the Labs dependency lock and verified QR generator download.
-The extension itself has no host or storage permissions and blocks network
-requests. The native packaging workflow leaves the wallet out by default.
+The developer workflow opts into the wallet with
+`python3 gecko/build_desktop.py --wallet-lab /path/to/fx-gecko-dev`.
+For manual Windows builds run `python gecko/wallet_test.py PATH_TO_PREPARED_SOURCE`
+after preparation, before mach build. Requires PowerShell 7, Node 22 and npm.
+The normal build flag remains off. No packages are published by these workflows.
 
-Receive validates a public test address and renders a QR for comparison.
-It cannot verify ownership or detect a payment. Send subtracts from a temporary
-fictional balance after review. Mixer runs a separate fixed seven-unit
-accounting example. Neither simulation signs or broadcasts anything. Closing
-the popup discards the session. Never enter keys, recovery phrases or real funds.
-Windows CI loads the clean extension temporarily, then exercises a test copy
-of the popup document in a tab. Clicking the native toolbar and testing a
-packaged executable remain separate manual checks.
+**Pay** creates a mainnet request with a recipient and amount for an external
+wallet. The QR can cause a real payment if approved elsewhere. Use public
+test examples only during development. No secret, login or external service
+is needed. **Receive** shows the address from a separate wallet after a
+checksum and manual comparison. **Practice** and **Pool demo** use
+fictional amounts only. The browser has no account balance, signing,
+broadcast or settlement verification. No pooling service is connected.
+
+Read the [wallet privacy review](WALLET-PRIVACY.md) for the trust boundaries,
+verification plan and outstanding release blockers.

@@ -139,6 +139,12 @@ byId('search').onsubmit = (event) => {
   const q = byId('q');
   const dest = destination(q.value);
   if (!dest && q.value.trim()) {
+    if (walletInput(q.value)) {
+      q.value = '';
+      q.setCustomValidity('Wallet details cleared. Open your wallet to review payments.');
+      q.reportValidity();
+      return;
+    }
     q.setCustomValidity(
       onionInput(q.value)
         ? 'Use Tor Browser for .onion sites. In FoxEdge, press Ctrl+Shift+P.'
