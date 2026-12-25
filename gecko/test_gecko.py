@@ -11,7 +11,7 @@ import threading
 import time
 import urllib.request
 import urllib.error
-from urllib.parse import urlsplit
+import zipfile
 
 from prepare import ADDON_ID, PREFS, make_xpi
 
@@ -119,24 +119,56 @@ def main():
                 check(Path(caps["moz:profile"]).resolve().is_relative_to(profiles.resolve()),
                       "Unexpected browser profile")
                 print("PASS Gecko runtime", caps["browserVersion"], "with disposable profile")
+                origin1 = f"http://127.0.0.1:{first.server_port}/"
+                origin2 = f"http://127.0.0.1:{second.server_port}/"
+                driver.load(origin1)
+                driver.script("localStorage.setItem('fixture','local-only')")
+                for name in ("camera", "microphone", "geolocation", "notifications"):
+                    state = driver.call("POST", "/execute/async", {"script":
+                        "const done=arguments[arguments.length-1]; navigator.permissions.query({name:arguments[0]}).then(p=>done(p.state),()=>done('error'))",
+                        "args": [name]})
+                    check(state == "denied", name + " did not start denied")
+                driver.load(origin2)
+                check(driver.script("return localStorage.getItem('fixture') === null"), "Origins shared storage")
+                driver.load(origin1)
+                check(driver.script("return localStorage.getItem('fixture') === 'local-only'"), "Site data did not persist")
+                print("PASS Gecko permission denial and normal origin storage isolation")
                 installed = driver.call("POST", "/moz/addon/install", {"path": str(xpi), "temporary": True})
                 check(installed == ADDON_ID, "Unexpected temporary extension ID")
-                # Gecko allocates its own internal UUID at installation. Read the
-                # manifest link from the browser's normal local debugging page.
-                # No privileged browser context or global extension setting change.
-                driver.load("about:debugging#/runtime/this-firefox")
-                manifest_url = driver.wait("""
-                    const target = [...document.querySelectorAll('.debug-target-item')]
-                        .find(item => item.textContent.includes(arguments[0]));
-                    return target?.querySelector('a.qa-manifest-url')?.href || null;
-                    """.replace("arguments[0]", json.dumps(ADDON_ID)), timeout=20)
-                parsed = urlsplit(manifest_url)
-                check(parsed.scheme == "moz-extension" and parsed.path == "/manifest.json",
-                      "Unexpected Gecko extension manifest URL")
-                root = f"moz-extension://{parsed.netloc}/index.html"
-                # Load genuine packaged extension in stock Firefox.
-                driver.load(root)
+                # Use a separate test-only, zero-permission helper extension to
+                # perform the ordinary tabs.create action. Do not navigate directly
+                # to a restricted internal URL, change privileged driver settings,
+                # or modify the program's XPI.
+                helper = folder / "open-native-tab.xpi"
+                helper_id = "foxedge-ci-native-tab@fireedge.invalid"
+                with zipfile.ZipFile(helper, "w") as archive:
+                    archive.writestr("manifest.json", json.dumps({
+                        "manifest_version": 3, "name": "FoxEdge CI native tab fixture",
+                        "version": "1.0", "browser_specific_settings": {"gecko": {
+                            "id": helper_id,
+                            "data_collection_permissions": {"required": ["none"]}}},
+                        "background": {"scripts": ["open.js"]},
+                    }))
+                    archive.writestr("open.js", """
+                        browser.runtime.onInstalled.addListener(() => {
+                            browser.tabs.create({active: true});
+                        });
+                    """)
+                prior = set(driver.call("GET", "/window/handles"))
+                check(driver.call("POST", "/moz/addon/install",
+                                  {"path": str(helper), "temporary": True}) == helper_id,
+                      "Native tab fixture failed to install")
+                until = time.monotonic() + 20
+                while time.monotonic() < until:
+                    new_handles = set(driver.call("GET", "/window/handles")) - prior
+                    if new_handles:
+                        break
+                    time.sleep(.2)
+                check(len(new_handles) == 1, "Expected one native new tab")
+                driver.call("POST", "/window", {"handle": new_handles.pop()})
                 driver.wait("return document.title === 'FoxEdge' && document.querySelectorAll('#links .tile').length === 5")
+                check(driver.script("return location.protocol === 'moz-extension:'"),
+                      "Native tab did not route to a real extension page")
                 check(driver.script("return navigator.userAgent.includes('Gecko/') && !navigator.userAgent.includes('Chrome/')"),
                       "Wrong rendering engine")
                 check(driver.script("return document.querySelector('h1').innerText.replace(/\\s/g,'') === 'FoxEdge'"),
@@ -153,33 +185,7 @@ def main():
                 driver.call("POST", "/refresh", {})
                 driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
                 print("PASS Real Gecko FoxEdge page, Google destination, onion rejection and shortcut reload")
-                # Use Gecko's actual WebExtension tab API, available without tab
-                # data permission. Omit URL so the native new-tab override is used.
-                previous_handles = driver.call("GET", "/window/handles")
-                created = driver.call("POST", "/execute/async", {"script":
-                    "const done=arguments[arguments.length-1]; (window.wrappedJSObject || window).browser.tabs.create({active:true}).then(()=>done(true),()=>done(false));",
-                    "args": []})
-                check(created is True, "Gecko failed to open a native new tab")
-                handles = driver.call("GET", "/window/handles")
-                new_handles = set(handles) - set(previous_handles)
-                check(len(new_handles) == 1, "Expected one new Gecko tab")
-                driver.call("POST", "/window", {"handle": new_handles.pop()})
-                driver.wait("return document.title === 'FoxEdge' && !!document.querySelector('#search')")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
-                origin1 = f"http://127.0.0.1:{first.server_port}/"
-                origin2 = f"http://127.0.0.1:{second.server_port}/"
-                driver.load(origin1)
-                driver.script("localStorage.setItem('fixture','local-only')")
-                for name in ("camera", "microphone", "geolocation", "notifications"):
-                    state = driver.call("POST", "/execute/async", {"script":
-                        "const done=arguments[arguments.length-1]; navigator.permissions.query({name:arguments[0]}).then(p=>done(p.state),()=>done('error'))",
-                        "args": [name]})
-                    check(state == "denied", name + " did not start denied")
-                driver.load(origin2)
-                check(driver.script("return localStorage.getItem('fixture') === null"), "Origins shared storage")
-                driver.load(origin1)
-                check(driver.script("return localStorage.getItem('fixture') === 'local-only'"), "Site data did not persist")
-                print("PASS Gecko permission denial and normal origin storage isolation")
             finally:
                 if driver.session:
                     try:
