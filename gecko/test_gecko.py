@@ -2,6 +2,7 @@
 from __future__ import annotations
 import http.server
 import json
+import mimetypes
 import os
 from pathlib import Path
 import socket
@@ -13,7 +14,7 @@ import urllib.request
 import urllib.error
 import zipfile
 
-from prepare import ADDON_ID, PREFS, make_xpi
+from prepare import ADDON_ID, PREFS, make_xpi, addon_files, manifest
 
 
 def check(condition, label):
@@ -22,9 +23,19 @@ def check(condition, label):
 
 class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        payload = b"<!doctype html><title>Local Gecko fixture</title><h1>Local</h1>"
+        if self.path.startswith("/foxedge/"):
+            asset = self.path.removeprefix("/foxedge/")
+            if asset not in self.server.assets:
+                self.send_error(404)
+                return
+            payload = self.server.assets[asset]
+            content_type = mimetypes.guess_type(asset)[0] or "application/octet-stream"
+        else:
+            payload = b"<!doctype html><title>Local Gecko fixture</title><h1>Local</h1>"
+            content_type = "text/html; charset=utf-8"
         self.send_response(200)
-        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Security-Policy", manifest()["content_security_policy"]["extension_pages"])
         self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
         self.wfile.write(payload)
@@ -33,6 +44,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
 def start_server():
     server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.assets = addon_files()
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 
@@ -133,6 +145,27 @@ def main():
                 driver.load(origin1)
                 check(driver.script("return localStorage.getItem('fixture') === 'local-only'"), "Site data did not persist")
                 print("PASS Gecko permission denial and normal origin storage isolation")
+                # Separate ordinary-content test of the exact packaged HTML,
+                # JS, CSS and images, served only by the loopback fixture with
+                # the same CSP. This is NOT proof of native extension routing.
+                driver.load(origin1 + "foxedge/index.html")
+                driver.wait("return document.title === 'FoxEdge' && document.querySelectorAll('#links .tile').length === 5")
+                check(driver.script("return navigator.userAgent.includes('Gecko/') && !navigator.userAgent.includes('Chrome/')"),
+                      "Wrong rendering engine")
+                check(driver.script("return document.querySelector('h1').innerText.replace(/\\s/g,'') === 'FoxEdge'"),
+                      "FoxEdge branding missing")
+                check(driver.script("return (window.wrappedJSObject || window).destination('normal search') === 'https://www.google.com/search?q=normal%20search'"),
+                      "Search URL changed")
+                check(driver.script("return (window.wrappedJSObject || window).destination('example.onion') === null"), "Onion text must not go to search")
+                driver.script("""document.querySelector('.tile.add').click();
+                    document.querySelector('#name').value='Local fixture';
+                    document.querySelector('#url').value=arguments[0];
+                    document.querySelector('#edit').requestSubmit();""",
+                    "https://example.invalid/")
+                driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
+                driver.call("POST", "/refresh", {})
+                driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
+                print("PASS Gecko ordinary-content FoxEdge UI, search destination, onion rejection and shortcut reload")
                 installed = driver.call("POST", "/moz/addon/install", {"path": str(xpi), "temporary": True})
                 check(installed == ADDON_ID, "Unexpected temporary extension ID")
                 # Use a separate test-only, zero-permission helper extension to
@@ -184,7 +217,7 @@ def main():
                 driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
                 driver.call("POST", "/refresh", {})
                 driver.wait("return [...document.querySelectorAll('#links a')].some(a => a.textContent.includes('Local fixture'))")
-                print("PASS Real Gecko FoxEdge page, Google destination, onion rejection and shortcut reload")
+                print("PASS Gecko extension page, Google destination, onion rejection and shortcut reload")
                 print("PASS Native Gecko new-tab routing to the FoxEdge page")
             finally:
                 if driver.session:
