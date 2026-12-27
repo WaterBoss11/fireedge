@@ -160,3 +160,13 @@ FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed pr
 - `user.js` is reapplied every start but is not a lock. `--emit-lock-cfg DIR` writes `lockPref` autoconfig files for you to install into Firefox yourself. The launcher never edits a Firefox install. **[NEEDS LOCAL RUN]**: confirm autoconfig placement for your Firefox build.
 - `privacy.json` now also pins Normandy, studies, Safe Browsing (including download lookups), Remote Settings, telemetry endpoints and alt-svc off for every FoxEdge Gecko build. That removes Safe Browsing's phishing/malware warnings; OCSP is left at Firefox defaults on purpose.
 - Pref names and their effect on Firefox ESR 153 are unverified without a Firefox run: `scripts/fe_live_verify.py`.
+
+## [NEW DRAFT] Optional Arti wrapper for OPSEC Mode
+
+`python3 gecko/arti_runner.py --firefox /path/to/firefox [--arti /path/to/arti] [--socks-port N]`
+
+Starts `arti proxy` on 127.0.0.1 with its cache and state in a wiped temp dir (fresh Tor bootstrap every launch), waits for a SOCKS5 greeting, probes that nothing answers on the machine's non-loopback addresses, then runs `opsec_launcher.launch` on that port.
+
+- Never downloads anything. Missing/non-executable `arti`, a crash, a non-SOCKS5 listener, a non-loopback listener or a readiness timeout stops the launch. If arti dies while the browser runs, the browser is stopped (exit 71). There is no direct fallback.
+- All subprocess calls are list-form with `shell=False`. arti runs with a scrubbed environment (HOME/XDG point at the temp dir).
+- **[NEEDS LOCAL RUN]**: the arti flags (`proxy -c -p`), config keys (`proxy.socks_listen`, `storage.cache_dir/state_dir`) and readiness behaviour are from documentation and were only exercised against a fake arti. Try it with your real arti and `scripts/fe_live_verify.py`.

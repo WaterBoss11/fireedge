@@ -184,16 +184,30 @@ def _stop(child, grace: float = 10.0) -> None:
         child.wait()
 
 
-def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen) -> int:
+PROXY_LOST = 71
+
+
+def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
+    """Run Firefox to exit. `watchdog()` returning True (the proxy died) stops the browser at once."""
     argv = [firefox, "-no-remote", "-profile", str(profile), *extra_args]
     child = popen(argv, env={**os.environ, **FIREFOX_ENV}, shell=False)
     try:
-        return child.wait()
+        if watchdog is None:
+            return child.wait()
+        while True:
+            code = child.poll()
+            if code is not None:
+                return code
+            if watchdog():
+                print("Proxy process exited: stopping the browser (never falling back to a direct connection).",
+                      file=sys.stderr)
+                return PROXY_LOST
+            time.sleep(0.2)
     finally:
         _stop(child)
 
 
-def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen) -> int:
+def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed."""
     prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
     old = {}
@@ -208,7 +222,7 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
         profile = make_profile(prefs)
         print(DISCLAIMER, file=sys.stderr)
         print(f"Profile {profile} (wiped on exit). Proxy {kind} {host}:{port}, fail-closed.", file=sys.stderr)
-        code = run_firefox(firefox, profile, extra_args, popen)
+        code = run_firefox(firefox, profile, extra_args, popen, watchdog)
     except Terminated as stop:
         print(f"Interrupted by signal {stop.signum}; wiping profile.", file=sys.stderr)
         code = 128 + stop.signum
