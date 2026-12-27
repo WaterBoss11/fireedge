@@ -1,0 +1,641 @@
+{
+ "ok": [
+  {
+   "name": "youtube watch keeps v and t",
+   "input": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s&si=AbCdEf&feature=share&utm_source=twitter",
+   "output": "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=42s",
+   "warnings": [],
+   "removed": [
+    "si",
+    "feature",
+    "utm_source"
+   ]
+  },
+  {
+   "name": "youtu.be keeps t",
+   "input": "https://youtu.be/dQw4w9WgXcQ?si=XyZ&t=90",
+   "output": "https://youtu.be/dQw4w9WgXcQ?t=90",
+   "warnings": [],
+   "removed": [
+    "si"
+   ]
+  },
+  {
+   "name": "youtube keeps list and index",
+   "input": "https://www.youtube.com/watch?v=abc&list=PL123&index=4&pp=ygUE",
+   "output": "https://www.youtube.com/watch?v=abc&list=PL123&index=4",
+   "warnings": [],
+   "removed": [
+    "pp"
+   ]
+  },
+  {
+   "name": "youtube mobile playlist",
+   "input": "https://m.youtube.com/playlist?list=PLx&si=1",
+   "output": "https://m.youtube.com/playlist?list=PLx",
+   "warnings": [],
+   "removed": [
+    "si"
+   ]
+  },
+  {
+   "name": "youtube redirect is unwrapped then cleaned",
+   "input": "https://www.youtube.com/redirect?event=video_description&redir_token=QUFF&q=https%3A%2F%2Fexample.org%2Fdocs%3Futm_medium%3Dyt%26page%3D2&v=abc",
+   "output": "https://example.org/docs?page=2",
+   "warnings": [],
+   "unwrapped": 1
+  },
+  {
+   "name": "youtube search untouched",
+   "input": "https://www.youtube.com/results?search_query=privacy+tools&sp=EgIQAQ%253D%253D",
+   "output": "https://www.youtube.com/results?search_query=privacy+tools&sp=EgIQAQ%253D%253D",
+   "warnings": []
+  },
+  {
+   "name": "instagram igsh and utm",
+   "input": "https://www.instagram.com/p/CxYz123AbC/?igsh=MWRhcWV4&utm_source=ig_web_copy_link",
+   "output": "https://www.instagram.com/p/CxYz123AbC/",
+   "warnings": [],
+   "removed": [
+    "igsh",
+    "utm_source"
+   ]
+  },
+  {
+   "name": "instagram keeps img_index",
+   "input": "https://www.instagram.com/reel/Cabc/?igshid=NzZh&img_index=2",
+   "output": "https://www.instagram.com/reel/Cabc/?img_index=2",
+   "warnings": [],
+   "removed": [
+    "igshid"
+   ]
+  },
+  {
+   "name": "instagram share path warns",
+   "input": "https://www.instagram.com/share/reel/BAbc123/",
+   "output": "https://www.instagram.com/share/reel/BAbc123/",
+   "warnings": [
+    "share-id-path"
+   ]
+  },
+  {
+   "name": "x status s and t",
+   "input": "https://x.com/jack/status/20?s=20&t=Kj3LmN",
+   "output": "https://x.com/jack/status/20",
+   "warnings": [],
+   "removed": [
+    "s",
+    "t"
+   ]
+  },
+  {
+   "name": "twitter ref_src ref_url",
+   "input": "https://twitter.com/jack/status/20?ref_src=twsrc%5Egoogle%7Ctwcamp%5Eserp&ref_url=https%3A%2F%2Fwww.google.com%2F",
+   "output": "https://twitter.com/jack/status/20",
+   "warnings": [],
+   "removed": [
+    "ref_src",
+    "ref_url"
+   ]
+  },
+  {
+   "name": "x search keeps q and f",
+   "input": "https://x.com/search?q=open+source&f=live&src=typed_query",
+   "output": "https://x.com/search?q=open+source&f=live",
+   "warnings": [],
+   "removed": [
+    "src"
+   ]
+  },
+  {
+   "name": "t.co shortener warns",
+   "input": "https://t.co/AbCdEf123",
+   "output": "https://t.co/AbCdEf123",
+   "warnings": [
+    "shortener"
+   ]
+  },
+  {
+   "name": "amazon product",
+   "input": "https://www.amazon.com/Some-Product/dp/B08N5WRWNW/ref=sr_1_3?crid=2K&keywords=usb+c+cable&qid=1700000000&sprefix=usb%2Caps%2C150&sr=8-3&tag=blog-20&th=1&psc=1",
+   "output": "https://www.amazon.com/Some-Product/dp/B08N5WRWNW?keywords=usb+c+cable&th=1&psc=1",
+   "warnings": [],
+   "removed": [
+    "crid",
+    "qid",
+    "sprefix",
+    "sr",
+    "tag"
+   ],
+   "pathRemoved": [
+    "ref=sr_1_3"
+   ]
+  },
+  {
+   "name": "amazon co.uk prefixes",
+   "input": "https://www.amazon.co.uk/dp/B08N5WRWNW?pd_rd_w=a&pd_rd_r=b&pf_rd_p=c&pf_rd_r=d&linkCode=ll1&ascsubtag=x",
+   "output": "https://www.amazon.co.uk/dp/B08N5WRWNW",
+   "warnings": [],
+   "removed": [
+    "pd_rd_w",
+    "pd_rd_r",
+    "pf_rd_p",
+    "pf_rd_r",
+    "linkCode",
+    "ascsubtag"
+   ]
+  },
+  {
+   "name": "amazon search keeps k and page",
+   "input": "https://www.amazon.de/s?k=kaffee&page=2&ref=nb_sb_noss_1",
+   "output": "https://www.amazon.de/s?k=kaffee&page=2",
+   "warnings": [],
+   "removed": [
+    "ref"
+   ]
+  },
+  {
+   "name": "amzn.to shortener warns",
+   "input": "https://amzn.to/3xYz",
+   "output": "https://amzn.to/3xYz",
+   "warnings": [
+    "shortener"
+   ]
+  },
+  {
+   "name": "look-alike host is not amazon",
+   "input": "https://notamazon.com/s?tag=x&ref=y",
+   "output": "https://notamazon.com/s?tag=x&ref=y",
+   "warnings": []
+  },
+  {
+   "name": "tiktok video",
+   "input": "https://www.tiktok.com/@user/video/7234567890123456789?_t=8abc&_r=1&is_from_webapp=1&sender_device=pc&sender_web_id=723&source=h5_m&utm_campaign=x",
+   "output": "https://www.tiktok.com/@user/video/7234567890123456789",
+   "warnings": [],
+   "removed": [
+    "_t",
+    "_r",
+    "is_from_webapp",
+    "sender_device",
+    "sender_web_id",
+    "source",
+    "utm_campaign"
+   ]
+  },
+  {
+   "name": "vm.tiktok.com warns",
+   "input": "https://vm.tiktok.com/ZMabcDEF/",
+   "output": "https://vm.tiktok.com/ZMabcDEF/",
+   "warnings": [
+    "shortener"
+   ]
+  },
+  {
+   "name": "tiktok /t/ share path warns",
+   "input": "https://www.tiktok.com/t/ZTabc123/",
+   "output": "https://www.tiktok.com/t/ZTabc123/",
+   "warnings": [
+    "share-id-path"
+   ]
+  },
+  {
+   "name": "tiktok search keeps q",
+   "input": "https://www.tiktok.com/search?q=cats&source=search_history",
+   "output": "https://www.tiktok.com/search?q=cats",
+   "warnings": [],
+   "removed": [
+    "source"
+   ]
+  },
+  {
+   "name": "functional query untouched",
+   "input": "https://example.com/search?q=hello+world&page=3&sort=new",
+   "output": "https://example.com/search?q=hello+world&page=3&sort=new",
+   "warnings": []
+  },
+  {
+   "name": "param names are case-insensitive",
+   "input": "https://example.com/a?utm_source=n&q=x&UTM_Medium=m&fbclid=1&page=2",
+   "output": "https://example.com/a?q=x&page=2",
+   "warnings": [],
+   "removed": [
+    "utm_source",
+    "UTM_Medium",
+    "fbclid"
+   ]
+  },
+  {
+   "name": "duplicate params all removed",
+   "input": "https://example.com/?gclid=1&gclid=2&a=1",
+   "output": "https://example.com/?a=1",
+   "warnings": [],
+   "removed": [
+    "gclid",
+    "gclid"
+   ]
+  },
+  {
+   "name": "no dangling question mark",
+   "input": "https://example.com/p?utm_source=a",
+   "output": "https://example.com/p",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "fragment preserved",
+   "input": "https://example.com/p?a=1&utm_source=a#section-2",
+   "output": "https://example.com/p?a=1#section-2",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "encoding preserved",
+   "input": "https://example.com/path?a=b%20c&d=%E2%9C%93&utm_term=%E2%9C%93",
+   "output": "https://example.com/path?a=b%20c&d=%E2%9C%93",
+   "warnings": [],
+   "removed": [
+    "utm_term"
+   ]
+  },
+  {
+   "name": "site-specific names are not global",
+   "input": "https://github.com/org/repo/compare/main...dev?ref=x&t=3",
+   "output": "https://github.com/org/repo/compare/main...dev?ref=x&t=3",
+   "warnings": []
+  },
+  {
+   "name": "scoping proof: ambiguous names kept elsewhere",
+   "input": "https://example.com/?ref=nav&source=home&s=1&t=2&si=3&tag=4&feature=5",
+   "output": "https://example.com/?ref=nav&source=home&s=1&t=2&si=3&tag=4&feature=5",
+   "warnings": []
+  },
+  {
+   "name": "reddit keeps context",
+   "input": "https://www.reddit.com/r/privacy/comments/abc/title/?utm_source=share&utm_medium=web2x&context=3",
+   "output": "https://www.reddit.com/r/privacy/comments/abc/title/?context=3",
+   "warnings": [],
+   "removed": [
+    "utm_source",
+    "utm_medium"
+   ]
+  },
+  {
+   "name": "reddit share path warns",
+   "input": "https://www.reddit.com/r/privacy/s/AbC123xyz",
+   "output": "https://www.reddit.com/r/privacy/s/AbC123xyz",
+   "warnings": [
+    "share-id-path"
+   ]
+  },
+  {
+   "name": "facebook story",
+   "input": "https://www.facebook.com/story.php?story_fbid=1&id=2&mibextid=Nif5oz&fbclid=IwAR&__cft__[0]=AZ&__tn__=%2CO",
+   "output": "https://www.facebook.com/story.php?story_fbid=1&id=2",
+   "warnings": [],
+   "removed": [
+    "mibextid",
+    "fbclid",
+    "__cft__[0]",
+    "__tn__"
+   ]
+  },
+  {
+   "name": "facebook l.php unwrapped",
+   "input": "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fa%3Ffbclid%3Dx%26k%3Dv&h=AT0abc",
+   "output": "https://example.com/a?k=v",
+   "warnings": [],
+   "unwrapped": 1
+  },
+  {
+   "name": "google search keeps q and start",
+   "input": "https://www.google.com/search?q=privacy+tools&sxsrf=AB&ved=2ah&ei=xyz&oq=privacy&gs_lcrp=Eg&sclient=gws-wiz&start=10",
+   "output": "https://www.google.com/search?q=privacy+tools&start=10",
+   "warnings": [],
+   "removed": [
+    "sxsrf",
+    "ved",
+    "ei",
+    "oq",
+    "gs_lcrp",
+    "sclient"
+   ]
+  },
+  {
+   "name": "google url wrapper unwrapped",
+   "input": "https://www.google.com/url?sa=t&url=https%3A%2F%2Fexample.org%2F&ved=1",
+   "output": "https://example.org/",
+   "warnings": [],
+   "unwrapped": 1
+  },
+  {
+   "name": "two nested wrappers",
+   "input": "https://www.google.com/url?q=https%3A%2F%2Fl.facebook.com%2Fl.php%3Fu%3Dhttps%253A%252F%252Fexample.net%252Fx%253Futm_source%253Dz",
+   "output": "https://example.net/x",
+   "warnings": [],
+   "unwrapped": 2
+  },
+  {
+   "name": "wrapper with non-http target is not unwrapped",
+   "input": "https://www.google.com/url?q=javascript%3Aalert(1)&sa=U&ved=1",
+   "output": "https://www.google.com/url?q=javascript%3Aalert(1)&sa=U",
+   "warnings": [
+    "wrapper-target-invalid"
+   ],
+   "removed": [
+    "ved"
+   ]
+  },
+  {
+   "name": "spotify si nd",
+   "input": "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC?si=abc123&utm_source=copy-link&nd=1",
+   "output": "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC",
+   "warnings": [],
+   "removed": [
+    "si",
+    "utm_source",
+    "nd"
+   ]
+  },
+  {
+   "name": "linkedin trk",
+   "input": "https://www.linkedin.com/posts/x-123?utm_source=share&utm_medium=member_desktop&trk=public_post",
+   "output": "https://www.linkedin.com/posts/x-123",
+   "warnings": [],
+   "removed": [
+    "utm_source",
+    "utm_medium",
+    "trk"
+   ]
+  },
+  {
+   "name": "lnkd.in warns",
+   "input": "https://lnkd.in/dAbc",
+   "output": "https://lnkd.in/dAbc",
+   "warnings": [
+    "shortener"
+   ]
+  },
+  {
+   "name": "shortener still gets utm stripped and warns",
+   "input": "https://bit.ly/3abcDEF?utm_source=x",
+   "output": "https://bit.ly/3abcDEF",
+   "warnings": [
+    "shortener"
+   ],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "credentials removed with warning",
+   "input": "https://u:pw@example.com:8443/a?x=1&fbclid=2",
+   "output": "https://example.com:8443/a?x=1",
+   "warnings": [
+    "credentials"
+   ],
+   "removed": [
+    "fbclid"
+   ]
+  },
+  {
+   "name": "scheme and host case preserved",
+   "input": "HTTPS://Example.COM/A?UTM_SOURCE=x&Q=1",
+   "output": "HTTPS://Example.COM/A?Q=1",
+   "warnings": [],
+   "removed": [
+    "UTM_SOURCE"
+   ]
+  },
+  {
+   "name": "surrounding whitespace trimmed",
+   "input": "  https://example.com/a?utm_source=x \n",
+   "output": "https://example.com/a",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "stray ampersands dropped",
+   "input": "https://example.com/a?utm_source=x&&&b=1&",
+   "output": "https://example.com/a?b=1",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "valueless and empty params kept",
+   "input": "https://example.com/a?flag&utm_source=x&k=",
+   "output": "https://example.com/a?flag&k=",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "mailchimp ids",
+   "input": "https://mail.example.com/x?mc_eid=1&mc_cid=2",
+   "output": "https://mail.example.com/x",
+   "warnings": [],
+   "removed": [
+    "mc_eid",
+    "mc_cid"
+   ]
+  },
+  {
+   "name": "email click tracker warns",
+   "input": "https://us1.list-manage.com/track/click?u=a&id=b&e=c",
+   "output": "https://us1.list-manage.com/track/click?u=a&id=b&e=c",
+   "warnings": [
+    "click-tracker"
+   ]
+  },
+  {
+   "name": "ipv6 literal",
+   "input": "http://[::1]:8080/x?utm_source=a",
+   "output": "http://[::1]:8080/x",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "malformed percent kept as-is",
+   "input": "https://example.com/search?q=%zz&utm_source=a",
+   "output": "https://example.com/search?q=%zz",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "punycode host",
+   "input": "https://xn--bcher-kva.example/?utm_source=a&a=1",
+   "output": "https://xn--bcher-kva.example/?a=1",
+   "warnings": [],
+   "removed": [
+    "utm_source"
+   ]
+  },
+  {
+   "name": "unicode host",
+   "input": "https://bücher.example/?fbclid=1",
+   "output": "https://bücher.example/",
+   "warnings": [],
+   "removed": [
+    "fbclid"
+   ]
+  },
+  {
+   "name": "nested unencoded url in a value is left alone",
+   "input": "https://example.com/a?next=https://other.example/b?utm_source=x&k=1",
+   "output": "https://example.com/a?next=https://other.example/b?utm_source=x&k=1",
+   "warnings": []
+  },
+  {
+   "name": "prefix edge cases",
+   "input": "https://example.com/?utm=1&utm_=1&gclidx=1",
+   "output": "https://example.com/?utm=1&gclidx=1",
+   "warnings": [],
+   "removed": [
+    "utm_"
+   ]
+  },
+  {
+   "name": "hubspot and others",
+   "input": "https://example.com/?_hsenc=p2A&_hsmi=1&msclkid=2&yclid=3&mkt_tok=4&id=7",
+   "output": "https://example.com/?id=7",
+   "warnings": [],
+   "removed": [
+    "_hsenc",
+    "_hsmi",
+    "msclkid",
+    "yclid",
+    "mkt_tok"
+   ]
+  }
+ ],
+ "bad": [
+  {
+   "name": "empty",
+   "input": "",
+   "error": "Empty input"
+  },
+  {
+   "name": "blank",
+   "input": "   ",
+   "error": "Empty input"
+  },
+  {
+   "name": "no scheme",
+   "input": "example.com/a?utm_source=x",
+   "error": "no scheme"
+  },
+  {
+   "name": "javascript",
+   "input": "javascript:alert(1)",
+   "error": "javascript:"
+  },
+  {
+   "name": "data",
+   "input": "data:text/html,<script>alert(1)</script>",
+   "error": "data:"
+  },
+  {
+   "name": "file",
+   "input": "file:///etc/passwd",
+   "error": "file:"
+  },
+  {
+   "name": "ftp",
+   "input": "ftp://example.com/a",
+   "error": "ftp:"
+  },
+  {
+   "name": "mailto",
+   "input": "mailto:a@b.c",
+   "error": "mailto:"
+  },
+  {
+   "name": "protocol relative",
+   "input": "//example.com/a",
+   "error": "no scheme"
+  },
+  {
+   "name": "missing slash",
+   "input": "https:/example.com",
+   "error": "missing //"
+  },
+  {
+   "name": "no host 1",
+   "input": "https://",
+   "error": "no host"
+  },
+  {
+   "name": "no host 2",
+   "input": "https:///a",
+   "error": "no host"
+  },
+  {
+   "name": "no host 3",
+   "input": "https://:80/a",
+   "error": "no host"
+  },
+  {
+   "name": "bad port",
+   "input": "https://example.com:99999/",
+   "error": "bad port"
+  },
+  {
+   "name": "space",
+   "input": "https://exa mple.com/",
+   "error": "spaces"
+  },
+  {
+   "name": "backslash",
+   "input": "https://example.com\\@evil.example/",
+   "error": "backslash"
+  },
+  {
+   "name": "empty label",
+   "input": "https://a..b/",
+   "error": "bad host"
+  },
+  {
+   "name": "bad ipv6",
+   "input": "https://[zz]/",
+   "error": "bad IPv6"
+  },
+  {
+   "name": "two ports",
+   "input": "https://example.com:80:80/",
+   "error": "bad host"
+  },
+  {
+   "name": "control char",
+   "input": "https://example.com/\u0000",
+   "error": "control"
+  },
+  {
+   "name": "bell",
+   "input": "https://example.com/a\u0007b",
+   "error": "control"
+  },
+  {
+   "name": "javascript mixed case",
+   "input": "JaVaScRiPt:alert(1)",
+   "error": "javascript:"
+  },
+  {
+   "name": "http without host chars",
+   "input": "http://exa<mple.com/",
+   "error": "bad host"
+  }
+ ]
+}
