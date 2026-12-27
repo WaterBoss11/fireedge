@@ -24,6 +24,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import signal
 import stat
@@ -177,7 +178,11 @@ def write_start_page(profile: Path) -> Path:
             text = data.decode("utf-8")
             if text.count('data-mode="daily"') != 1:
                 raise ValueError("newtab/index.html must contain exactly one data-mode=\"daily\"")
-            data = text.replace('data-mode="daily"', 'data-mode="opsec"').encode("utf-8")
+            text = text.replace('data-mode="daily"', 'data-mode="opsec"')
+            text, removed = re.subn(r'\s*<a id="wallet-link"[^>]*>[^<]*</a>', "", text)   # OPSEC: no wallet link at all
+            if removed != 1:
+                raise ValueError("newtab/index.html must contain exactly one #wallet-link")
+            data = text.encode("utf-8")
         fd = os.open(start / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)

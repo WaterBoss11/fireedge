@@ -26,6 +26,8 @@ SOURCE_FILES = (
 TOOL_ASSETS = (
     "metadata_scrubber.html", "metadata_scrubber.css", "metadata_scrubber.js", "metadata_scrubber_ui.js",
     "link_cleaner.html", "link_cleaner.css", "link_cleaner.js", "link_cleaner_ui.js",
+    # Daily Driver only: the new-tab link carries class mode-daily, and the OPSEC start page ships neither link nor files.
+    "wallet-bridge.html", "wallet_bridge.css", "wallet_bridge.js", "wallet_bridge_ui.js",
 )
 ASSETS = (
     "index.html", "address.js", "app.js", "style.css", "manrope.woff2",

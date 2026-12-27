@@ -4,6 +4,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import signal
 import subprocess
 import sys
@@ -306,7 +307,10 @@ class StartPage(Env):
             self.assertEqual(html.count('data-mode="opsec"'), 1)
             self.assertNotIn('data-mode="daily"', html)
             repo_html = (opsec.NEWTAB / "index.html").read_text()
-            self.assertEqual(html, repo_html.replace('data-mode="daily"', 'data-mode="opsec"'))
+            self.assertIn('id="wallet-link"', repo_html)
+            self.assertNotIn("wallet", html.lower(), "OPSEC start page carries no wallet link or wallet files")
+            self.assertEqual(html, re.sub(r'\s*<a id="wallet-link"[^>]*>[^<]*</a>', "",
+                                          repo_html.replace('data-mode="daily"', 'data-mode="opsec"')))
             for name in opsec.START_FILES:
                 if name != "index.html":
                     self.assertEqual((start / name).read_bytes(), (opsec.NEWTAB / name).read_bytes(), name)

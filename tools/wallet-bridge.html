@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <title>Wallet bridge: guided transfer (offline, non-custodial)</title>
+    <link rel="stylesheet" href="wallet_bridge.css" />
+    <script defer src="wallet_bridge.js"></script>
+    <script defer src="wallet_bridge_ui.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Wallet bridge</h1>
+      <p class="banner" role="note">
+        <strong>FoxEdge never asks for a seed phrase or a private key.</strong> Do not paste one here or anywhere. This page
+        only checks a <em>public receiving address</em>, then helps you send funds from Phantom, Exodus or another wallet,
+        <em>inside that wallet</em>. It cannot sign, broadcast, hold or sweep anything.
+      </p>
+      <p id="alert" class="alert" role="alert" hidden></p>
+
+      <form id="form" autocomplete="off">
+        <label for="address">Destination address (where the funds are going)</label>
+        <input id="address" type="text" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="2000" placeholder="Solana, Bitcoin, Ethereum or Monero address" />
+        <p id="status" class="note" aria-live="polite"></p>
+
+        <div class="row">
+          <div>
+            <label for="amount">Amount (optional)</label>
+            <input id="amount" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" maxlength="40" placeholder="0.5" />
+          </div>
+          <div>
+            <label for="wallet">Sending from</label>
+            <select id="wallet">
+              <option value="phantom">Phantom</option>
+              <option value="exodus">Exodus</option>
+              <option value="other">Another wallet</option>
+            </select>
+          </div>
+        </div>
+        <div class="row">
+          <div>
+            <label for="label">Label (optional)</label>
+            <input id="label" type="text" autocomplete="off" spellcheck="false" maxlength="200" />
+          </div>
+          <div>
+            <label for="message">Message (optional)</label>
+            <input id="message" type="text" autocomplete="off" spellcheck="false" maxlength="400" />
+          </div>
+        </div>
+      </form>
+
+      <section id="result" hidden aria-live="polite">
+        <h2><span id="chain"></span></h2>
+        <p class="note" id="kind"></p>
+        <p>Compare this with the address in your wallet, group by group:</p>
+        <p id="groups" class="groups" aria-label="Address in groups of four"></p>
+        <p class="note">First six <code id="first"></code> · last six <code id="last"></code></p>
+        <ul id="warnings"></ul>
+
+        <h3>Checklist</h3>
+        <ol id="checklist"></ol>
+
+        <h3>Hand off to your wallet</h3>
+        <label for="uri">Payment link</label>
+        <textarea id="uri" rows="2" readonly spellcheck="false"></textarea>
+        <p>
+          <button id="copy-address" type="button" class="button ghost">Copy address</button>
+          <button id="copy-uri" type="button" class="button ghost">Copy link</button>
+        </p>
+        <label class="check"><input id="verified" type="checkbox" /> I compared the characters above with the address in my wallet.</label>
+        <p><a id="open" class="button" rel="noreferrer noopener" hidden>Open in my wallet app</a></p>
+        <p class="note">The link opens your wallet app on this device. You review the details and sign there. Nothing is sent from this page.</p>
+        <p class="note" id="mode"></p>
+      </section>
+    </main>
+  </body>
+</html>
