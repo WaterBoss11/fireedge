@@ -246,3 +246,24 @@ Windows code paths are unit-tested through injected fakes (registry, `taskkill`/
 - **[NEEDS LOCAL RUN]:** that your installed Phantom/Exodus registers the `solana:`/`bitcoin:`/`ethereum:`/`monero:` handlers on macOS, Windows and Linux (many do not; copy the address instead), and how they treat amount/label parameters.
 
 **Windows job object.** Firefox runs a native-messaging host inside a Job Object and ends the whole job when the host exits, which would close the OPSEC window the host just opened. The launcher is therefore spawned with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_BREAKAWAY_FROM_JOB` (`0x01000208`). Windows only honours breakaway if the job allows it; if it does not, the host retries without the flag and the reply carries a `warning`. **[NEEDS LOCAL RUN]** on Windows: that the window survives host exit with a real Firefox job.
+
+## [NEW DRAFT] Monero watch-only client (`monero_rpc.py`)
+
+A strictly non-custodial, loopback-only client for the official `monero-wallet-rpc`, for a **view-only** wallet. Spend keys and seeds stay offline; nothing is signed or broadcast here.
+
+```
+# on the machine that watches: a view-only wallet (created offline from address + view key)
+monero-wallet-rpc --wallet-file watch --rpc-bind-ip 127.0.0.1 --rpc-bind-port 18083 --rpc-login USER:PASS --daemon-address <your node>
+export FOXEDGE_XMR_RPC_LOGIN='USER:PASS'
+python3 gecko/monero_rpc.py --url http://127.0.0.1:18083/json_rpc balance
+python3 gecko/monero_rpc.py --url http://127.0.0.1:18083/json_rpc incoming
+python3 gecko/monero_rpc.py --url http://127.0.0.1:18083/json_rpc new-address --label order-17
+python3 gecko/monero_rpc.py --url http://127.0.0.1:18083/json_rpc prepare --to <addr> --amount 0.25 --out txset.hex
+```
+
+- **Loopback only.** The URL must be `http://127.0.0.1:PORT/json_rpc` or `http://[::1]:PORT/json_rpc` (literals; no `localhost`, no other hosts or loopback addresses, no credentials in the URL, no redirects). Anything else is refused before a connection exists.
+- **Login.** `--rpc-login` credentials come from `FOXEDGE_XMR_RPC_LOGIN`, are used only after the server sends a Digest challenge (so the password is never sent in the clear and never to a server that offers Basic), and never appear in output or errors.
+- **Allowlist.** Only `get_version`, `get_height`, `get_address`, `get_balance`, `get_transfers`, `create_address` and `transfer` with their listed parameters. Signing, key export and wallet-management methods (`sign_transfer`, `query_key` for any key type, `get_mnemonic`, `submit_transfer`, `relay_tx`, sweeps ...) are refused before any I/O.
+- **Unsigned only.** `transfer` always sends `do_not_relay=true`. Carry `txset.hex` to your offline wallet, review the destination and amount there, and sign there. If the wallet answers with signed data instead of an `unsigned_txset`, it is not view-only: the reply is discarded and the call fails. This client cannot prove the wallet is view-only; start it with a view-only wallet.
+- **Fresh subaddresses.** Each `new-address` is checked (valid mainnet subaddress, non-zero index) and a repeat is an error.
+- **[NEEDS LOCAL RUN]:** against a real `monero-wallet-rpc` (the tests use a mock): Digest handshake details, the shape of `unsigned_txset` replies from a real view-only wallet, `get_transfers` fields, and IPv6 `::1` (skipped in CI where there is no IPv6 loopback).
