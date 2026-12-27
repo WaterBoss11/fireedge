@@ -1,0 +1,255 @@
+"""[NEW DRAFT] OPSEC launcher tests. A fake `firefox` script stands in for the browser: no real Firefox, no network."""
+import contextlib
+import io
+import json
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import unittest
+
+import opsec_launcher as opsec
+import proxy
+
+HERE = Path(__file__).resolve().parent
+FAKE = '''#!{py}
+import json, os, sys, time
+args = sys.argv[1:]
+profile = args[args.index("-profile") + 1]
+log = os.environ["FAKE_LOG"]
+with open(log, "w") as f:
+    json.dump({{"args": args, "profile": profile, "files": sorted(os.listdir(profile)),
+               "env": {{k: os.environ.get(k) for k in ("MOZ_CRASHREPORTER_DISABLE", "MOZ_DISABLE_AUTO_SAFE_MODE")}},
+               "mode": oct(os.stat(profile).st_mode & 0o777)}}, f)
+open(os.path.join(profile, "cache-like-file"), "w").write("x")   # Firefox writes into the profile
+mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "fail":
+    sys.exit(3)
+if mode == "hang":
+    print("READY", flush=True)
+    time.sleep(60)
+'''
+
+
+class Env(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.root = self.tmp / "tmp"                      # TMPDIR for the launcher: nothing else lives here
+        self.root.mkdir()
+        self.fake = self.tmp / "firefox"
+        self.fake.write_text(FAKE.format(py=sys.executable))
+        self.fake.chmod(0o755)
+        self.log = self.tmp / "log.json"
+        self._old = {k: os.environ.get(k) for k in ("TMPDIR", "FAKE_LOG", "FAKE_MODE")}
+        os.environ.update(TMPDIR=str(self.root), FAKE_LOG=str(self.log))
+        os.environ.pop("FAKE_MODE", None)
+        tempfile.tempdir = None
+
+    def tearDown(self):
+        for key, value in self._old.items():
+            os.environ.pop(key, None) if value is None else os.environ.__setitem__(key, value)
+        tempfile.tempdir = None
+        self._tmp.cleanup()
+
+    def leftovers(self):
+        return sorted(p.name for p in self.root.iterdir())
+
+
+class Prefs(unittest.TestCase):
+    PREFS = None
+
+    @classmethod
+    def setUpClass(cls):
+        cls.PREFS = opsec.build_prefs("tor", "127.0.0.1", 9050)
+
+    def test_required_opsec_prefs(self):
+        want = {"browser.cache.disk.enable": False, "places.history.enabled": False, "browser.formfill.enable": False,
+                "browser.sessionstore.max_tabs_undo": 0, "browser.sessionstore.max_windows_undo": 0,
+                "browser.sessionstore.resume_from_crash": False, "browser.sessionstore.privacy_level": 2,
+                "privacy.resistFingerprinting": True, "xpinstall.enabled": False, "signon.rememberSignons": False,
+                "browser.privatebrowsing.autostart": True, "network.cookie.lifetimePolicy": 2}
+        for key, value in want.items():
+            self.assertEqual(self.PREFS[key], value, key)
+            self.assertIs(type(self.PREFS[key]), type(value), key)
+
+    def test_background_callouts_pinned_off(self):
+        privacy = opsec.load_privacy()
+        for key in ("app.normandy.enabled", "app.shield.optoutstudies.enabled", "browser.safebrowsing.malware.enabled",
+                    "browser.safebrowsing.phishing.enabled", "browser.safebrowsing.downloads.remote.enabled",
+                    "toolkit.telemetry.unified", "datareporting.healthreport.uploadEnabled", "network.http.altsvc.enabled",
+                    "browser.ping-centre.telemetry"):
+            self.assertIs(privacy[key], False, key)
+            self.assertIs(self.PREFS[key], False, key)
+        self.assertEqual(privacy["app.normandy.api_url"], "")
+        self.assertTrue(privacy["services.settings.server"].startswith("data:"))
+        self.assertTrue(privacy["toolkit.telemetry.server"].startswith("data:"))
+
+    def test_zero_conflicts_with_proxy_and_privacy_layers(self):
+        privacy, proxied = opsec.load_privacy(), proxy.proxy_prefs("tor", "127.0.0.1", 9050)
+        for a, b in ((privacy, opsec.OPSEC_PREFS), (privacy, proxied), (opsec.OPSEC_PREFS, proxied)):
+            for key in set(a) & set(b):
+                self.assertEqual((a[key], type(a[key])), (b[key], type(b[key])), key)
+        for key, want in proxy.LEAK_PREFS.items():
+            self.assertEqual(self.PREFS[key], want)
+        self.assertEqual(proxy.audit(self.PREFS), [])
+
+    def test_conflicting_layers_are_an_error_not_a_silent_win(self):
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            opsec.merge({"a": 1}, {"a": 2})
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            opsec.merge({"a": False}, {"a": 0})              # bool is not int here
+        self.assertEqual(opsec.merge({"a": 1}, {"a": 1, "b": 2}), {"a": 1, "b": 2})
+
+    def test_no_proxy_less_mode_and_bad_endpoints_refused(self):
+        for host, port in (("127.0.0.1", 0), ("127.0.0.1", "x"), ('127.0.0.1"); user_pref("a", 1); //', 9050), ("", 9050)):
+            with self.assertRaises(ValueError):
+                opsec.build_prefs("tor", host, port)
+        with self.assertRaises(ValueError):
+            opsec.build_prefs("tor", "proxy.example", 9050)  # tor kind is loopback only
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            opsec.main(["--print-prefs"])                    # no --port
+
+    def test_user_js_matches_proxy_audit_and_disclaimer(self):
+        text = opsec.user_js(self.PREFS)
+        self.assertIn(opsec.DISCLAIMER, text)
+        self.assertEqual(opsec.DISCLAIMER, "FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed "
+                         "proxy routing. Does NOT replace Tor Browser or Tails for nation-state threat models.")
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "user.js"
+            path.write_text(text, encoding="utf-8")
+            self.assertEqual(proxy.audit_files([path]), [])
+            seen = dict((k, v) for _, k, v in proxy.parse_assignments(text))
+            self.assertEqual(seen, self.PREFS)
+
+    def test_lock_cfg_is_emitted_not_installed(self):
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "out"
+            files = opsec.emit_lock_cfg(target, "tor", "127.0.0.1", 9050)
+            cfg = (target / "foxedge-opsec.cfg").read_text()
+            self.assertTrue(cfg.startswith("//"))            # autoconfig ignores line 1
+            self.assertIn('lockPref("network.proxy.failover_direct", false);', cfg)
+            self.assertEqual(proxy.audit_files([target / "foxedge-opsec.cfg"]), [])
+            self.assertEqual(sorted(p.name for p in files), ["autoconfig.js", "foxedge-opsec.cfg"])
+            with self.assertRaises(OSError):
+                opsec.emit_lock_cfg(target, "tor", "127.0.0.1", 9050)   # never overwrite
+
+
+class Lifecycle(Env):
+    def run_launch(self, **kw):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = opsec.launch(str(self.fake), "tor", "127.0.0.1", 9050, **kw)
+        return code, err.getvalue()
+
+    def test_profile_isolation_and_wipe_on_normal_exit(self):
+        code, err = self.run_launch()
+        info = json.loads(self.log.read_text())
+        self.assertEqual(code, 0)
+        self.assertIn(opsec.DISCLAIMER, err)
+        self.assertEqual(info["args"][:3], ["-no-remote", "-profile", info["profile"]])
+        self.assertEqual(len(info["args"]), 3)                           # nothing else: no extension, no URL
+        self.assertTrue(Path(info["profile"]).name.startswith(opsec.PREFIX))
+        self.assertEqual(Path(info["profile"]).parent, self.root)       # inside TMPDIR only
+        self.assertEqual(info["files"], [opsec.MARKER, "user.js"])        # fresh: no extensions/, no prefs.js, no state
+        self.assertEqual(info["mode"], "0o700")
+        self.assertEqual(info["env"], {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"})
+        self.assertEqual(self.leftovers(), [], "profile must be wiped even though Firefox wrote files into it")
+
+    def test_wipe_on_firefox_error_exit(self):
+        os.environ["FAKE_MODE"] = "fail"
+        code, _ = self.run_launch()
+        self.assertEqual(code, 3)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_wipe_when_starting_firefox_raises(self):
+        def boom(*a, **k):
+            raise OSError("cannot exec")
+        with self.assertRaises(OSError):
+            self.run_launch(popen=boom)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_nothing_created_when_prefs_are_refused(self):
+        with self.assertRaises(ValueError), contextlib.redirect_stderr(io.StringIO()):
+            opsec.launch(str(self.fake), "tor", "10.0.0.5", 9050)
+        self.assertEqual(self.leftovers(), [])
+        self.assertFalse(self.log.exists(), "Firefox must never start with refused prefs")
+
+    def test_two_runs_do_not_share_a_profile(self):
+        self.run_launch()
+        first = json.loads(self.log.read_text())["profile"]
+        self.run_launch()
+        self.assertNotEqual(first, json.loads(self.log.read_text())["profile"])
+
+    def test_popen_is_list_form_without_shell(self):
+        seen = {}
+
+        class Child:
+            def poll(self): return 0
+            def wait(self, timeout=None): return 0
+
+        def spy(argv, **kw):
+            seen.update(argv=argv, kw=kw)
+            return Child()
+        self.run_launch(popen=spy)
+        self.assertIsInstance(seen["argv"], list)
+        self.assertIs(seen["kw"]["shell"], False)
+
+    def test_wipe_refuses_anything_it_did_not_make(self):
+        for make in ("plain", "link"):
+            target = self.tmp / ("victim-" + make)
+            target.mkdir()
+            (target / "keep.txt").write_text("keep")
+            path = target if make == "plain" else self.root / (opsec.PREFIX + "link")
+            if make == "link":
+                path.symlink_to(target)
+            self.assertFalse(opsec.wipe(path))
+            self.assertTrue((target / "keep.txt").exists())
+        self.assertEqual(opsec.sweep(), [])                # sweep skips unmarked dirs and links
+
+    def test_sweep_removes_only_marked_stale_profiles(self):
+        stale = self.root / (opsec.PREFIX + "stale")
+        stale.mkdir()
+        (stale / opsec.MARKER).write_text("x")
+        (stale / "user.js").write_text("x")
+        other = self.root / (opsec.PREFIX + "unmarked")
+        other.mkdir()
+        self.assertEqual(opsec.sweep(), [stale])
+        self.assertTrue(other.exists())
+        self.assertFalse(stale.exists())
+
+    @unittest.skipUnless(hasattr(signal, "SIGTERM") and os.name == "posix", "POSIX signals")
+    def test_wipe_on_signals_while_firefox_runs(self):
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            os.environ["FAKE_MODE"] = "hang"
+            proc = subprocess.Popen([sys.executable, "-B", str(HERE / "opsec_launcher.py"), "--firefox", str(self.fake),
+                                     "--port", "9050"], stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=dict(os.environ))
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline and not (self.log.exists() and any(self.root.iterdir())):
+                time.sleep(0.05)
+            time.sleep(0.3)
+            self.assertTrue(any(self.root.iterdir()), "profile should exist while Firefox runs")
+            proc.send_signal(sig)
+            out, err = proc.communicate(timeout=30)
+            self.assertEqual(proc.returncode, 128 + sig, err.decode())
+            self.assertEqual(self.leftovers(), [], f"profile left behind after {sig.name}")
+            self.log.unlink()
+
+
+class Cli(Env):
+    def test_missing_firefox_is_an_error_and_creates_nothing(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--firefox", str(self.tmp / "nope"), "--port", "9050"]), 2)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_print_prefs_creates_nothing(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--port", "9050", "--print-prefs"]), 0)
+        self.assertIn('user_pref("privacy.resistFingerprinting", true);', out.getvalue())
+        self.assertEqual(self.leftovers(), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

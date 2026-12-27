@@ -148,3 +148,15 @@ Loopback goes through the proxy too, so local development servers are unreachabl
 
 Not covered: Tor Browser's fingerprint resistance, circuit isolation and uniform builds, so this is not Tor Browser.
 Live behavior (proxy down, DNS, WebRTC, QUIC) is `[NEEDS LOCAL RUN]` in a real Firefox profile.
+
+## [NEW DRAFT] Strict OPSEC Mode launcher (experimental, unaudited)
+
+`python3 gecko/opsec_launcher.py --firefox /path/to/firefox --kind tor --host 127.0.0.1 --port 9050`
+
+FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed proxy routing. Does NOT replace Tor Browser or Tails for nation-state threat models.
+
+- Fresh 0700 temp profile holding only `user.js`; no extensions, no disk cache, history, form history or session restore, `privacy.resistFingerprinting` on. Wiped on normal exit, error, exception, Ctrl-C, SIGTERM and SIGHUP. SIGKILL cannot be caught: run `--sweep` afterwards.
+- A proxy is mandatory; the proxy prefs come from `gecko/proxy.py` and the combined prefs must pass `proxy.audit` before anything is written. Layers that disagree on a pref are an error.
+- `user.js` is reapplied every start but is not a lock. `--emit-lock-cfg DIR` writes `lockPref` autoconfig files for you to install into Firefox yourself. The launcher never edits a Firefox install. **[NEEDS LOCAL RUN]**: confirm autoconfig placement for your Firefox build.
+- `privacy.json` now also pins Normandy, studies, Safe Browsing (including download lookups), Remote Settings, telemetry endpoints and alt-svc off for every FoxEdge Gecko build. That removes Safe Browsing's phishing/malware warnings; OCSP is left at Firefox defaults on purpose.
+- Pref names and their effect on Firefox ESR 153 are unverified without a Firefox run: `scripts/fe_live_verify.py`.
