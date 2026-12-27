@@ -20,7 +20,7 @@ Chromium runtime, WebView2 control or Electron shell is part of this target.
   defaults; deny camera, microphone, location and notifications initially,
   allow users to change them through the native site permission controls.
   Search suggestions, speculative connections and telemetry upload are off.
-  Upstream sandboxing, certificate verification, Safe Browsing and remote
+  Upstream sandboxing, certificate verification, Safe Browsing (Daily Driver) and remote
   security settings are not disabled.
 - The official Tor Browser remains a separate application. Do not treat
   ordinary Gecko tabs as Tor or add FoxEdge extensions to Tor Browser. The
@@ -158,7 +158,7 @@ FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed pr
 - Fresh 0700 temp profile holding only `user.js`; no extensions, no disk cache, history, form history or session restore, `privacy.resistFingerprinting` on. Wiped on normal exit, error, exception, Ctrl-C, SIGTERM and SIGHUP. SIGKILL cannot be caught: run `--sweep` afterwards.
 - A proxy is mandatory; the proxy prefs come from `gecko/proxy.py` and the combined prefs must pass `proxy.audit` before anything is written. Layers that disagree on a pref are an error.
 - `user.js` is reapplied every start but is not a lock. `--emit-lock-cfg DIR` writes `lockPref` autoconfig files for you to install into Firefox yourself. The launcher never edits a Firefox install. **[NEEDS LOCAL RUN]**: confirm autoconfig placement for your Firefox build.
-- `privacy.json` now also pins Normandy, studies, Safe Browsing (including download lookups), Remote Settings, telemetry endpoints and alt-svc off for every FoxEdge Gecko build. That removes Safe Browsing's phishing/malware warnings; OCSP is left at Firefox defaults on purpose.
+- `privacy.json` pins Normandy, studies, Remote Settings, telemetry endpoints and alt-svc off. **Safe Browsing is ON in the Daily Driver** (phishing, malware, download protection, including Google's download reputation lookup, i.e. Firefox's standard setting) so everyday users and likely spear-phishing targets keep their warnings; it is **OFF in Strict OPSEC Mode** (`OPSEC_OVERRIDES` in `opsec_launcher.py`, with the provider update/hash URLs blanked as well). That list of five prefs is the only place OPSEC may differ from `privacy.json`; any other difference is a merge error. Trade-off: Safe Browsing makes requests to Google (list updates, partial URL-hash lookups, download hashes); turn the five prefs off in your Daily `user.js` if you do not accept that. OCSP is left at Firefox defaults on purpose. **[NEEDS LOCAL RUN]**: confirm in `about:url-classifier` that the lists update in Daily and that OPSEC shows none.
 - Pref names and their effect on Firefox ESR 153 are unverified without a Firefox run: `scripts/fe_live_verify.py`.
 
 ## [NEW DRAFT] Optional Arti wrapper for OPSEC Mode

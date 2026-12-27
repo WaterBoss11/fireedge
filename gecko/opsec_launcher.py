@@ -76,9 +76,25 @@ OPSEC_PREFS = {
     "extensions.update.enabled": False,
     "extensions.update.autoUpdateDefault": False,
     "extensions.getAddons.cache.enabled": False,
+    # no Safe Browsing list updates or hash lookups: the provider URLs are blanked as well, so even a flipped pref has nowhere to go
+    "browser.safebrowsing.provider.google.updateURL": "",
+    "browser.safebrowsing.provider.google.gethashURL": "",
+    "browser.safebrowsing.provider.google4.updateURL": "",
+    "browser.safebrowsing.provider.google4.gethashURL": "",
+    "browser.safebrowsing.downloads.remote.url": "",
     # no crash report upload
     "browser.tabs.crashReporting.sendReport": False,
     "breakpad.reportURL": "",
+}
+# Keys where OPSEC deliberately differs from the Daily Driver's privacy.json. Everything else must agree exactly.
+# Safe Browsing is ON for the Daily Driver (spear-phishing and malware protection) and OFF here: every list update,
+# URL hash lookup and download reputation check is a third-party request, and OPSEC Mode makes none.
+OPSEC_OVERRIDES = {
+    "browser.safebrowsing.malware.enabled": False,
+    "browser.safebrowsing.phishing.enabled": False,
+    "browser.safebrowsing.downloads.enabled": False,
+    "browser.safebrowsing.downloads.remote.enabled": False,
+    "browser.safebrowsing.blockedURIs.enabled": False,
 }
 # The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
 NEWTAB = HERE.parent / "newtab"
@@ -100,6 +116,15 @@ def load_privacy() -> dict:
     return json.loads((HERE / "privacy.json").read_text(encoding="utf-8"))
 
 
+def daily_layer() -> dict:
+    """privacy.json minus the keys OPSEC overrides on purpose. An override that names no privacy.json key is stale."""
+    privacy = load_privacy()
+    stale = sorted(set(OPSEC_OVERRIDES) - set(privacy))
+    if stale:
+        raise ValueError("OPSEC_OVERRIDES names keys that are not in privacy.json: " + ", ".join(stale))
+    return {k: v for k, v in privacy.items() if k not in OPSEC_OVERRIDES}
+
+
 def merge(*layers: dict) -> dict:
     """Union of pref layers. The same key with a different value (or type) is an error, never a silent win."""
     out: dict = {}
@@ -113,7 +138,7 @@ def merge(*layers: dict) -> dict:
 
 def build_prefs(kind: str, host: str, port) -> dict:
     """Every OPSEC session has a proxy. There is no proxy-less mode."""
-    prefs = merge(load_privacy(), OPSEC_PREFS, proxy.proxy_prefs(kind, host, port))
+    prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, proxy.proxy_prefs(kind, host, port))
     problems = proxy.audit(prefs)
     if problems:
         raise ValueError("Refusing to start: " + "; ".join(problems))
@@ -309,11 +334,11 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
 
     def row(ok, name, detail=""):
         rows.append(("PASS" if ok else "FAIL", name, detail))
-    layers = {"privacy.json": load_privacy(), "OPSEC": OPSEC_PREFS}
+    layers = {"privacy.json (minus OPSEC overrides)": daily_layer(), "OPSEC": OPSEC_PREFS, "OPSEC overrides": OPSEC_OVERRIDES}
     try:
         layers["proxy"] = proxy.proxy_prefs(kind, host, port)
         final = merge(*layers.values())
-        row(True, "layers privacy.json + OPSEC + proxy.py merge with zero contradictions", f"{len(final)} prefs")
+        row(True, "layers privacy.json + OPSEC + overrides + proxy.py merge with zero contradictions", f"{len(final)} prefs")
     except ValueError as error:
         row(False, "layers merge with zero contradictions", str(error))
         return rows
@@ -325,10 +350,12 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
     must = {"xpinstall.enabled": False, "extensions.enabledScopes": 0, "extensions.autoDisableScopes": 15,
             "extensions.installDistroAddons": False, "extensions.update.enabled": False,
             "privacy.resistFingerprinting": True, "browser.cache.disk.enable": False, "places.history.enabled": False,
-            "browser.safebrowsing.malware.enabled": False, "app.normandy.enabled": False,
+            "browser.safebrowsing.malware.enabled": False, "browser.safebrowsing.phishing.enabled": False,
+            "browser.safebrowsing.downloads.remote.enabled": False, "browser.safebrowsing.provider.google4.updateURL": "",
+            "browser.safebrowsing.provider.google4.gethashURL": "", "app.normandy.enabled": False,
             "toolkit.telemetry.unified": False, "beacon.enabled": False, "browser.send_pings": False}
     weak = [k for k, v in must.items() if final.get(k) != v or type(final.get(k)) is not type(v)]
-    row(not weak, "no extension can be installed, updated or phone home through prefs", ", ".join(weak))
+    row(not weak, "no extension, Safe Browsing or reputation lookup can run through prefs", ", ".join(weak))
     shipped = json.loads((HERE / "policies.json").read_text())["policies"]
     pushed = sorted(set(shipped.get("ExtensionSettings", {})) | (set(shipped) & {"Extensions", "3rdparty"}))
     row(not pushed, "gecko/policies.json installs no extension install-wide", ", ".join(pushed))

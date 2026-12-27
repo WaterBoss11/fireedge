@@ -87,8 +87,7 @@ class Prefs(unittest.TestCase):
 
     def test_background_callouts_pinned_off(self):
         privacy = opsec.load_privacy()
-        for key in ("app.normandy.enabled", "app.shield.optoutstudies.enabled", "browser.safebrowsing.malware.enabled",
-                    "browser.safebrowsing.phishing.enabled", "browser.safebrowsing.downloads.remote.enabled",
+        for key in ("app.normandy.enabled", "app.shield.optoutstudies.enabled",
                     "toolkit.telemetry.unified", "datareporting.healthreport.uploadEnabled", "network.http.altsvc.enabled",
                     "browser.ping-centre.telemetry"):
             self.assertIs(privacy[key], False, key)
@@ -97,9 +96,54 @@ class Prefs(unittest.TestCase):
         self.assertTrue(privacy["services.settings.server"].startswith("data:"))
         self.assertTrue(privacy["toolkit.telemetry.server"].startswith("data:"))
 
+    SAFE_BROWSING = ("malware.enabled", "phishing.enabled", "downloads.enabled", "downloads.remote.enabled", "blockedURIs.enabled")
+
+    def test_safe_browsing_and_reputation_lookups_are_off_in_opsec_but_on_in_the_daily_driver(self):
+        daily = opsec.load_privacy()
+        for name in self.SAFE_BROWSING:
+            key = "browser.safebrowsing." + name
+            self.assertIs(daily[key], True, "Daily Driver keeps standard protection: " + key)
+            self.assertIs(self.PREFS[key], False, "OPSEC makes no Safe Browsing request: " + key)
+            self.assertIn(key, opsec.OPSEC_OVERRIDES)
+        for key in ("browser.safebrowsing.provider.google.updateURL", "browser.safebrowsing.provider.google.gethashURL",
+                    "browser.safebrowsing.provider.google4.updateURL", "browser.safebrowsing.provider.google4.gethashURL",
+                    "browser.safebrowsing.downloads.remote.url"):
+            self.assertEqual(self.PREFS[key], "", key)
+        for key in ("network.captive-portal-service.enabled", "network.connectivity-service.enabled"):
+            self.assertIs(self.PREFS[key], False, key)
+        self.assertNotIn('safebrowsing.malware.enabled", true', opsec.user_js(self.PREFS))
+
+    def test_overrides_are_exactly_the_intended_differences(self):
+        daily = opsec.load_privacy()
+        self.assertEqual(set(opsec.OPSEC_OVERRIDES), {"browser.safebrowsing." + n for n in self.SAFE_BROWSING})
+        differing = {k for k in set(daily) & set(self.PREFS) if (daily[k], type(daily[k])) != (self.PREFS[k], type(self.PREFS[k]))}
+        self.assertEqual(differing, set(opsec.OPSEC_OVERRIDES), "OPSEC may differ from privacy.json only where declared")
+        self.assertEqual(opsec.daily_layer().keys() & opsec.OPSEC_OVERRIDES.keys(), set())
+
+    def test_stale_override_is_an_error(self):
+        saved = dict(opsec.OPSEC_OVERRIDES)
+        opsec.OPSEC_OVERRIDES["no.such.pref"] = False
+        try:
+            with self.assertRaisesRegex(ValueError, "not in privacy.json"):
+                opsec.build_prefs("tor", "127.0.0.1", 9050)
+        finally:
+            opsec.OPSEC_OVERRIDES.clear()
+            opsec.OPSEC_OVERRIDES.update(saved)
+
+    def test_an_undeclared_difference_is_still_an_error(self):
+        saved = dict(opsec.OPSEC_PREFS)
+        opsec.OPSEC_PREFS["beacon.enabled"] = True                             # privacy.json says False, not declared
+        try:
+            with self.assertRaisesRegex(ValueError, "beacon.enabled"):
+                opsec.build_prefs("tor", "127.0.0.1", 9050)
+        finally:
+            opsec.OPSEC_PREFS.clear()
+            opsec.OPSEC_PREFS.update(saved)
+
     def test_zero_conflicts_with_proxy_and_privacy_layers(self):
-        privacy, proxied = opsec.load_privacy(), proxy.proxy_prefs("tor", "127.0.0.1", 9050)
-        for a, b in ((privacy, opsec.OPSEC_PREFS), (privacy, proxied), (opsec.OPSEC_PREFS, proxied)):
+        privacy, proxied = opsec.daily_layer(), proxy.proxy_prefs("tor", "127.0.0.1", 9050)
+        for a, b in ((privacy, opsec.OPSEC_PREFS), (privacy, proxied), (opsec.OPSEC_PREFS, proxied),
+                     (opsec.OPSEC_OVERRIDES, proxied), (opsec.OPSEC_OVERRIDES, opsec.OPSEC_PREFS)):
             for key in set(a) & set(b):
                 self.assertEqual((a[key], type(a[key])), (b[key], type(b[key])), key)
         for key, want in proxy.LEAK_PREFS.items():
@@ -477,7 +521,7 @@ class ZeroLeakAudit(IsolationBase):
     def test_cli_exit_codes_and_table(self):
         with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(opsec.main(["--zero-leak-audit", "--port", "9050", "--firefox", str(self.fake)]), 0)
-        self.assertRegex(out.getvalue(), r"PASS\s+layers privacy\.json \+ OPSEC \+ proxy\.py merge")
+        self.assertRegex(out.getvalue(), r"PASS\s+layers privacy\.json \+ OPSEC \+ overrides \+ proxy\.py merge")
         self.assertIn("0 FAIL", out.getvalue())
         bad = self.tmp / "bad.js"
         bad.write_text('user_pref("network.proxy.failover_direct", true);\n')

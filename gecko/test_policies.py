@@ -88,6 +88,41 @@ class SponsorBlockSettings(unittest.TestCase):
         self.assertEqual(len(chosen), len(c["categorySelections"]), "no duplicate categories")
 
 
+class SafeBrowsingSplit(unittest.TestCase):
+    """Safe Browsing is ON for the Daily Driver (privacy.json) and OFF in OPSEC (opsec_launcher), with zero conflicts."""
+    KEYS = ["browser.safebrowsing." + n for n in ("malware.enabled", "phishing.enabled", "downloads.enabled",
+                                                   "downloads.remote.enabled", "blockedURIs.enabled")]
+
+    def test_enabled_in_the_daily_driver(self):
+        for key in self.KEYS:
+            self.assertIs(PRIVACY[key], True, key)
+        import daily_profile
+        prefs = daily_profile.daily_prefs(True)
+        for key in self.KEYS:
+            self.assertIs(prefs[key], True, key + " survives into the provisioned Daily Driver user.js")
+        for url_key in [k for k in PRIVACY if k.startswith("browser.safebrowsing.provider.")]:
+            self.fail("privacy.json must not redirect or blank the Safe Browsing providers: " + url_key)
+
+    def test_disabled_in_opsec_and_declared_as_the_only_difference(self):
+        import opsec_launcher as opsec
+        final = opsec.build_prefs("tor", "127.0.0.1", 9050)
+        for key in self.KEYS:
+            self.assertIs(final[key], False, key)
+        self.assertEqual(set(opsec.OPSEC_OVERRIDES), set(self.KEYS))
+        rows = opsec.zero_leak_audit("tor", "127.0.0.1", 9050, system_paths=())
+        self.assertEqual([r for r in rows if r[0] == "FAIL"], [])
+
+    def test_does_not_touch_the_proxy_layer(self):
+        prefs = proxy.proxy_prefs("tor", "127.0.0.1", 9050)
+        self.assertFalse([k for k in prefs if "safebrowsing" in k])
+        self.assertEqual(proxy.audit(PRIVACY | prefs), [], "Safe Browsing on does not trip the fail-closed proxy audit")
+        self.assertEqual(proxy.audit(PRIVACY | prefs | {k: False for k in self.KEYS}), [])
+
+    def test_install_policy_does_not_override_it(self):
+        self.assertNotIn("SafeBrowsing", json.dumps(POLICY))
+        self.assertNotIn("safebrowsing", (HERE / "policies.json").read_text().lower())
+
+
 class NativeGeckoLayer(unittest.TestCase):
     def test_required_prefs(self):
         want = {"network.cookie.cookieBehavior": 5, "browser.contentblocking.category": "strict",
