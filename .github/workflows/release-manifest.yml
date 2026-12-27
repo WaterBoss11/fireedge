@@ -1,0 +1,99 @@
+# [NEW DRAFT] Assemble the Windows and Linux release files into one deterministic SHA256SUMS, with the unsigned review
+# add-on, and (optionally, tagged releases only) a detached GPG signature. It builds nothing and publishes nothing:
+# the result is a workflow artifact for a maintainer to review before attaching it to a release.
+# No secrets are needed to run it. Without GPG_PRIVATE_KEY and GPG_PASSPHRASE the manifest is produced unsigned and says so.
+name: Release manifest (SHA256SUMS)
+on:
+  workflow_dispatch:
+    inputs:
+      run_ids:
+        description: 'Comma-separated run IDs of this repository whose artifacts to include (empty on a tag: the successful windows.yml and labs-installer.yml runs for that commit)'
+        required: false
+        default: ''
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+*']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: release-manifest-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  manifest:
+    if: github.repository == 'WaterBoss11/fireedge'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Collect the built artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_IDS: ${{ inputs.run_ids }}
+        run: |
+          set -euo pipefail
+          mkdir release raw
+          ids="${RUN_IDS// /}"
+          if [ -z "$ids" ]; then
+            case "$GITHUB_REF" in
+              refs/tags/v*) ;;
+              *) echo "Give run_ids, or run this on a tag." >&2; exit 2 ;;
+            esac
+            for workflow in windows.yml labs-installer.yml; do
+              id="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$workflow" --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty')"
+              [ -n "$id" ] && ids="${ids:+$ids,}$id"
+            done
+            [ -n "$ids" ] || { echo "No successful windows.yml or labs-installer.yml run for $GITHUB_SHA." >&2; exit 2; }
+          fi
+          IFS=',' read -r -a list <<< "$ids"
+          for id in "${list[@]}"; do
+            printf '%s' "$id" | grep -Eq '^[0-9]{1,20}$' || { echo "Bad run id" >&2; exit 2; }
+            info="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" --jq '[.conclusion, .head_sha] | @tsv')"
+            conclusion="${info%%$'\t'*}"; head="${info##*$'\t'}"
+            [ "$conclusion" = success ] || { echo "Run $id did not succeed ($conclusion)." >&2; exit 2; }
+            case "$GITHUB_REF" in refs/tags/v*) [ "$head" = "$GITHUB_SHA" ] || { echo "Run $id built $head, not the tagged commit." >&2; exit 2; } ;; esac
+            echo "Run $id built commit $head"
+            gh run download "$id" --repo "$GITHUB_REPOSITORY" --dir "raw/$id"
+          done
+          # Flatten, allowing only release file types. Per-job SHA256SUMS.txt files are superseded by the manifest.
+          find raw -type f -print0 | sort -z | while IFS= read -r -d '' file; do
+            name="$(basename "$file")"
+            case "$name" in SHA256SUMS.txt) continue ;; esac
+            case "$name" in
+              *.exe|*.msix|*.zip|*.tar.xz|*.sigstore.jsonl) ;;
+              *) echo "Unexpected file in artifacts: $name" >&2; exit 2 ;;
+            esac
+            [ ! -e "release/$name" ] || { echo "Two artifacts contain $name" >&2; exit 2; }
+            cp "$file" "release/$name"
+          done
+          ls -l release
+      - name: Add the unsigned review add-on and confirm it is the reviewed file
+        run: |
+          set -euo pipefail
+          python3 scripts/bundle_wallet.py --verify
+          cp dist/FireEdge-Wallet-Review.xpi release/
+      - name: Write the deterministic SHA256SUMS
+        run: |
+          set -euo pipefail
+          python3 scripts/make_release_manifest.py --dir release --no-xpi --require FireEdge-Wallet-Review.xpi --out release/SHA256SUMS
+          python3 scripts/make_release_manifest.py --dir release --no-xpi --check release/SHA256SUMS
+          (cd release && sha256sum -c SHA256SUMS)
+          { echo '### SHA256SUMS'; echo '```'; cat release/SHA256SUMS; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Sign the manifest with GPG (optional, tagged releases only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+        run: bash scripts/sign_manifest.sh release/SHA256SUMS
+      - name: Say so when the manifest is not signed
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "::notice title=[UNSIGNED MANIFEST]::Not a tagged release, so SHA256SUMS is not GPG-signed."
+      - name: Keep the manifest, its signature if any, and the files it covers
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: FoxEdge-release-manifest
+          path: release/
+          retention-days: 30
+          if-no-files-found: error

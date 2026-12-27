@@ -30,6 +30,20 @@ jobs:
         run: ./labs/package.ps1
       - name: Verify install, automatic launch, repeat setup and uninstall
         run: ./labs/test-setup.ps1
+      # Optional and secret-gated: without the secrets (forks, pull requests) it prints [UNSIGNED DEV BUILD] and changes
+      # nothing. When it signs, it rewrites SHA256SUMS.txt, so the digest recorded next covers the signed bytes.
+      - name: Sign the installer with Azure Artifact Signing (optional, secret-gated)
+        id: sign
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          FOXEDGE_PUBLISHER: ${{ secrets.FOXEDGE_PUBLISHER }}
+        run: ./desktop/Sign-ArtifactSigning.ps1 -File dist/FoxEdge-Labs-Setup.exe -SumsFile dist/SHA256SUMS.txt
       - name: Record the tested installer SHA-256 as a job output
         id: hash
         shell: pwsh

@@ -11,7 +11,7 @@ jobs:
     runs-on: windows-2022
     timeout-minutes: 12
     outputs:
-      digest: ${{ steps.publisher.outputs.digest }}
+      digest: ${{ steps.final.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -68,7 +68,6 @@ jobs:
         shell: pwsh
         run: ./tests/update-restart.ps1
       - name: Check Windows publisher status separately from build provenance
-        id: publisher
         shell: pwsh
         run: |
           foreach ($exe in @('prior.exe', 'dist/standalone/FoxEdge-Setup.exe', "$env:LOCALAPPDATA\FoxEdge\Desktop\App\FoxEdge.exe")) {
@@ -79,7 +78,6 @@ jobs:
           $digest = (Get-FileHash dist/standalone/FoxEdge-Setup.exe).Hash.ToLowerInvariant()
           Write-Host "Verified installer SHA256 $digest"
           if ((Get-Content dist/standalone/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Setup.exe") {throw 'Setup changed after the test'}
-          "digest=$digest" >> $env:GITHUB_OUTPUT
       - name: Confirm missing credentials and unsigned binaries cannot pass the publisher gate
         shell: powershell
         run: |
@@ -97,6 +95,37 @@ jobs:
           catch { if ($_.Exception.Message -like 'Specify the expected publisher*') { $rejected = $true } else { throw } }
           if (!$rejected) { throw 'Signing continued with no signing identity' }
           Write-Host 'Rejected both unsigned files and a signing request without a publisher.'
+      # Runs after every unsigned-candidate check above. Signing is optional: without the secrets (forks, pull requests,
+      # a repository that has not set them up) it prints [UNSIGNED DEV BUILD] and changes nothing.
+      - name: Sign the installer with Azure Artifact Signing (optional, secret-gated)
+        id: sign
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          FOXEDGE_PUBLISHER: ${{ secrets.FOXEDGE_PUBLISHER }}
+        run: ./desktop/Sign-ArtifactSigning.ps1 -File dist/standalone/FoxEdge-Setup.exe -SumsFile dist/standalone/SHA256SUMS.txt
+      - name: Confirm the signed installer still unpacks
+        if: steps.sign.outputs.signed == 'true'
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'signed-extract'
+          $p = Start-Process -FilePath .\dist\standalone\FoxEdge-Setup.exe -ArgumentList "--extract `"$folder`"" -Wait -PassThru
+          if ($p.ExitCode -or !(Test-Path "$folder/FoxEdge.exe")) {throw 'Signed installer failed to extract'}
+          Write-Host 'Signed installer extracted.'
+      - name: Record the installer SHA-256 handed to the provenance job
+        id: final
+        shell: pwsh
+        run: |
+          # Taken after signing, so the provenance job checks and attests the exact bytes that ship.
+          $digest = (Get-FileHash dist/standalone/FoxEdge-Setup.exe).Hash.ToLowerInvariant()
+          Write-Host "Installer SHA256 $digest (signed: ${{ steps.sign.outputs.signed }})"
+          if ((Get-Content dist/standalone/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Setup.exe") {throw 'Setup changed after the test'}
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - name: Save the Windows candidate
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
