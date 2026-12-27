@@ -189,3 +189,12 @@ Starts `arti proxy` on 127.0.0.1 with its cache and state in a wiped temp dir (f
 Attribution: uBlock Origin is by Raymond Hill (GPL-3.0). SponsorBlock is by Ajay Ramachandran and contributors (GPL-3.0-or-later per its README; its segment database has a separate licence, see the upstream wiki "Database and API License"). Neither is copied into this repository.
 
 **[NEEDS LOCAL RUN]** on Firefox ESR 153: that the policy installs both add-ons, that uBlock Origin reports its settings as managed (`filterLists` ids such as `user-filters` and `plowe-0` taken from memory of uBO's asset list), that `private_browsing` is honoured, and that `cookieBehavior` 5 plus `browser.contentblocking.category` "strict" do not fight (Firefox may rewrite the category's own prefs). Expect some site breakage from `beacon.enabled=false` and strict blocking.
+
+### OPSEC Mode and extensions (zero-leak isolation)
+
+OPSEC Mode never installs or loads uBlock Origin, SponsorBlock or any other add-on (SponsorBlock contacts `sponsor.ajay.app`; uBlock Origin fetches filter lists). Enforced in four layers:
+
+1. Prefs: `xpinstall.enabled=false`, `extensions.enabledScopes=0`, no distro add-ons, no add-on updates.
+2. The launcher **refuses to start** if the Firefox install itself would inject extensions: a `distribution/policies.json` (next to the binary, in `Contents/Resources/distribution` on macOS, or in the usual Linux system paths) that installs extensions, sets `3rdparty` managed storage, or is unreadable, or add-ons in `distribution/extensions`. Policies are install-wide, so **use a separate Firefox install (for example a second copy of Firefox.app) for OPSEC Mode if you installed `gecko/policies.json` into your Daily Driver install.** Not covered: macOS managed preferences (`/Library/Managed Preferences`) and the Windows registry. **[NEEDS LOCAL RUN]**
+3. After Firefox exits, before the wipe, the profile is scanned; any add-on from a non-built-in location, any blocked id or a non-empty `extensions/` makes the launcher exit 72 with `ZERO-LEAK VIOLATION`.
+4. `python3 gecko/opsec_launcher.py --zero-leak-audit --port 9050 [--firefox PATH] [--user-js FILE]` prints a PASS/FAIL/INFO table: privacy.json + OPSEC + proxy.py merge with zero contradictions, every layer's prefs are active together, `proxy.audit` is clean, the install injects nothing, and an optional written `user.js` holds every combined pref.

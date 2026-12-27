@@ -71,6 +71,10 @@ OPSEC_PREFS = {
     "xpinstall.enabled": False,
     "extensions.autoDisableScopes": 15,
     "extensions.enabledScopes": 0,
+    "extensions.installDistroAddons": False,            # nothing from <install>/distribution/extensions
+    "extensions.update.enabled": False,
+    "extensions.update.autoUpdateDefault": False,
+    "extensions.getAddons.cache.enabled": False,
     # no crash report upload
     "browser.tabs.crashReporting.sendReport": False,
     "breakpad.reportURL": "",
@@ -78,6 +82,14 @@ OPSEC_PREFS = {
 # The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
 NEWTAB = HERE.parent / "newtab"
 START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2", "edge-256.png", "edge-32.png")
+# Add-ons that phone home to third parties. The Daily Driver may install them (gecko/policies.json); OPSEC Mode must not.
+BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net")
+EXTENSION_EGRESS = ("sponsor.ajay.app", "addons.mozilla.org", "easylist.to", "pgl.yoyo.org", "raw.githubusercontent.com")
+SYSTEM_POLICY_PATHS = ("/etc/firefox/policies/policies.json", "/usr/lib/firefox/distribution/policies.json",
+                       "/usr/lib/firefox-esr/distribution/policies.json", "/usr/lib64/firefox/distribution/policies.json")
+EXTENSION_LEAK = 72
+PROFILE_EXTENSION_LOCATIONS = ("app-profile", "app-temporary", "app-global", "app-system-local", "app-system-share",
+                               "app-system-user")
 FIREFOX_ENV = {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"}
 
 
@@ -230,9 +242,118 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
         _stop(child)
 
 
+def policy_findings(firefox: str, system_paths=None) -> list[str]:
+    """Reasons the Firefox INSTALL would inject extensions into any profile, OPSEC profiles included.
+    Enterprise policies are install-wide: a policies.json that installs uBlock Origin or SponsorBlock for the
+    Daily Driver would install them here too, and they would contact their update/list/segment servers.
+    Unreadable or malformed policy files are findings: if it cannot be read it cannot be proven harmless."""
+    system_paths = SYSTEM_POLICY_PATHS if system_paths is None else system_paths
+    binary = Path(os.path.realpath(firefox))
+    folders = {binary.parent / "distribution", binary.parent.parent / "Resources" / "distribution",
+               binary.parent.parent / "distribution"}
+    files = sorted({f / "policies.json" for f in folders} | {Path(p) for p in system_paths})
+    found = []
+    for path in files:
+        if not os.path.lexists(path):
+            continue
+        try:
+            doc = json.loads(path.read_text(encoding="utf-8"))["policies"]
+            if not isinstance(doc, dict):
+                raise ValueError("policies is not an object")
+        except (OSError, ValueError, KeyError, UnicodeError) as error:
+            found.append(f"{path}: unreadable or malformed ({type(error).__name__}); cannot prove it installs nothing")
+            continue
+        settings = doc.get("ExtensionSettings", {})
+        if not isinstance(settings, dict):
+            found.append(f"{path}: ExtensionSettings is not an object")
+            settings = {}
+        for ext_id, entry in settings.items():
+            wants = isinstance(entry, dict) and (entry.get("install_url") or
+                                                 entry.get("installation_mode") in ("force_installed", "normal_installed"))
+            if wants or ext_id in BLOCKED_EXTENSION_IDS:
+                found.append(f"{path}: policy installs or manages extension {ext_id}")
+        if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
+            found.append(f"{path}: legacy Extensions.Install policy")
+        if doc.get("3rdparty"):
+            found.append(f"{path}: 3rdparty managed storage is set for extensions")
+    extras = binary.parent / "distribution" / "extensions", binary.parent.parent / "Resources" / "distribution" / "extensions"
+    found += [f"{d}: distribution add-ons present" for d in extras if d.is_dir() and any(d.iterdir())]
+    return found
+
+
+def scan_profile_extensions(profile: Path) -> list[str]:
+    """Extensions that actually ended up in the profile (run after Firefox exits, before the wipe)."""
+    found = []
+    folder = profile / "extensions"
+    if folder.is_dir() and any(folder.iterdir()):
+        found.append("profile extensions/ is not empty: " + ", ".join(sorted(p.name for p in folder.iterdir())))
+    try:
+        addons = json.loads((profile / "extensions.json").read_text(encoding="utf-8")).get("addons", [])
+    except (OSError, ValueError, AttributeError):
+        addons = []
+    for addon in addons if isinstance(addons, list) else []:
+        ext_id, where = str(addon.get("id")), str(addon.get("location"))
+        if ext_id in BLOCKED_EXTENSION_IDS or where in PROFILE_EXTENSION_LOCATIONS:
+            found.append(f"extension {ext_id} loaded from {where}")
+    return found
+
+
+def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user_js_path: Path | None = None,
+                    system_paths=None) -> list[tuple[str, str, str]]:
+    """Rows of (PASS|FAIL|INFO, check, detail). Every leak-prevention layer must hold at the same time."""
+    rows = []
+
+    def row(ok, name, detail=""):
+        rows.append(("PASS" if ok else "FAIL", name, detail))
+    layers = {"privacy.json": load_privacy(), "OPSEC": OPSEC_PREFS}
+    try:
+        layers["proxy"] = proxy.proxy_prefs(kind, host, port)
+        final = merge(*layers.values())
+        row(True, "layers privacy.json + OPSEC + proxy.py merge with zero contradictions", f"{len(final)} prefs")
+    except ValueError as error:
+        row(False, "layers merge with zero contradictions", str(error))
+        return rows
+    problems = proxy.audit(final)
+    row(not problems, "proxy.audit on the combined prefs", "; ".join(problems))
+    for name, layer in layers.items():
+        wrong = [k for k, v in layer.items() if k not in final or final[k] != v or type(final[k]) is not type(v)]
+        row(not wrong, f"every {name} pref is active in the combined set", ", ".join(wrong))
+    must = {"xpinstall.enabled": False, "extensions.enabledScopes": 0, "extensions.autoDisableScopes": 15,
+            "extensions.installDistroAddons": False, "extensions.update.enabled": False,
+            "privacy.resistFingerprinting": True, "browser.cache.disk.enable": False, "places.history.enabled": False,
+            "browser.safebrowsing.malware.enabled": False, "app.normandy.enabled": False,
+            "toolkit.telemetry.unified": False, "beacon.enabled": False, "browser.send_pings": False}
+    weak = [k for k, v in must.items() if final.get(k) != v or type(final.get(k)) is not type(v)]
+    row(not weak, "no extension can be installed, updated or phone home through prefs", ", ".join(weak))
+    ids = set(json.loads((HERE / "policies.json").read_text())["policies"].get("ExtensionSettings", {}))
+    row(set(BLOCKED_EXTENSION_IDS) >= ids, "every extension the Daily Driver policy installs is on the OPSEC block list",
+        ", ".join(sorted(ids - set(BLOCKED_EXTENSION_IDS))))
+    rows.append(("INFO", "hosts the blocked extensions contact", ", ".join(EXTENSION_EGRESS)))
+    if firefox:
+        findings = policy_findings(firefox, system_paths)
+        row(not findings, "Firefox install injects no extensions (policies, distribution add-ons)", " | ".join(findings))
+    else:
+        rows.append(("INFO", "Firefox install policy check skipped", "pass --firefox PATH"))
+    if user_js_path:
+        try:
+            statements = proxy.parse_assignments(Path(user_js_path).read_text(encoding="utf-8"))
+            seen = {k: v for _, k, v in statements}
+            missing = [k for k, v in final.items() if k not in seen or seen[k] != v or type(seen[k]) is not type(v)]
+            row(not missing, f"{user_js_path} holds every combined pref with the exact value", ", ".join(missing[:8]))
+            leaks = proxy.audit_files([Path(user_js_path)])
+            row(not leaks, f"proxy.py audit of {user_js_path}", "; ".join(leaks))
+        except (OSError, ValueError) as error:
+            row(False, f"read {user_js_path}", str(error))
+    return rows
+
+
 def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed."""
     prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
+    injected = policy_findings(firefox)
+    if injected:
+        raise ValueError("this Firefox install would inject extensions into OPSEC Mode; use a separate install without "
+                         "distribution policies. " + " | ".join(injected))
     old = {}
     names = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, n)]
 
@@ -246,6 +367,10 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
         print(DISCLAIMER, file=sys.stderr)
         print(f"Profile {profile} (wiped on exit). Proxy {kind} {host}:{port}, fail-closed.", file=sys.stderr)
         code = run_firefox(firefox, profile, extra_args, popen, watchdog)
+        loaded = scan_profile_extensions(profile)
+        if loaded:
+            print("ZERO-LEAK VIOLATION: " + "; ".join(loaded), file=sys.stderr)
+            code = EXTENSION_LEAK
     except Terminated as stop:
         print(f"Interrupted by signal {stop.signum}; wiping profile.", file=sys.stderr)
         code = 128 + stop.signum
@@ -280,6 +405,9 @@ def main(argv=None) -> int:
     cli.add_argument("--port", help="proxy port (required to launch)")
     cli.add_argument("--print-prefs", action="store_true", help="print user.js and exit; creates nothing")
     cli.add_argument("--emit-lock-cfg", type=Path, metavar="DIR", help="write autoconfig files to a NEW directory and exit")
+    cli.add_argument("--zero-leak-audit", action="store_true",
+                     help="check privacy.json + OPSEC + proxy prefs hold together, and the install injects no extensions")
+    cli.add_argument("--user-js", type=Path, help="with --zero-leak-audit: also audit this user.js against the combined prefs")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
     try:
@@ -287,6 +415,17 @@ def main(argv=None) -> int:
             for path in sweep():
                 print("removed", path)
             return 0
+        if args.zero_leak_audit:
+            if args.port is None:
+                cli.error("--port is required")
+            rows = zero_leak_audit(args.kind, args.host, args.port, args.firefox, args.user_js)
+            print(DISCLAIMER, file=sys.stderr)
+            width = max(len(name) for _, name, _ in rows)
+            for status, name, detail in rows:
+                print(f"{status:<5} {name:<{width}}" + (f"  {detail}" if detail else ""))
+            bad = sum(status == "FAIL" for status, _, _ in rows)
+            print(f"\n{len(rows)} rows, {bad} FAIL")
+            return 1 if bad else 0
         if args.port is None:
             cli.error("--port is required: OPSEC Mode never runs without a proxy")
         if args.print_prefs:

@@ -26,6 +26,15 @@ with open(log, "w") as f:
                "mode": oct(os.stat(profile).st_mode & 0o777)}}, f)
 open(os.path.join(profile, "cache-like-file"), "w").write("x")   # Firefox writes into the profile
 mode = os.environ.get("FAKE_MODE", "ok")
+if mode == "plant":
+    os.makedirs(os.path.join(profile, "extensions"))
+    open(os.path.join(profile, "extensions", "sponsorBlocker@ajay.app.xpi"), "w").write("x")
+    json.dump({{"addons": [{{"id": "sponsorBlocker@ajay.app", "location": "app-profile"}},
+                           {{"id": "foxedge-newtab@fireedge.invalid", "location": "app-builtin-addons"}}]}},
+              open(os.path.join(profile, "extensions.json"), "w"))
+if mode == "builtin-only":
+    json.dump({{"addons": [{{"id": "foxedge-newtab@fireedge.invalid", "location": "app-builtin-addons"}}]}},
+              open(os.path.join(profile, "extensions.json"), "w"))
 if mode == "fail":
     sys.exit(3)
 if mode == "hang":
@@ -280,6 +289,166 @@ class StartPage(Env):
         finally:
             opsec.NEWTAB = real
         self.assertEqual(self.leftovers(), [])
+
+
+class IsolationBase(Env):
+    def setUp(self):
+        super().setUp()
+        self._paths = opsec.SYSTEM_POLICY_PATHS
+        opsec.SYSTEM_POLICY_PATHS = ()                      # hermetic: ignore this machine's /etc and /usr/lib
+
+    def tearDown(self):
+        opsec.SYSTEM_POLICY_PATHS = self._paths
+        super().tearDown()
+
+    def policy(self, text, where="distribution"):
+        folder = self.fake.parent / where
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "policies.json").write_text(text, encoding="utf-8")
+
+    def launch(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            try:
+                return opsec.launch(str(self.fake), "tor", "127.0.0.1", 9050), err.getvalue()
+            except ValueError as error:
+                return error, err.getvalue()
+
+
+class ExtensionIsolation(IsolationBase):
+    """OPSEC Mode must never load SponsorBlock, uBlock Origin or anything that contacts sponsor.ajay.app or list servers."""
+    def test_daily_driver_policy_in_the_install_blocks_the_launch(self):
+        mac = self.tmp / "Firefox.app" / "Contents" / "MacOS"
+        mac.mkdir(parents=True)
+        mac_fake = mac / "firefox"
+        mac_fake.write_text(self.fake.read_text())
+        mac_fake.chmod(0o755)
+        for binary, folder in ((self.fake, self.fake.parent / "distribution"),
+                               (mac_fake, self.tmp / "Firefox.app" / "Contents" / "Resources" / "distribution")):
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "policies.json").write_text((HERE / "policies.json").read_text())
+            with contextlib.redirect_stderr(io.StringIO()):
+                with self.assertRaises(ValueError) as caught:
+                    opsec.launch(str(binary), "tor", "127.0.0.1", 9050)
+            self.assertIn("sponsorBlocker@ajay.app", str(caught.exception))
+            self.assertIn("uBlock0@raymondhill.net", str(caught.exception))
+            self.assertFalse(self.log.exists(), "Firefox must not start")
+            self.assertEqual(self.leftovers(), [])
+            (folder / "policies.json").unlink()
+
+    def test_each_injection_route_is_caught(self):
+        cases = {
+            "blocked id even without an url": {"policies": {"ExtensionSettings": {"sponsorBlocker@ajay.app": {"installation_mode": "blocked"}}}},
+            "any installed extension": {"policies": {"ExtensionSettings": {"other@x": {"installation_mode": "force_installed", "install_url": "https://example.invalid/x.xpi"}}}},
+            "legacy install": {"policies": {"Extensions": {"Install": ["https://example.invalid/x.xpi"]}}},
+            "managed storage": {"policies": {"3rdparty": {"Extensions": {"x@y": {"a": 1}}}}},
+        }
+        for name, doc in cases.items():
+            self.policy(json.dumps(doc))
+            result, _ = self.launch()
+            self.assertIsInstance(result, ValueError, name)
+            self.assertFalse(self.log.exists(), name)
+        self.policy("{not json")
+        self.assertIsInstance(self.launch()[0], ValueError, "unreadable policy is not assumed harmless")
+        self.policy(json.dumps({"policies": {"ExtensionSettings": 5}}))
+        self.assertIsInstance(self.launch()[0], ValueError)
+        distro = self.fake.parent / "distribution" / "extensions"
+        self.policy(json.dumps({"policies": {}}))
+        distro.mkdir()
+        (distro / "x@y.xpi").write_text("x")
+        self.assertIsInstance(self.launch()[0], ValueError, "distribution add-ons")
+        self.assertEqual(self.leftovers(), [])
+
+    def test_harmless_policies_do_not_block(self):
+        self.policy(json.dumps({"policies": {"DisableTelemetry": True, "ExtensionSettings": {"*": {"installation_mode": "blocked"}}}}))
+        result, _ = self.launch()
+        self.assertEqual(result, 0)
+
+    def test_extension_that_appears_in_the_profile_is_reported_and_wiped(self):
+        os.environ["FAKE_MODE"] = "plant"
+        code, err = self.launch()
+        self.assertEqual(code, opsec.EXTENSION_LEAK)
+        self.assertIn("ZERO-LEAK VIOLATION", err)
+        self.assertIn("sponsorBlocker@ajay.app", err)
+        self.assertEqual(self.leftovers(), [])
+
+    def test_builtin_addons_are_not_a_violation(self):
+        os.environ["FAKE_MODE"] = "builtin-only"
+        code, err = self.launch()
+        self.assertEqual(code, 0, err)
+
+    def test_prefs_block_every_other_route(self):
+        prefs = opsec.build_prefs("tor", "127.0.0.1", 9050)
+        for key, value in {"xpinstall.enabled": False, "extensions.enabledScopes": 0, "extensions.autoDisableScopes": 15,
+                           "extensions.installDistroAddons": False, "extensions.update.enabled": False,
+                           "extensions.update.autoUpdateDefault": False}.items():
+            self.assertEqual(prefs[key], value, key)
+            self.assertIs(type(prefs[key]), type(value), key)
+        for ext_id in ("sponsorBlocker@ajay.app", "uBlock0@raymondhill.net"):
+            self.assertIn(ext_id, opsec.BLOCKED_EXTENSION_IDS)
+        self.assertIn("sponsor.ajay.app", opsec.EXTENSION_EGRESS)
+
+    def test_every_policy_extension_is_on_the_block_list(self):
+        installed = set(json.loads((HERE / "policies.json").read_text())["policies"]["ExtensionSettings"])
+        self.assertLessEqual(installed, set(opsec.BLOCKED_EXTENSION_IDS))
+
+
+class ZeroLeakAudit(IsolationBase):
+    def rows(self, **kw):
+        return opsec.zero_leak_audit("tor", "127.0.0.1", 9050, system_paths=(), **kw)
+
+    def test_clean_install_passes_every_row(self):
+        rows = self.rows(firefox=str(self.fake))
+        self.assertEqual([r for r in rows if r[0] == "FAIL"], [])
+        self.assertTrue(any("Firefox install injects no extensions" in r[1] and r[0] == "PASS" for r in rows))
+        self.assertTrue(any(r[0] == "INFO" and "sponsor.ajay.app" in r[2] for r in rows))
+
+    def test_install_with_daily_driver_policy_fails(self):
+        self.policy((HERE / "policies.json").read_text())
+        fails = [r for r in self.rows(firefox=str(self.fake)) if r[0] == "FAIL"]
+        self.assertEqual(len(fails), 1)
+        self.assertIn("sponsorBlocker@ajay.app", fails[0][2])
+
+    def test_a_contradiction_between_layers_is_a_failure(self):
+        saved = dict(opsec.OPSEC_PREFS)
+        try:
+            opsec.OPSEC_PREFS["beacon.enabled"] = True            # privacy.json says False
+            rows = self.rows()
+        finally:
+            opsec.OPSEC_PREFS.clear()
+            opsec.OPSEC_PREFS.update(saved)
+        self.assertEqual([r[0] for r in rows], ["FAIL"])
+        self.assertIn("beacon.enabled", rows[0][2])
+
+    def test_written_user_js_is_audited_against_all_layers(self):
+        profile = opsec.make_profile(opsec.build_prefs("tor", "127.0.0.1", 9050))
+        try:
+            rows = self.rows(user_js_path=profile / "user.js")
+            self.assertEqual([r for r in rows if r[0] == "FAIL"], [])
+            text = (profile / "user.js").read_text()
+            for weaken in ('user_pref("beacon.enabled", false);', 'user_pref("xpinstall.enabled", false);',
+                           'user_pref("network.proxy.failover_direct", false);', 'user_pref("app.normandy.enabled", false);'):
+                bad = profile / "weak.js"
+                bad.write_text(text.replace(weaken, weaken.replace("false", "true")))
+                fails = [r for r in self.rows(user_js_path=bad) if r[0] == "FAIL"]
+                self.assertTrue(fails, weaken)
+            gone = profile / "gone.js"
+            gone.write_text("\n".join(l for l in text.splitlines() if "privacy.resistFingerprinting" not in l) + "\n")
+            self.assertTrue([r for r in self.rows(user_js_path=gone) if r[0] == "FAIL"])
+        finally:
+            opsec.wipe(profile)
+
+    def test_cli_exit_codes_and_table(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--zero-leak-audit", "--port", "9050", "--firefox", str(self.fake)]), 0)
+        self.assertRegex(out.getvalue(), r"PASS\s+layers privacy\.json \+ OPSEC \+ proxy\.py merge")
+        self.assertIn("0 FAIL", out.getvalue())
+        bad = self.tmp / "bad.js"
+        bad.write_text('user_pref("network.proxy.failover_direct", true);\n')
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--zero-leak-audit", "--port", "9050", "--user-js", str(bad)]), 1)
+        with contextlib.redirect_stdout(io.StringIO()) as out2, contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--zero-leak-audit", "--port", "9050", "--user-js", str(self.tmp / "missing.js")]), 1)
+        self.assertEqual(self.leftovers(), [], "audit creates no profile")
 
 
 class Cli(Env):
