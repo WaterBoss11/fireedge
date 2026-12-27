@@ -314,10 +314,19 @@ def launch_argv(cfg: dict, python: str | None = None) -> list[str]:
     return argv + ["--burn-window"]
 
 
-def spawn_kwargs() -> dict:
-    """Detach the launcher from this process: its own session (POSIX) or process group without a console (Windows)."""
+DETACHED_PROCESS = 0x00000008
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
+def spawn_kwargs(breakaway: bool = True) -> dict:
+    """Detach the launcher from this process: its own session (POSIX) or process group without a console (Windows).
+    Windows: Firefox runs a native-messaging host inside a Job Object and kills the whole job when the host exits, which
+    would close the OPSEC window the host just started. CREATE_BREAKAWAY_FROM_JOB takes the child out of that job. Windows
+    honours it only if the job allows breakaway; otherwise CreateProcess fails and handle_message retries without it."""
     if is_windows():
-        return {"creationflags": 0x00000008 | 0x00000200}      # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        flags = DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+        return {"creationflags": flags | CREATE_BREAKAWAY_FROM_JOB if breakaway else flags}
     return {"start_new_session": True}
 
 
@@ -330,9 +339,20 @@ def handle_message(message, cfg: dict, popen=subprocess.Popen, sessions=find_ses
         if _valid(runner) is not None:
             return {"ok": False, "error": "an OPSEC window is already running; use Burn & Close first"}
     # A separate process in its own session: Firefox gets -no-remote and a brand-new temp profile from the launcher.
-    child = popen(launch_argv(cfg), shell=False, close_fds=True, stdin=subprocess.DEVNULL,
-                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **spawn_kwargs())
-    return {"ok": True, "pid": child.pid}
+    common = dict(shell=False, close_fds=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    survives = True
+    try:
+        child = popen(launch_argv(cfg), **common, **spawn_kwargs())
+    except OSError:
+        if not is_windows():
+            raise
+        # The job forbids breakaway (JOB_OBJECT_LIMIT_BREAKAWAY_OK unset): still start it, but say it may not outlive the host.
+        child = popen(launch_argv(cfg), **common, **spawn_kwargs(breakaway=False))
+        survives = False
+    reply = {"ok": True, "pid": child.pid}
+    if not survives:
+        reply["warning"] = "could not leave the browser's job object; the OPSEC window may close when this host exits"
+    return reply
 
 
 def read_message(stream) -> object:

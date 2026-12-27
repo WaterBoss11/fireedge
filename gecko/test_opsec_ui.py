@@ -475,6 +475,100 @@ class NewTabQuickLinks(unittest.TestCase):
             opsec.wipe(profile)
 
 
+class WindowsJobBreakaway(Env):
+    """Firefox kills the native host's job (and every process in it) when the host exits; the OPSEC window must break away."""
+    CFG = None
+
+    def cfg(self):
+        fake = self.tmp / "firefox.exe"
+        fake.write_text("x")
+        fake.chmod(0o755)
+        return {"mode": "arti", "arti": None, "firefox": str(fake)}
+
+    def test_constants_are_the_documented_win32_values(self):
+        self.assertEqual((ui.DETACHED_PROCESS, ui.CREATE_NEW_PROCESS_GROUP, ui.CREATE_BREAKAWAY_FROM_JOB), (0x8, 0x200, 0x01000000))
+
+    def test_windows_launch_passes_breakaway_alongside_detached_and_new_group(self):
+        seen = []
+
+        class Child:
+            pid = 7
+        with unittest.mock.patch.object(ui, "platform", lambda: "win32"):
+            reply = ui.handle_message({"cmd": "launch"}, self.cfg(), popen=lambda argv, **k: (seen.append(k), Child())[1], sessions=lambda: [])
+        flags = seen[0]["creationflags"]
+        self.assertTrue(flags & 0x01000000, "CREATE_BREAKAWAY_FROM_JOB missing")
+        self.assertTrue(flags & 0x00000008, "DETACHED_PROCESS missing")
+        self.assertTrue(flags & 0x00000200, "CREATE_NEW_PROCESS_GROUP missing")
+        self.assertEqual(flags, 0x01000208)
+        self.assertIs(seen[0]["shell"], False)
+        self.assertNotIn("start_new_session", seen[0])
+        self.assertEqual(reply, {"ok": True, "pid": 7})
+
+    def test_if_the_job_forbids_breakaway_it_retries_without_and_says_so(self):
+        flags = []
+
+        class Child:
+            pid = 8
+
+        def popen(argv, **k):
+            flags.append(k["creationflags"])
+            if k["creationflags"] & 0x01000000:
+                raise PermissionError(5, "Access is denied")      # what CreateProcess reports for a job without BREAKAWAY_OK
+            return Child()
+        with unittest.mock.patch.object(ui, "platform", lambda: "win32"):
+            reply = ui.handle_message({"cmd": "launch"}, self.cfg(), popen=popen, sessions=lambda: [])
+        self.assertEqual(flags, [0x01000208, 0x00000208])
+        self.assertTrue(reply["ok"])
+        self.assertIn("job object", reply["warning"])
+
+    def test_a_second_failure_is_an_error_not_a_loop(self):
+        calls = []
+
+        def popen(argv, **k):
+            calls.append(k["creationflags"])
+            raise PermissionError(5, "denied")
+        with unittest.mock.patch.object(ui, "platform", lambda: "win32"), self.assertRaises(OSError):
+            ui.handle_message({"cmd": "launch"}, self.cfg(), popen=popen, sessions=lambda: [])
+        self.assertEqual(len(calls), 2)
+
+    def test_posix_never_sees_windows_flags_and_does_not_retry(self):
+        seen = []
+
+        class Child:
+            pid = 9
+        with unittest.mock.patch.object(ui, "platform", lambda: "linux"):
+            ui.handle_message({"cmd": "launch"}, self.cfg(), popen=lambda a, **k: (seen.append(k), Child())[1], sessions=lambda: [])
+            self.assertEqual(ui.spawn_kwargs(), {"start_new_session": True})
+        self.assertNotIn("creationflags", seen[0])
+        calls = []
+
+        def boom(a, **k):
+            calls.append(1)
+            raise OSError("no exec")
+        with unittest.mock.patch.object(ui, "platform", lambda: "linux"), self.assertRaises(OSError):
+            ui.handle_message({"cmd": "launch"}, self.cfg(), popen=boom, sessions=lambda: [])
+        self.assertEqual(len(calls), 1)
+
+    def test_native_host_protocol_returns_the_warning_to_the_extension(self):
+        import struct
+        cfgfile = self.tmp / "h.json"
+        cfgfile.write_text(json.dumps(self.cfg()))
+        data = json.dumps({"cmd": "launch"}).encode()
+        out = io.BytesIO()
+
+        class Child:
+            pid = 3
+
+        def popen(argv, **k):
+            if k["creationflags"] & 0x01000000:
+                raise PermissionError(5, "denied")
+            return Child()
+        with unittest.mock.patch.object(ui, "platform", lambda: "win32"):
+            ui.native_host(cfgfile, io.BytesIO(struct.pack("=I", len(data)) + data), out, popen=popen)
+        raw = out.getvalue()
+        self.assertIn("warning", json.loads(raw[4:]))
+
+
 import unittest.mock  # noqa: E402  (used above)
 
 if __name__ == "__main__":

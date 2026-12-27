@@ -431,12 +431,12 @@ class WindowsNativeHost(unittest.TestCase):
             pid = 12
         with mock.patch.object(ui, "platform", lambda: "win32"):
             kw = ui.spawn_kwargs()
-            self.assertEqual(kw, {"creationflags": 0x00000208})
+            self.assertEqual(kw, {"creationflags": 0x01000208})
             ui.handle_message({"cmd": "launch"}, {"mode": "arti", "arti": None, "firefox": str(self.fx)},
                               popen=lambda argv, **k: (got.update(k), Child())[1], sessions=lambda: [])
         self.assertIs(got["shell"], False)
         self.assertNotIn("start_new_session", got, "start_new_session is POSIX-only and rejected on Windows")
-        self.assertEqual(got["creationflags"], 0x208)
+        self.assertEqual(got["creationflags"], 0x01000208)
         with mock.patch.object(ui, "platform", lambda: "linux"):
             self.assertEqual(ui.spawn_kwargs(), {"start_new_session": True})
 
