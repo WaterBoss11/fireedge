@@ -1,10 +1,135 @@
-# [NEW DRAFT] FoxEdge security and FireEdge Wallet
+# [NEW DRAFT] FoxEdge security, threat model and verification
 
-This policy describes the Gecko development branch. Stable Windows releases,
-the older Chromium Labs app and the unsigned review extension are distinct
-products for testing purposes. No wallet build is approved for real funds.
+**FoxEdge is experimental and unaudited.** No independent security review has
+been done. A passing test run, a checksum or a signature is not an audit. The
+Gecko development branch, the older Chromium Labs app, the stable Windows
+releases and the unsigned review extension are distinct products. No wallet
+build is approved for real funds.
 
-## What the pieces can do
+## Life-or-death warning
+
+If your threat model includes a nation-state, a hostile employer or family, a
+journalist's source, a dissident, or anyone who could be harmed if you are
+identified, **do not rely on FoxEdge.** Use the official **Tor Browser on Tails
+OS**, or **Qubes OS with Whonix**. FoxEdge Strict OPSEC Mode is not Tor Browser:
+it uses an ordinary Firefox build, does not provide Tor Browser's
+fingerprint uniformity, and its Arti routing is optional, new and unreviewed by
+us.
+
+**No browser on Windows can erase what Windows itself keeps.** Telemetry, crash
+reports, the search index, Recall-style snapshots, Prefetch, jump lists,
+shellbags, the pagefile and hibernation file, the USN journal, antivirus
+scanning, and SSD wear levelling can all retain traces outside any browser
+profile. Deleting a temporary profile (including "Burn & Close") removes
+that directory. It does not reach RAM, swap, those logs or flash storage.
+macOS and Linux have equivalents. Your network, your ISP and the sites you
+visit are also unaffected by anything on your device.
+
+## What FoxEdge tries to protect against
+
+| Feature | Aim | Does not cover |
+| --- | --- | --- |
+| **Daily Driver** (`gecko/privacy.json`, per-profile uBlock Origin and SponsorBlock) | Fewer trackers, ads, telemetry and studies in everyday browsing | Anonymity: sites and your network still see your IP. Safe Browsing is on in this mode, so Firefox sends list updates, partial URL hashes and download hashes to Google. |
+| **Strict OPSEC Mode** (`gecko/opsec_launcher.py`) | A fresh 0700 temp profile per run, no extensions, no Safe Browsing, wiped on exit | A hostile OS, malware, RAM and disk forensics, browser fingerprinting, anything you log into |
+| **Fail-closed Arti/Tor routing** (`gecko/arti_runner.py`, `gecko/proxy.py`) | Firefox is stopped if the proxy dies, and a non-loopback Arti listener is refused. It never falls back to a direct connection. | A weakness in Arti, traffic correlation, or a bug in our checks |
+| **Image metadata scrubber** (`tools/metadata_scrubber.*`) | Offline, lossless removal of EXIF, GPS, XMP and similar from JPEG, PNG and WebP, then a re-parse to check | Metadata hidden in pixels, invisible watermarks, sensor noise, file names and file-system times, other formats |
+| **Link sanitizer** (`tools/link_cleaner.*`) | Offline removal of known tracking parameters before you share a link | Short links and per-share path IDs (it warns), trackers it does not know |
+| **Monero view-only / cold-signed workflow** (`gecko/monero_rpc.py`) | A loopback-only client for a view-only `monero-wallet-rpc`. It prepares an *unsigned* transaction set; you sign it on a separate offline wallet. | It cannot prove the wallet is view-only, and it does not protect a compromised machine from showing you the wrong thing |
+
+The wallet bridge page and the review add-on never ask for, store or transmit
+a seed phrase or private key, and nothing in this repository signs or
+broadcasts a transaction. If a page ever asks you for one, close it.
+
+## Verify before you run anything
+
+A checksum from the same place as the download proves only that the download
+was not corrupted. It does not prove who built it. A signature or a build
+attestation can. **At the time of writing, no release has been signed with a
+published key**, and unsigned development builds say so in their CI log
+(`[UNSIGNED DEV BUILD]`). Treat any download as untrusted until you have done
+the checks below, and ask the maintainer to confirm a key fingerprint through
+a second channel before you trust a signature.
+
+### Windows (PowerShell)
+
+```powershell
+# 1. Hash the file and compare it with the SHA256SUMS line for that exact name
+Get-FileHash -Algorithm SHA256 .\FoxEdge-Setup.exe
+Select-String -Path .\SHA256SUMS -Pattern 'FoxEdge-Setup.exe'
+
+# 2. Check the Authenticode signature (a signed build shows Valid and a publisher you recognise)
+Get-AuthenticodeSignature .\FoxEdge-Setup.exe | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+
+# 3. The unsigned review add-on
+Get-FileHash -Algorithm SHA256 .\FireEdge-Wallet-Review.xpi
+# must print exactly: 255b3e9080a4bfac9629bb22ac3322e6620fe68777b234ba2db04d24fcc60e1d
+```
+
+`NotSigned` is expected for development builds. Windows SmartScreen will warn
+for them. Do not disable SmartScreen to get past it.
+
+### Linux
+
+```sh
+# 1. Check every file listed in the manifest
+sha256sum -c SHA256SUMS
+
+# 2. Check the detached signature on the manifest, after importing the public
+#    key you obtained and confirmed independently
+gpg --import fireedge-release.pub
+gpg --fingerprint            # compare with the fingerprint the maintainer gave you elsewhere
+gpg --verify SHA256SUMS.asc SHA256SUMS
+
+# 3. The unsigned review add-on
+sha256sum FireEdge-Wallet-Review.xpi
+# must print: 255b3e9080a4bfac9629bb22ac3322e6620fe68777b234ba2db04d24fcc60e1d
+```
+
+`gpg --verify` printing "Good signature" for a key you have not confirmed
+proves nothing. A tampered manifest with a matching signature from an
+attacker's key also says "Good signature".
+
+### Source-bound build provenance (GitHub CLI)
+
+```sh
+gh attestation verify FoxEdge-Setup.exe --repo WaterBoss11/fireedge
+```
+
+### Rebuild the review add-on yourself
+
+```sh
+python3 scripts/bundle_wallet.py --verify    # checks size, entry count and the SHA-256 above
+python3 scripts/reproduce_wallet.py          # independent rebuilds must match
+```
+
+The review add-on is **unsigned and for review only**, and its hash is the same
+in every build by design. Matching it tells you the file is the reviewed file.
+It does not tell you the file is safe for funds.
+
+## Monero: cold-signing warning
+
+`gecko/monero_rpc.py prepare` writes an `unsigned_txset` file. Handle it like
+payment paperwork that an attacker can change:
+
+- Keep it only in a directory only your account can read (mode 0700; the
+  tool writes the file 0600 and never overwrites). Do not put it in a synced
+  folder, a chat, an email or a shared drive. It reveals your destination,
+  amount and outputs.
+- Carry it to the offline signer on a clean removable drive, and erase it from
+  both places afterwards. Deleting a file does not securely erase it.
+- **Verify on the offline signer's own screen**: the full destination address,
+  the amount and the fee. Never trust what the online machine displays. If the
+  machine that prepared the transaction is compromised, it can swap the
+  destination inside the file.
+- Run `monero-wallet-rpc` only with a **view-only** wallet, bound to
+  `127.0.0.1`. Spend keys and seeds must never be on the online machine. The
+  client discards any reply that carries signed data, but it cannot prove the
+  wallet is view-only.
+
+---
+
+
+## FireEdge Wallet review add-on: what the pieces can do
 
 | Component | Allowed behavior | Trust boundary |
 | --- | --- | --- |
