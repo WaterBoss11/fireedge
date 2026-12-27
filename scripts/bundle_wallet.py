@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import subprocess
 import sys
 import tempfile
@@ -87,6 +88,18 @@ def rebuild():
         return payload(Path(tmp))
 
 
+def write_file(path, data):
+    """Replace `path` itself. Never write through a symlink planted at the output path."""
+    tmp = path.with_name(path.name + '.' + secrets.token_hex(8) + '.tmp')
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+    try:
+        with os.fdopen(os.open(tmp, flags, 0o644), 'wb') as stream:
+            stream.write(data)
+        os.replace(tmp, path)   # a symlink at `path` is replaced, its target is untouched
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def sums(digest):
     return (digest + '  ' + OUTPUT.name + '\n').encode('ascii')
 
@@ -107,8 +120,9 @@ def main():
         original = payload(ROOT / 'dist' / 'wallet')
         raw = archive(original)
         digest = inspect(raw, rebuild())
-        OUTPUT.write_bytes(raw)
-        SUMS.write_bytes(sums(digest))
+        OUTPUT.parent.mkdir(exist_ok=True)
+        write_file(OUTPUT, raw)
+        write_file(SUMS, sums(digest))
     raw, files, digest = verify()
     baseline = os.environ.get('EXPECTED_WALLET_SHA256')
     if baseline is not None:

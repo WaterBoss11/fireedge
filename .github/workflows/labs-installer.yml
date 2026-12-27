@@ -9,6 +9,8 @@ jobs:
   setup:
     runs-on: windows-2022
     timeout-minutes: 10
+    outputs:
+      digest: ${{ steps.hash.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -28,6 +30,13 @@ jobs:
         run: ./labs/package.ps1
       - name: Verify install, automatic launch, repeat setup and uninstall
         run: ./labs/test-setup.ps1
+      - name: Record the tested installer SHA-256 as a job output
+        id: hash
+        shell: pwsh
+        run: |
+          $digest = (Get-FileHash dist/FoxEdge-Labs-Setup.exe).Hash.ToLowerInvariant()
+          if ((Get-Content dist/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Labs-Setup.exe") {throw 'Setup changed after the test'}
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - name: Save the tested Labs setup
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
@@ -54,11 +63,13 @@ jobs:
         with:
           name: FoxEdge-Labs-alpha1-Windows-x64
       - name: Match the Windows job's SHA-256
+        env:
+          EXPECTED_SHA256: ${{ needs.setup.outputs.digest }}
         run: |
           set -eu
-          test "$(wc -l < SHA256SUMS.txt)" -eq 1
-          grep -Eq '^[0-9a-f]{64}  FoxEdge-Labs-Setup[.]exe$' SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
+          # The expected digest comes from the build job's output, never from a file inside the artifact being checked.
+          printf '%s' "$EXPECTED_SHA256" | grep -Eq '^[0-9a-f]{64}$'
+          printf '%s  FoxEdge-Labs-Setup.exe\n' "$EXPECTED_SHA256" | sha256sum -c -
       - name: Generate GitHub build provenance
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6

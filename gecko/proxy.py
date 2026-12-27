@@ -118,6 +118,9 @@ def audit(prefs: dict, require_proxy: bool = True) -> list[str]:
         # bool is an int subclass in Python: compare types too, so 1 never satisfies True.
         if got != want or type(got) is not type(want):
             problems.append(f"{name} is {got!r}, required {want!r}")
+    for name in ("network.proxy.socks_port", "network.proxy.http_port", "network.proxy.ssl_port"):
+        if name in prefs and (type(prefs[name]) is not int or not 0 <= prefs[name] <= 65535):
+            problems.append(f"{name} must be an integer 0-65535, got {prefs[name]!r}")
     socks, http, ssl = (prefs.get(k, "") for k in ("network.proxy.socks", "network.proxy.http", "network.proxy.ssl"))
     try:
         if socks and (http or ssl):
@@ -139,20 +142,121 @@ def audit(prefs: dict, require_proxy: bool = True) -> list[str]:
     return problems
 
 
-_LINE = re.compile(r'\s*(?:user_pref|pref|lockPref|defaultPref)\(\s*("(?:[^"\\]|\\.)*")\s*,\s*(.+?)\s*\)\s*;\s*')
+_VERBS = frozenset({"user_pref", "pref", "sticky_pref", "defaultPref", "lockPref"})
+_SPACE = " \t\r\n\x0b\x0c\ufeff"
+_INT = re.compile(r"[+-]?[0-9]+")
+
+
+def parse_assignments(text: str) -> list:
+    """Strict reader for the Gecko prefs / autoconfig grammar. Returns [(verb, key, value)] in file order.
+    Anything it does not fully understand raises, so an unreadable or hand-crafted file can never pass an audit."""
+    i, n, found = 0, len(text), []
+
+    def fail(why):
+        raise ValueError(f"Unparseable prefs file at offset {i}: {why}")
+
+    def skip():
+        nonlocal i
+        while i < n:
+            if text[i] in _SPACE:
+                i += 1
+            elif text.startswith("//", i) or text[i] == "#":
+                while i < n and text[i] not in "\r\n":
+                    i += 1
+            elif text.startswith("/*", i):
+                end = text.find("*/", i + 2)
+                if end < 0:
+                    fail("unterminated comment")
+                i = end + 2
+            else:
+                return
+
+    def expect(char):
+        nonlocal i
+        skip()
+        if i >= n or text[i] != char:
+            fail(f"expected {char!r}")
+        i += 1
+
+    def string():
+        nonlocal i
+        skip()
+        if i >= n or text[i] not in "\"'":
+            fail("expected a string")
+        quote, i, out = text[i], i + 1, []
+        while True:
+            if i >= n or text[i] in "\r\n":
+                fail("unterminated string")
+            c = text[i]
+            i += 1
+            if c == quote:
+                return "".join(out)
+            if c != "\\":
+                out.append(c)
+                continue
+            if i >= n:
+                fail("dangling escape")
+            c, i = text[i], i + 1
+            if c in "\"'\\":
+                out.append(c)
+            elif c in "nr":
+                out.append("\n" if c == "n" else "\r")
+            elif c in "xu":
+                width = 2 if c == "x" else 4
+                digits = text[i:i + width]
+                if len(digits) != width or not all(d in "0123456789abcdefABCDEF" for d in digits):
+                    fail("bad escape")
+                out.append(chr(int(digits, 16)))
+                i += width
+            else:
+                fail("unknown escape")
+
+    skip()
+    while i < n:
+        start = i
+        while i < n and (text[i].isascii() and (text[i].isalpha() or text[i] == "_")):
+            i += 1
+        verb = text[start:i]
+        if verb not in _VERBS:
+            fail(f"unsupported statement {verb!r}")
+        expect("(")
+        key = string()
+        expect(",")
+        skip()
+        if text.startswith("true", i) or text.startswith("false", i):
+            word = "true" if text.startswith("true", i) else "false"
+            i += len(word)
+            value = word == "true"
+        elif i < n and text[i] in "\"'":
+            value = string()
+        else:
+            match = _INT.match(text, i)
+            if not match:
+                fail("unsupported value")
+            i, value = match.end(), int(match[0])
+        expect(")")
+        expect(";")
+        found.append((verb, key, value))
+        skip()
+    return found
 
 
 def read_prefs(path: Path) -> dict:
-    """Read prefs.js, user.js or a .cfg. Later lines win, as in Gecko."""
-    prefs = {}
-    for line in Path(path).read_text(encoding="utf-8").splitlines():
-        match = _LINE.fullmatch(line)
-        if match:
-            try:
-                prefs[json.loads(match[1])] = json.loads(match[2])
-            except ValueError:
-                continue
-    return prefs
+    """Last-wins view of one file. For assurance use audit_files, which checks every assignment."""
+    return {key: value for _, key, value in parse_assignments(Path(path).read_text(encoding="utf-8"))}
+
+
+def audit_files(paths, require_proxy: bool = True) -> list[str]:
+    """Fail on ANY assignment, in any file, with any verb, that weakens an enforced pref. Order and verb
+    precedence (user vs default vs lock) are deliberately not modelled: a weak assignment anywhere is a failure."""
+    statements = [s for path in paths for s in parse_assignments(Path(path).read_text(encoding="utf-8"))]
+    problems, final = [], {}
+    for verb, key, value in statements:
+        final[key] = value
+        want = LEAK_PREFS.get(key, value)
+        if value != want or type(value) is not type(want):
+            problems.append(f"{verb} sets {key} to {value!r}, required {want!r}")
+    return problems + [p for p in audit(final, require_proxy) if p not in problems]
 
 
 def render(prefs: dict, fmt: str = "user") -> str:
@@ -175,14 +279,14 @@ def main(argv=None) -> int:
     gen.add_argument("--port", required=True)
     gen.add_argument("--format", choices=("user", "lock"), default="user")
     chk = sub.add_parser("audit", help="check a prefs.js, user.js or .cfg from a closed profile")
-    chk.add_argument("file", type=Path)
+    chk.add_argument("files", type=Path, nargs="+", help="every prefs.js / user.js / .cfg that Firefox reads")
     args = cli.parse_args(argv)
     try:
         if args.command == "generate":
             sys.stdout.write(render(proxy_prefs(args.kind, args.host, args.port), args.format))
             print(DISCLAIMER, file=sys.stderr)
             return 0
-        problems = audit(read_prefs(args.file))
+        problems = audit_files(args.files)
     except (ValueError, OSError) as error:
         print("REFUSED: " + str(error), file=sys.stderr)
         return 2

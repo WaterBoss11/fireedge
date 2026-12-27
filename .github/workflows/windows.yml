@@ -10,6 +10,8 @@ jobs:
   windows:
     runs-on: windows-2022
     timeout-minutes: 12
+    outputs:
+      digest: ${{ steps.publisher.outputs.digest }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -66,6 +68,7 @@ jobs:
         shell: pwsh
         run: ./tests/update-restart.ps1
       - name: Check Windows publisher status separately from build provenance
+        id: publisher
         shell: pwsh
         run: |
           foreach ($exe in @('prior.exe', 'dist/standalone/FoxEdge-Setup.exe', "$env:LOCALAPPDATA\FoxEdge\Desktop\App\FoxEdge.exe")) {
@@ -76,6 +79,7 @@ jobs:
           $digest = (Get-FileHash dist/standalone/FoxEdge-Setup.exe).Hash.ToLowerInvariant()
           Write-Host "Verified installer SHA256 $digest"
           if ((Get-Content dist/standalone/SHA256SUMS.txt -Raw).Trim() -ne "$digest  FoxEdge-Setup.exe") {throw 'Setup changed after the test'}
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - name: Confirm missing credentials and unsigned binaries cannot pass the publisher gate
         shell: powershell
         run: |
@@ -119,11 +123,13 @@ jobs:
         with:
           name: FoxEdge-1.4.2-Windows-x64
       - name: Match the Windows job's SHA-256
+        env:
+          EXPECTED_SHA256: ${{ needs.windows.outputs.digest }}
         run: |
           set -eu
-          test "$(wc -l < SHA256SUMS.txt)" -eq 1
-          grep -Eq '^[0-9a-f]{64}  FoxEdge-Setup[.]exe$' SHA256SUMS.txt
-          sha256sum -c SHA256SUMS.txt
+          # The expected digest comes from the build job's output, never from a file inside the artifact being checked.
+          printf '%s' "$EXPECTED_SHA256" | grep -Eq '^[0-9a-f]{64}$'
+          printf '%s  FoxEdge-Setup.exe\n' "$EXPECTED_SHA256" | sha256sum -c -
       - name: Generate GitHub build provenance
         id: attest
         uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6

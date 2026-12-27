@@ -212,5 +212,75 @@ class Inputs(unittest.TestCase):
             self.assertEqual(proxy.proxy_prefs("tor", host, 9050)["network.proxy.socks"], host)
 
 
+class AuditCannotBeFooled(unittest.TestCase):
+    """[NEW DRAFT] P-1: the audit must read prefs the way Gecko does, and refuse what it cannot read."""
+    GOOD = proxy.render(proxy.proxy_prefs("tor", "127.0.0.1", 9050))
+    SAFE = 'user_pref("network.proxy.failover_direct", false);'
+    WEAK = 'user_pref("network.proxy.failover_direct", true);'
+
+    def rc(self, text):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "prefs.js"
+            path.write_text(text, encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                return proxy.main(["audit", str(path)])
+
+    def test_weak_assignment_hidden_by_syntax_still_fails(self):
+        base = self.GOOD
+        for text in (base + self.WEAK + " // temporary\n", base + self.WEAK + " /* x */\n",
+                     base + 'user_pref("network.proxy.failover_direct",\n true);\n',
+                     base + "user_pref('network.proxy.failover_direct', true);\n",
+                     base + 'user_pref("network.proxy.failover\\u005fdirect", true);\n',
+                     base + 'user_pref("x", "a\u2028b"); ' + self.WEAK + "\n",
+                     base + self.WEAK + "\ndefaultPref(\"network.proxy.failover_direct\", false);\n",
+                     base + self.WEAK + '\npref("network.proxy.failover_direct", false);\n',
+                     base + 'lockPref("network.proxy.failover_direct", false);\n' + self.WEAK + "\n",
+                     base + self.SAFE + " " + self.WEAK + "\n",
+                     "\ufeff" + base + self.WEAK + "\n", (base + self.WEAK + "\n").replace("\n", "\r")):
+            self.assertEqual(self.rc(text), 1, text[-90:])
+
+    def test_unreadable_or_foreign_content_is_refused_not_ignored(self):
+        for text in (self.GOOD + "garbage here\n", self.GOOD + 'user_pref("a", 0x1);\n',
+                     self.GOOD + 'user_pref("a", 1.5);\n', self.GOOD + 'user_pref("a", "x\n");\n',
+                     self.GOOD + 'user_pref("a", true)\n', self.GOOD + "/* open\n",
+                     self.GOOD + 'clearPref("network.proxy.failover_direct");\n',
+                     self.GOOD + 'user_pref("a", "\\q");\n', self.GOOD + 'lockPref("a", getPref("b"));\n'):
+            self.assertEqual(self.rc(text), 2, text[-60:])
+
+    def test_harmless_syntax_still_passes(self):
+        lines = self.GOOD.split("\n")
+        for text in ("\ufeff" + self.GOOD, self.GOOD.replace("\n", "\r\n"), "/* c */\n" + self.GOOD + "# end\n",
+                     self.GOOD + 'user_pref("some.other.pref", "a\\u2028b");\n',
+                     "\n".join(l + "  // note" for l in lines)):
+            self.assertEqual(self.rc(text), 0, text[:60])
+        self.assertEqual(self.rc(self.GOOD + "/*\n" + self.WEAK + "\n*/\n"), 0)   # commented out: inactive in Gecko
+
+    def test_ports_must_be_strict_integers(self):
+        """[REFACTOR] P-3: string and boolean ports are rejected by audit (Gecko needs an int pref)."""
+        good = proxy.proxy_prefs("tor", "127.0.0.1", 9050)
+        self.assertEqual(proxy.audit(good), [])
+        for bad in ("9050", True, 9050.0, -1, 65536, None, [9050]):
+            self.assertTrue(proxy.audit(good | {"network.proxy.socks_port": bad}), repr(bad))
+        web = proxy.proxy_prefs("http", "proxy.example", 8080)
+        self.assertEqual(proxy.audit(web), [])
+        for name in ("network.proxy.http_port", "network.proxy.ssl_port"):
+            for bad in ("8080", True):
+                self.assertTrue(proxy.audit(web | {name: bad}), (name, bad))
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "prefs.js"
+            path.write_text(proxy.render(good).replace('"network.proxy.socks_port", 9050', '"network.proxy.socks_port", "9050"'), encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(proxy.main(["audit", str(path)]), 1)
+
+    def test_every_file_is_checked(self):
+        with tempfile.TemporaryDirectory() as folder:
+            good, weak = Path(folder) / "prefs.js", Path(folder) / "user.js"
+            good.write_text(self.GOOD, encoding="utf-8")
+            weak.write_text(self.WEAK + "\n", encoding="utf-8")
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(proxy.main(["audit", str(good)]), 0)
+                self.assertEqual(proxy.main(["audit", str(good), str(weak)]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

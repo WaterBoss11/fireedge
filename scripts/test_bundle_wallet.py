@@ -25,6 +25,28 @@ class ReviewArchive(unittest.TestCase):
         with zipfile.ZipFile(io.BytesIO(archive(self.files))) as z:
             self.assertEqual(json.loads(z.read('manifest.json'))['incognito'], 'not_allowed')
 
+    def test_planted_output_symlink_is_not_followed(self):
+        """[REFACTOR] P-2: write_file replaces a symlink at the output path and never writes through it."""
+        import os, tempfile
+        from bundle_wallet import write_file
+        with tempfile.TemporaryDirectory() as folder:
+            folder = Path(folder)
+            victim, dangling = folder / 'victim.txt', folder / 'created-by-attack.txt'
+            victim.write_text('VICTIM')
+            out, sums = folder / 'out.xpi', folder / 'SHA256SUMS'
+            try:
+                out.symlink_to(victim)
+                sums.symlink_to(dangling)
+            except (OSError, NotImplementedError):
+                self.skipTest('symlinks unavailable')
+            write_file(out, b'NEW')
+            write_file(sums, b'SUMS')
+            self.assertEqual(victim.read_text(), 'VICTIM')
+            self.assertFalse(dangling.exists())
+            self.assertFalse(out.is_symlink() or sums.is_symlink())
+            self.assertEqual((out.read_bytes(), sums.read_bytes()), (b'NEW', b'SUMS'))
+            self.assertEqual(sorted(p.name for p in folder.iterdir()), ['SHA256SUMS', 'out.xpi', 'victim.txt'])
+
     def test_fixture_in_allowlisted_file(self):
         for encoding in ('utf-8','utf-16-le','utf-16-be'):
             change = self.files | {'popup.js': 'private-demo-'.encode(encoding)}
