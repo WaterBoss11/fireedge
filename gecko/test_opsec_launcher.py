@@ -314,6 +314,13 @@ class IsolationBase(Env):
                 return error, err.getvalue()
 
 
+# The old install-wide Daily Driver policy (extensions forced into every profile). It must keep blocking OPSEC launches.
+LEGACY_POLICY = json.dumps({"policies": {"DisableTelemetry": True, "ExtensionSettings": {
+    "uBlock0@raymondhill.net": {"installation_mode": "normal_installed", "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"},
+    "sponsorBlocker@ajay.app": {"installation_mode": "normal_installed", "install_url": "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi"}},
+    "3rdparty": {"Extensions": {"uBlock0@raymondhill.net": {"userSettings": []}}}}})
+
+
 class ExtensionIsolation(IsolationBase):
     """OPSEC Mode must never load SponsorBlock, uBlock Origin or anything that contacts sponsor.ajay.app or list servers."""
     def test_daily_driver_policy_in_the_install_blocks_the_launch(self):
@@ -325,7 +332,7 @@ class ExtensionIsolation(IsolationBase):
         for binary, folder in ((self.fake, self.fake.parent / "distribution"),
                                (mac_fake, self.tmp / "Firefox.app" / "Contents" / "Resources" / "distribution")):
             folder.mkdir(parents=True, exist_ok=True)
-            (folder / "policies.json").write_text((HERE / "policies.json").read_text())
+            (folder / "policies.json").write_text(LEGACY_POLICY)
             with contextlib.redirect_stderr(io.StringIO()):
                 with self.assertRaises(ValueError) as caught:
                     opsec.launch(str(binary), "tor", "127.0.0.1", 9050)
@@ -387,9 +394,37 @@ class ExtensionIsolation(IsolationBase):
             self.assertIn(ext_id, opsec.BLOCKED_EXTENSION_IDS)
         self.assertIn("sponsor.ajay.app", opsec.EXTENSION_EGRESS)
 
-    def test_every_policy_extension_is_on_the_block_list(self):
-        installed = set(json.loads((HERE / "policies.json").read_text())["policies"]["ExtensionSettings"])
-        self.assertLessEqual(installed, set(opsec.BLOCKED_EXTENSION_IDS))
+    def test_every_daily_driver_extension_is_on_the_block_list(self):
+        import daily_profile
+        self.assertLessEqual(set(daily_profile.EXTENSIONS), set(opsec.BLOCKED_EXTENSION_IDS))
+
+    def test_shipped_policy_passes_under_the_per_profile_architecture(self):
+        """The shipped gecko/policies.json sits in the install; OPSEC still launches, with ONE binary."""
+        self.policy((HERE / "policies.json").read_text())
+        mac = self.tmp / "Firefox.app" / "Contents" / "MacOS"
+        mac.mkdir(parents=True)
+        mac_fake = mac / "firefox"
+        mac_fake.write_text(self.fake.read_text())
+        mac_fake.chmod(0o755)
+        res = self.tmp / "Firefox.app" / "Contents" / "Resources" / "distribution"
+        res.mkdir(parents=True)
+        (res / "policies.json").write_text((HERE / "policies.json").read_text())
+        for binary in (self.fake, mac_fake):
+            self.assertEqual(opsec.policy_findings(str(binary), ()), [], binary)
+        result, err = self.launch()
+        self.assertEqual(result, 0, err)
+
+    def test_daily_profile_next_to_opsec_is_not_seen_by_opsec(self):
+        """A provisioned Daily Driver profile (with extensions) does not make OPSEC refuse or load anything."""
+        import daily_profile
+        daily = self.tmp / "daily"
+        (daily / "extensions").mkdir(parents=True)
+        (daily / "extensions" / "uBlock0@raymondhill.net.xpi").write_bytes(b"x" * 200)
+        (daily / "user.js").write_text(daily_profile._managed_block(daily_profile.daily_prefs()))
+        result, err = self.launch()
+        self.assertEqual(result, 0, err)
+        self.assertTrue((daily / "extensions" / "uBlock0@raymondhill.net.xpi").exists(), "OPSEC never touches other profiles")
+        self.assertEqual(self.leftovers(), [])
 
 
 class ZeroLeakAudit(IsolationBase):
@@ -402,8 +437,10 @@ class ZeroLeakAudit(IsolationBase):
         self.assertTrue(any("Firefox install injects no extensions" in r[1] and r[0] == "PASS" for r in rows))
         self.assertTrue(any(r[0] == "INFO" and "sponsor.ajay.app" in r[2] for r in rows))
 
-    def test_install_with_daily_driver_policy_fails(self):
+    def test_shipped_policy_install_passes_and_legacy_policy_fails(self):
         self.policy((HERE / "policies.json").read_text())
+        self.assertEqual([r for r in self.rows(firefox=str(self.fake)) if r[0] == "FAIL"], [])
+        self.policy(LEGACY_POLICY)
         fails = [r for r in self.rows(firefox=str(self.fake)) if r[0] == "FAIL"]
         self.assertEqual(len(fails), 1)
         self.assertIn("sponsorBlocker@ajay.app", fails[0][2])

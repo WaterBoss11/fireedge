@@ -11,35 +11,38 @@ PRIVACY = json.loads((HERE / "privacy.json").read_text())
 UBO, SB = "uBlock0@raymondhill.net", "sponsorBlocker@ajay.app"
 
 
-class Extensions(unittest.TestCase):
-    def test_only_the_two_extensions_from_official_amo(self):
-        settings = POLICY["ExtensionSettings"]
-        self.assertEqual(set(settings), {UBO, SB})
-        for ext_id, entry in settings.items():
-            self.assertIn(entry["installation_mode"], ("normal_installed", "force_installed"), ext_id)
-            url = entry["install_url"]
-            self.assertRegex(url, r"^https://addons\.mozilla\.org/firefox/downloads/latest/[a-z0-9-]+/latest\.xpi$", ext_id)
-            self.assertEqual(set(entry) - {"installation_mode", "install_url", "private_browsing"}, set())
-        self.assertIn("/ublock-origin/", settings[UBO]["install_url"])
-        self.assertIn("/sponsorblock/", settings[SB]["install_url"])
+UBO_FILE = json.loads((HERE / "ublock-managed-storage.json").read_text())
+
+
+class PolicyHasNoExtensions(unittest.TestCase):
+    """One signed binary serves Daily Driver and OPSEC: the install-wide policy may not install or configure add-ons."""
+    def test_no_extension_keys(self):
+        self.assertEqual(set(POLICY), {"DisableTelemetry", "DisableFirefoxStudies", "EnableTrackingProtection"})
+        self.assertIs(POLICY["DisableTelemetry"], True)
+        self.assertIs(POLICY["DisableFirefoxStudies"], True)
+        text = (HERE / "policies.json").read_text()
+        for word in ("ExtensionSettings", "3rdparty", "install_url", "addons.mozilla.org", "Extensions"):
+            self.assertNotIn(word, text)
 
     def test_no_vendored_or_unsigned_third_party_code(self):
         root = HERE.parent
         names = [p.name.lower() for p in root.rglob("*") if ".git" not in p.parts and "node_modules" not in p.parts]
         self.assertEqual([n for n in names if n.endswith(".xpi") and n != "fireedge-wallet-review.xpi"], [])
-        self.assertEqual([n for n in names if ("ublock" in n or "sponsorblock" in n) and n != "sponsorblock-settings.json"], [])
+        self.assertEqual([n for n in names if ("ublock" in n or "sponsorblock" in n) and n not in
+                          ("sponsorblock-settings.json", "ublock-managed-storage.json")], [])
         self.assertNotIn("file:", (HERE / "policies.json").read_text())
 
-    def test_policy_has_no_unknown_top_level_keys(self):
-        self.assertEqual(set(POLICY), {"DisableTelemetry", "DisableFirefoxStudies", "EnableTrackingProtection",
-                                       "ExtensionSettings", "3rdparty"})
-        self.assertIs(POLICY["DisableTelemetry"], True)
-        self.assertIs(POLICY["DisableFirefoxStudies"], True)
-        self.assertEqual(set(POLICY["3rdparty"]["Extensions"]), {UBO}, "only uBlock Origin reads managed storage")
+    def test_daily_profile_provisions_the_extensions_instead(self):
+        import daily_profile
+        self.assertEqual(set(daily_profile.EXTENSIONS), {UBO, SB, daily_profile.WALLET})
+        for ext_id in (UBO, SB):
+            self.assertRegex(daily_profile.EXTENSIONS[ext_id]["amo"], r"^https://addons\.mozilla\.org/firefox/downloads/latest/[a-z0-9-]+/latest\.xpi$")
+        self.assertIn("/ublock-origin/", daily_profile.EXTENSIONS[UBO]["amo"])
+        self.assertIn("/sponsorblock/", daily_profile.EXTENSIONS[SB]["amo"])
 
 
 class UblockManaged(unittest.TestCase):
-    CFG = POLICY["3rdparty"]["Extensions"][UBO]
+    CFG = UBO_FILE["data"]
 
     def test_matches_upstream_managed_storage_schema(self):
         # Upstream platform/common/managed_storage.json: userSettings is [[name, value], ...] of STRINGS.
@@ -69,7 +72,7 @@ class SponsorBlockSettings(unittest.TestCase):
 
     def test_policy_does_not_pretend_to_configure_sponsorblock(self):
         # SponsorBlock's source has no chrome.storage.managed support: a 3rdparty block would be silently ignored.
-        self.assertNotIn(SB, POLICY["3rdparty"]["Extensions"])
+        self.assertNotIn(SB, json.dumps(UBO_FILE), "no managed-storage file is written for SponsorBlock")
 
     def test_privacy_preserving_import_file(self):
         c = self.SB_CFG

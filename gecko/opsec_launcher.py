@@ -32,6 +32,7 @@ import sys
 import tempfile
 import time
 
+import daily_profile
 import proxy
 
 HERE = Path(__file__).resolve().parent
@@ -82,8 +83,10 @@ OPSEC_PREFS = {
 # The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
 NEWTAB = HERE.parent / "newtab"
 START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2", "edge-256.png", "edge-32.png")
-# Add-ons that phone home to third parties. The Daily Driver may install them (gecko/policies.json); OPSEC Mode must not.
-BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net")
+# Add-ons that phone home to third parties. The Daily Driver provisions them into ITS OWN profile (gecko/daily_profile.py);
+# OPSEC Mode must never see them, so any install-wide policy that would install one is a launch blocker.
+BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net",
+                         "fireedge-wallet-labs@fireedge.invalid")
 EXTENSION_EGRESS = ("sponsor.ajay.app", "addons.mozilla.org", "easylist.to", "pgl.yoyo.org", "raw.githubusercontent.com")
 SYSTEM_POLICY_PATHS = ("/etc/firefox/policies/policies.json", "/usr/lib/firefox/distribution/policies.json",
                        "/usr/lib/firefox-esr/distribution/policies.json", "/usr/lib64/firefox/distribution/policies.json")
@@ -244,8 +247,9 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
 
 def policy_findings(firefox: str, system_paths=None) -> list[str]:
     """Reasons the Firefox INSTALL would inject extensions into any profile, OPSEC profiles included.
-    Enterprise policies are install-wide: a policies.json that installs uBlock Origin or SponsorBlock for the
-    Daily Driver would install them here too, and they would contact their update/list/segment servers.
+    Enterprise policies are install-wide: a policies.json that installs uBlock Origin or SponsorBlock would install
+    them here too, and they would contact their update/list/segment servers. The shipped gecko/policies.json installs
+    no extension (the Daily Driver gets its add-ons per profile) and passes; anything that does install one fails.
     Unreadable or malformed policy files are findings: if it cannot be read it cannot be proven harmless."""
     system_paths = SYSTEM_POLICY_PATHS if system_paths is None else system_paths
     binary = Path(os.path.realpath(firefox))
@@ -325,9 +329,12 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
             "toolkit.telemetry.unified": False, "beacon.enabled": False, "browser.send_pings": False}
     weak = [k for k, v in must.items() if final.get(k) != v or type(final.get(k)) is not type(v)]
     row(not weak, "no extension can be installed, updated or phone home through prefs", ", ".join(weak))
-    ids = set(json.loads((HERE / "policies.json").read_text())["policies"].get("ExtensionSettings", {}))
-    row(set(BLOCKED_EXTENSION_IDS) >= ids, "every extension the Daily Driver policy installs is on the OPSEC block list",
-        ", ".join(sorted(ids - set(BLOCKED_EXTENSION_IDS))))
+    shipped = json.loads((HERE / "policies.json").read_text())["policies"]
+    pushed = sorted(set(shipped.get("ExtensionSettings", {})) | (set(shipped) & {"Extensions", "3rdparty"}))
+    row(not pushed, "gecko/policies.json installs no extension install-wide", ", ".join(pushed))
+    daily = set(daily_profile.EXTENSIONS)
+    row(set(BLOCKED_EXTENSION_IDS) >= daily, "every Daily Driver per-profile extension is on the OPSEC block list",
+        ", ".join(sorted(daily - set(BLOCKED_EXTENSION_IDS))))
     rows.append(("INFO", "hosts the blocked extensions contact", ", ".join(EXTENSION_EGRESS)))
     if firefox:
         findings = policy_findings(firefox, system_paths)
@@ -352,8 +359,8 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
     prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
     injected = policy_findings(firefox)
     if injected:
-        raise ValueError("this Firefox install would inject extensions into OPSEC Mode; use a separate install without "
-                         "distribution policies. " + " | ".join(injected))
+        raise ValueError("this Firefox install would inject extensions into OPSEC Mode; remove the install-wide extension "
+                         "policy (the Daily Driver gets its add-ons per profile via gecko/daily_profile.py). " + " | ".join(injected))
     old = {}
     names = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, n)]
 

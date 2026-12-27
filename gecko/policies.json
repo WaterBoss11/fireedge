@@ -7,51 +7,6 @@
       "Locked": false,
       "Cryptomining": true,
       "Fingerprinting": true
-    },
-    "ExtensionSettings": {
-      "uBlock0@raymondhill.net": {
-        "installation_mode": "normal_installed",
-        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi",
-        "private_browsing": true
-      },
-      "sponsorBlocker@ajay.app": {
-        "installation_mode": "normal_installed",
-        "install_url": "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi"
-      }
-    },
-    "3rdparty": {
-      "Extensions": {
-        "uBlock0@raymondhill.net": {
-          "toOverwrite": {
-            "filterLists": [
-              "user-filters",
-              "ublock-filters",
-              "ublock-badware",
-              "ublock-privacy",
-              "ublock-quick-fixes",
-              "ublock-unbreak",
-              "easylist",
-              "easyprivacy",
-              "urlhaus-1",
-              "plowe-0"
-            ]
-          },
-          "userSettings": [
-            [
-              "cnameUncloakEnabled",
-              "true"
-            ],
-            [
-              "hyperlinkAuditingDisabled",
-              "true"
-            ],
-            [
-              "prefetchingDisabled",
-              "true"
-            ]
-          ]
-        }
-      }
     }
   }
 }

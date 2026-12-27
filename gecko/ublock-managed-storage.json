@@ -1,0 +1,33 @@
+{
+  "_comment": "[NEW DRAFT] uBlock Origin managed-storage data (schema: upstream platform/common/managed_storage.json). Emitted by gecko/daily_profile.py --emit-managed-storage; never installed into a Firefox install.",
+  "data": {
+    "toOverwrite": {
+      "filterLists": [
+        "user-filters",
+        "ublock-filters",
+        "ublock-badware",
+        "ublock-privacy",
+        "ublock-quick-fixes",
+        "ublock-unbreak",
+        "easylist",
+        "easyprivacy",
+        "urlhaus-1",
+        "plowe-0"
+      ]
+    },
+    "userSettings": [
+      [
+        "cnameUncloakEnabled",
+        "true"
+      ],
+      [
+        "hyperlinkAuditingDisabled",
+        "true"
+      ],
+      [
+        "prefetchingDisabled",
+        "true"
+      ]
+    ]
+  }
+}
