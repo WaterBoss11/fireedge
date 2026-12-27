@@ -20,9 +20,12 @@ Three parts, all outside the Firefox install (it is never modified, so macOS cod
   python3 gecko/opsec_ui.py --emit-native-host DIR --firefox PATH [--arti PATH | --socks-port N]
   python3 gecko/opsec_ui.py --build-button-xpi OUT.xpi      # the unsigned button add-on (daily_profile.py --opsec-button)
 
+Windows: processes are stopped as a TREE (`taskkill /PID n /T /F`, list-form, no shell) so no firefox.exe content process or
+arti.exe child is left behind; process identity (start time) comes from PowerShell; the native host is registered with
+`reg add HKCU\\Software\\Mozilla\\NativeMessagingHosts\\foxedge_opsec` (`--register-native-host`, `--unregister-native-host`).
+
 Limits: userChrome.css needs `toolkit.legacyUserProfileCustomizations.stylesheets` (set in the OPSEC profile's user.js).
-The Burn window needs Tk (`tkinter`); without it use `--burn`. Windows: the native host is not emitted; process identity
-checks are unavailable, so only the runner is signalled there. Disk-free is not forensics-free (RAM, swap, logs, network).
+The Burn window needs Tk (`tkinter`); without it use `--burn`. Disk-free is not forensics-free (RAM, swap, logs, network).
 """
 from __future__ import annotations
 import argparse
@@ -40,6 +43,8 @@ import time
 import zipfile
 
 HERE = Path(__file__).resolve().parent
+TREE = "tree"                  # sentinel "signal": end the whole process tree (Windows)
+WIN_HOST_KEY = r"HKCU\Software\Mozilla\NativeMessagingHosts\foxedge_opsec"
 MARKER = ".foxedge-opsec-ephemeral"      # equal to opsec_launcher.MARKER / PREFIX (tested)
 PREFIX = "foxedge-opsec-"
 SESSION = ".foxedge-opsec-session"
@@ -88,15 +93,37 @@ def write_chrome(profile: Path) -> Path:
     return target
 
 
+# ---------------------------------------------------------------- platform helpers
+def platform() -> str:
+    """sys.platform, behind a function so tests can pretend to be Windows without patching the interpreter."""
+    return sys.platform
+
+
+def is_windows() -> bool:
+    return platform() == "win32"
+
+
+def kill_tree(pid: int, run=subprocess.run) -> bool:
+    """Windows: end a process AND all its children (`taskkill /T /F`; a plain TerminateProcess leaves firefox.exe content
+    processes and arti.exe behind). List-form, no shell. True when taskkill reports success or the process is already gone."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
+        raise ValueError("refusing to kill pid %r" % (pid,))
+    result = run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, shell=False, timeout=15)
+    return result.returncode in (0, 128)            # 128: "process not found", i.e. already gone
+
+
 # ---------------------------------------------------------------- sessions and Burn & Close
 def proc_identity(pid: int) -> str | None:
     """A string that changes if the pid is recycled (process start time), or None where it cannot be read."""
     try:
-        if sys.platform.startswith("linux"):
+        if platform().startswith("linux"):
             stat_line = Path(f"/proc/{int(pid)}/stat").read_text()
             return stat_line.rsplit(")", 1)[1].split()[19]
-        if sys.platform == "win32":
-            return None
+        if is_windows():
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                  "(Get-Process -Id %d).StartTime.ToFileTimeUtc()" % int(pid)],
+                                 capture_output=True, text=True, timeout=10, shell=False)
+            return out.stdout.strip() or None
         out = subprocess.run(["ps", "-p", str(int(pid)), "-o", "lstart="], capture_output=True, text=True, timeout=3, shell=False)
         return out.stdout.strip() or None
     except (OSError, ValueError, IndexError, subprocess.SubprocessError):
@@ -169,11 +196,19 @@ def _valid(entry, identity=proc_identity) -> int | None:
     return pid if identity(pid) == entry["id"] else None
 
 
-def burn(profile: Path, kill=os.kill, identity=proc_identity, wait: float = 5.0, sleep=time.sleep) -> dict:
-    """Burn & Close: SIGKILL Firefox and Arti, stop the launcher, wipe the temp profile and Arti state. Idempotent."""
+def burn(profile: Path, kill=os.kill, identity=proc_identity, wait: float = 5.0, sleep=time.sleep, run=subprocess.run) -> dict:
+    """Burn & Close: SIGKILL Firefox and Arti, stop the launcher, wipe the temp profile and Arti state. Idempotent.
+    On Windows each pid is ended as a whole process tree (taskkill /T /F) so no child survives."""
     import opsec_launcher as opsec
     profile = Path(profile)
-    hard = getattr(signal, "SIGKILL", signal.SIGTERM)
+    hard = TREE if is_windows() else getattr(signal, "SIGKILL", signal.SIGTERM)
+    if is_windows() and kill is os.kill:
+        def kill(pid, sig, _run=run):                     # noqa: F811
+            if sig == TREE:                               # firefox.exe / arti.exe and every child they started
+                if not kill_tree(pid, _run):
+                    raise OSError("taskkill failed for %d" % pid)
+            else:                                         # the runner: NOT its tree, the Burn window is its child and is
+                os.kill(pid, sig)                         # the process doing this work; it still has to wipe afterwards
     report = {"profile": str(profile), "killed": [], "skipped": [], "wiped": False}
     doc = read_session(profile) if (profile / MARKER).is_file() else {}
     for name in ("firefox", "arti"):
@@ -279,6 +314,13 @@ def launch_argv(cfg: dict, python: str | None = None) -> list[str]:
     return argv + ["--burn-window"]
 
 
+def spawn_kwargs() -> dict:
+    """Detach the launcher from this process: its own session (POSIX) or process group without a console (Windows)."""
+    if is_windows():
+        return {"creationflags": 0x00000008 | 0x00000200}      # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP
+    return {"start_new_session": True}
+
+
 def handle_message(message, cfg: dict, popen=subprocess.Popen, sessions=find_sessions) -> dict:
     """Exactly {"cmd": "launch"} is accepted. Anything else is refused. One OPSEC session at a time."""
     if not (isinstance(message, dict) and message == {"cmd": "launch"}):
@@ -288,8 +330,8 @@ def handle_message(message, cfg: dict, popen=subprocess.Popen, sessions=find_ses
         if _valid(runner) is not None:
             return {"ok": False, "error": "an OPSEC window is already running; use Burn & Close first"}
     # A separate process in its own session: Firefox gets -no-remote and a brand-new temp profile from the launcher.
-    child = popen(launch_argv(cfg), shell=False, start_new_session=True, close_fds=True, stdin=subprocess.DEVNULL,
-                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    child = popen(launch_argv(cfg), shell=False, close_fds=True, stdin=subprocess.DEVNULL,
+                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **spawn_kwargs())
     return {"ok": True, "pid": child.pid}
 
 
@@ -321,9 +363,8 @@ def native_host(config: Path, stdin=None, stdout=None, popen=subprocess.Popen) -
 
 def emit_native_host(folder: Path, firefox: str, arti: str | None = None, port: int | None = None) -> list[Path]:
     """Write the host config, a wrapper script and the native-messaging manifest into a NEW folder. Placing the manifest
-    in your per-user NativeMessagingHosts folder is yours to do (nothing is written outside `folder`)."""
-    if sys.platform == "win32":
-        raise ValueError("the native host is not emitted on Windows; run opsec_launcher.py / arti_runner.py directly")
+    in your per-user NativeMessagingHosts folder (POSIX) or registering it (Windows: register_native_host) is yours to do;
+    nothing is written outside `folder`."""
     cfg = {"mode": "socks5", "port": port, "firefox": firefox} if port else {"mode": "arti", "arti": arti, "firefox": firefox}
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=False)
@@ -331,13 +372,32 @@ def emit_native_host(folder: Path, firefox: str, arti: str | None = None, port: 
     config.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
     config.chmod(0o600)
     _load_config(config)                                  # refuse to emit what the host would refuse to run
-    wrapper = folder / "foxedge-opsec-host"
-    wrapper.write_text("#!/bin/sh\nexec %s %s --native-host --config %s\n" % (
-        shlex.quote(sys.executable), shlex.quote(str(HERE / "opsec_ui.py")), shlex.quote(str(config))), encoding="utf-8")
-    wrapper.chmod(0o755)
+    if is_windows():
+        wrapper = folder / "foxedge-opsec-host.cmd"      # Firefox starts the manifest "path"; a .cmd may launch python
+        line = subprocess.list2cmdline([sys.executable, str(HERE / "opsec_ui.py"), "--native-host", "--config", str(config)])
+        wrapper.write_text("@echo off\r\n%s\r\n" % line, encoding="utf-8", newline="")
+    else:
+        wrapper = folder / "foxedge-opsec-host"
+        wrapper.write_text("#!/bin/sh\nexec %s %s --native-host --config %s\n" % (
+            shlex.quote(sys.executable), shlex.quote(str(HERE / "opsec_ui.py")), shlex.quote(str(config))), encoding="utf-8")
+        wrapper.chmod(0o755)
     manifest = folder / f"{HOST_NAME}.json"
     manifest.write_text(json.dumps(host_manifest(wrapper), indent=2) + "\n", encoding="utf-8")
     return [config, wrapper, manifest]
+
+
+def register_native_host(manifest: Path, run=subprocess.run) -> bool:
+    """Windows: point HKCU\\Software\\Mozilla\\NativeMessagingHosts\\foxedge_opsec at the manifest (per user, no admin)."""
+    manifest = Path(manifest)
+    if manifest.name != f"{HOST_NAME}.json" or not manifest.is_file() or not manifest.is_absolute():
+        raise ValueError("register an absolute path to an emitted foxedge_opsec.json")
+    json.loads(manifest.read_text(encoding="utf-8"))
+    return run(["reg", "add", WIN_HOST_KEY, "/ve", "/t", "REG_SZ", "/d", str(manifest), "/f"],
+               capture_output=True, shell=False, timeout=15).returncode == 0
+
+
+def unregister_native_host(run=subprocess.run) -> bool:
+    return run(["reg", "delete", WIN_HOST_KEY, "/f"], capture_output=True, shell=False, timeout=15).returncode in (0, 1)
 
 
 HOST_DIR_HINT = {"darwin": "~/Library/Application Support/Mozilla/NativeMessagingHosts/", "linux": "~/.mozilla/native-messaging-hosts/"}
@@ -365,6 +425,8 @@ def main(argv=None) -> int:
     cli.add_argument("--firefox")
     cli.add_argument("--arti")
     cli.add_argument("--socks-port", type=int)
+    cli.add_argument("--register-native-host", type=Path, metavar="MANIFEST", help="Windows: register an emitted manifest in HKCU")
+    cli.add_argument("--unregister-native-host", action="store_true", help="Windows: remove the HKCU registration")
     cli.add_argument("--build-button-xpi", type=Path, metavar="OUT")
     args = cli.parse_args(argv)
     try:
@@ -385,8 +447,21 @@ def main(argv=None) -> int:
                 cli.error("--firefox is required")
             for path in emit_native_host(args.emit_native_host, args.firefox, args.arti, args.socks_port):
                 print("wrote", path)
-            print("place %s.json in %s" % (HOST_NAME, HOST_DIR_HINT.get(sys.platform, HOST_DIR_HINT["linux"])), file=sys.stderr)
+            if is_windows():
+                print("then register it: python gecko\\opsec_ui.py --register-native-host <folder>\\%s.json" % HOST_NAME, file=sys.stderr)
+            else:
+                print("place %s.json in %s" % (HOST_NAME, HOST_DIR_HINT.get(sys.platform, HOST_DIR_HINT["linux"])), file=sys.stderr)
             return 0
+        if args.register_native_host:
+            if not is_windows():
+                raise ValueError("registry registration is Windows only; on macOS/Linux copy the manifest (see --emit-native-host)")
+            ok = register_native_host(args.register_native_host.resolve())
+            print("registered" if ok else "reg add failed")
+            return 0 if ok else 1
+        if args.unregister_native_host:
+            if not is_windows():
+                raise ValueError("Windows only")
+            return 0 if unregister_native_host() else 1
         if args.build_button_xpi:
             print("wrote", build_button_xpi(args.build_button_xpi))
             return 0

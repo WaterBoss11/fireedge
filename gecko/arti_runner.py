@@ -164,7 +164,9 @@ class Arti:
     def close(self) -> None:
         child, self.child = self.child, None
         try:
-            if child is not None and child.poll() is None:
+            if child is not None and opsec.opsec_ui.is_windows():
+                opsec._stop(child, grace=self.grace)         # taskkill /T /F: arti.exe and any child, then wait
+            elif child is not None and child.poll() is None:
                 child.terminate()
                 try:
                     child.wait(timeout=self.grace)

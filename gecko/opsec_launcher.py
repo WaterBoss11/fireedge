@@ -213,7 +213,7 @@ def make_profile(prefs: dict) -> Path:
     return folder
 
 
-def wipe(folder: Path) -> bool:
+def wipe(folder: Path, sleep=time.sleep, rmtree=shutil.rmtree) -> bool:
     """Delete an ephemeral profile. True when it is gone. Refuses anything that is not ours."""
     if not os.path.lexists(folder):
         return True
@@ -222,16 +222,25 @@ def wipe(folder: Path) -> bool:
 
     def fix(function, path, _info):
         try:
-            os.chmod(path, stat.S_IRWXU)
+            os.chmod(path, stat.S_IRWXU)              # also clears the read-only attribute on Windows
             function(path)
         except OSError:
             pass
-    for _ in range(3):                                  # Firefox may still be releasing files
-        shutil.rmtree(folder, onerror=fix)
+    for delay in wipe_schedule(opsec_ui.is_windows()):
+        rmtree(folder, onerror=fix)
         if not os.path.lexists(folder):
             return True
-        time.sleep(0.3)
-    return False
+        sleep(delay)                                    # Firefox / antivirus / indexers may still hold handles
+    return not os.path.lexists(folder)
+
+
+def wipe_schedule(windows: bool) -> list[float]:
+    """Pauses between wipe attempts (bounded). POSIX: 3 tries over ~1 s. Windows: 8 tries with exponential backoff
+    (0.1 s doubling, capped at 2 s, about 9 s in all), because antivirus scanners and the search indexer commonly
+    keep a handle open for a moment after Firefox exits, and an open handle makes rmdir fail on Windows."""
+    if not windows:
+        return [0.3, 0.3, 0.3]
+    return [min(0.1 * 2 ** n, 2.0) for n in range(8)]
 
 
 def sweep() -> list[Path]:
@@ -250,8 +259,26 @@ class Terminated(BaseException):
         self.signum = signum
 
 
-def _stop(child, grace: float = 10.0) -> None:
-    if child is None or child.poll() is not None:
+def _stop(child, grace: float = 10.0, run=subprocess.run) -> None:
+    if child is None:
+        return
+    if opsec_ui.is_windows():
+        # Process.terminate() on Windows ends only that one process; firefox.exe content processes and arti.exe would be
+        # orphaned and keep the profile's files locked. End the whole tree, also when the parent already exited.
+        pid = getattr(child, "pid", None)
+        if isinstance(pid, int) and pid > 1:
+            try:
+                opsec_ui.kill_tree(pid, run)
+            except (OSError, subprocess.SubprocessError, ValueError) as error:
+                print(f"WARNING: taskkill failed for pid {pid} ({type(error).__name__}).", file=sys.stderr)
+        if child.poll() is None:
+            try:
+                child.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                child.kill()
+                child.wait()
+        return
+    if child.poll() is not None:
         return
     child.terminate()
     try:
@@ -288,7 +315,91 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
         _stop(child)
 
 
-def policy_findings(firefox: str, system_paths=None) -> list[str]:
+REGISTRY_POLICY_KEYS = (("HKLM", r"SOFTWARE\Policies\Mozilla\Firefox"), ("HKCU", r"SOFTWARE\Policies\Mozilla\Firefox"))
+
+
+class WinRegistry:
+    """Reads a registry key into nested dicts: {"name": value, "SubKey": {...}}. Windows only (imports winreg lazily).
+    Tests substitute any object with the same `read_tree(hive, subkey)` method (see FakeRegistry in the tests)."""
+    MAX_DEPTH, MAX_KEYS = 6, 2000
+
+    def read_tree(self, hive: str, subkey: str):
+        import winreg                                    # noqa: PLC0415  (Windows only)
+        root = {"HKLM": winreg.HKEY_LOCAL_MACHINE, "HKCU": winreg.HKEY_CURRENT_USER}[hive]
+        budget = [self.MAX_KEYS]
+
+        def walk(path, depth):
+            budget[0] -= 1
+            if budget[0] < 0 or depth > self.MAX_DEPTH:
+                raise OSError("registry policy tree too large or too deep to inspect")
+            node = {}
+            with winreg.OpenKey(root, path, 0, winreg.KEY_READ | getattr(winreg, "KEY_WOW64_64KEY", 0)) as key:
+                subkeys, values, _ = winreg.QueryInfoKey(key)
+                for index in range(values):
+                    name, data, _kind = winreg.EnumValue(key, index)
+                    node[name] = data
+                for index in range(subkeys):
+                    node[winreg.EnumKey(key, index)] = walk(path + "\\" + winreg.EnumKey(key, index), depth + 1)
+            return node
+        try:
+            return walk(subkey, 0)
+        except FileNotFoundError:
+            return None                                  # key absent: no policy there
+
+
+def registry_to_policies(tree: dict) -> dict:
+    """Shape a registry policy tree like policies.json's "policies" object. Firefox's ADMX writes ExtensionSettings and
+    3rdparty either as one JSON string value or as sub-keys; both become dicts here."""
+    doc = dict(tree)
+    for name in ("ExtensionSettings", "3rdparty"):
+        if isinstance(doc.get(name), str):
+            doc[name] = json.loads(doc[name])            # ValueError is reported by the caller as a finding
+    return doc
+
+
+def registry_findings(registry=None) -> list[str]:
+    """Windows: install-wide extension policy set through the registry (what group policy / ADMX writes). Same rules as
+    policies.json. A key that cannot be read is a finding; an absent key is fine. Pass any object with read_tree()."""
+    if registry is None:
+        if not opsec_ui.is_windows():
+            return []
+        registry = WinRegistry()
+    found = []
+    for hive, subkey in REGISTRY_POLICY_KEYS:
+        label = f"{hive}\\{subkey}"
+        try:
+            tree = registry.read_tree(hive, subkey)
+            if tree is None:
+                continue
+            if not isinstance(tree, dict):
+                raise ValueError("registry policy key is not a tree")
+            doc = registry_to_policies(tree)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            found.append(f"{label}: unreadable or malformed ({type(error).__name__}); cannot prove it installs nothing")
+            continue
+        found += _policy_doc_findings(label, doc)
+    return found
+
+
+def _policy_doc_findings(label: str, doc: dict) -> list[str]:
+    found = []
+    settings = doc.get("ExtensionSettings", {})
+    if not isinstance(settings, dict):
+        found.append(f"{label}: ExtensionSettings is not an object")
+        settings = {}
+    for ext_id, entry in settings.items():
+        wants = isinstance(entry, dict) and (entry.get("install_url") or
+                                             entry.get("installation_mode") in ("force_installed", "normal_installed"))
+        if wants or ext_id in BLOCKED_EXTENSION_IDS:
+            found.append(f"{label}: policy installs or manages extension {ext_id}")
+    if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
+        found.append(f"{label}: legacy Extensions.Install policy")
+    if doc.get("3rdparty"):
+        found.append(f"{label}: 3rdparty managed storage is set for extensions")
+    return found
+
+
+def policy_findings(firefox: str, system_paths=None, registry=None) -> list[str]:
     """Reasons the Firefox INSTALL would inject extensions into any profile, OPSEC profiles included.
     Enterprise policies are install-wide: a policies.json that installs uBlock Origin or SponsorBlock would install
     them here too, and they would contact their update/list/segment servers. The shipped gecko/policies.json installs
@@ -310,19 +421,8 @@ def policy_findings(firefox: str, system_paths=None) -> list[str]:
         except (OSError, ValueError, KeyError, UnicodeError) as error:
             found.append(f"{path}: unreadable or malformed ({type(error).__name__}); cannot prove it installs nothing")
             continue
-        settings = doc.get("ExtensionSettings", {})
-        if not isinstance(settings, dict):
-            found.append(f"{path}: ExtensionSettings is not an object")
-            settings = {}
-        for ext_id, entry in settings.items():
-            wants = isinstance(entry, dict) and (entry.get("install_url") or
-                                                 entry.get("installation_mode") in ("force_installed", "normal_installed"))
-            if wants or ext_id in BLOCKED_EXTENSION_IDS:
-                found.append(f"{path}: policy installs or manages extension {ext_id}")
-        if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
-            found.append(f"{path}: legacy Extensions.Install policy")
-        if doc.get("3rdparty"):
-            found.append(f"{path}: 3rdparty managed storage is set for extensions")
+        found += _policy_doc_findings(str(path), doc)
+    found += registry_findings(registry)                 # Windows: HKLM and HKCU policy keys (no-op elsewhere)
     extras = binary.parent / "distribution" / "extensions", binary.parent.parent / "Resources" / "distribution" / "extensions"
     found += [f"{d}: distribution add-ons present" for d in extras if d.is_dir() and any(d.iterdir())]
     return found
