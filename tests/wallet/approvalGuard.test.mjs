@@ -47,3 +47,17 @@ test('[NEW DRAFT] Permit2 display scope and simulated revoke with no base allowa
   const revoke = project({...permit,amount:0n},existing);
   assert.ok(revoke.action==='revoke' && revoke.effective===0n && revoke.before===40n && revoke.after===0n);
 });
+test('[REFACTOR] F-5: a Proxy is rejected, even a transparent one, and later reads cannot change',()=>{
+  const wrap = (value,handler={}) => new Proxy(value,handler);
+  for (const [g,p] of [[grant,base],[permit,policy]]) {
+    assert.ok(project(g,p));
+    assert.throws(()=>project(wrap({...g}),p));
+    assert.throws(()=>project(g,wrap({...p})));
+    let reads = 0;
+    const flip = wrap({...g},{get(target,key,receiver){reads++;return key==='amount'&&reads>8?2n:Reflect.get(target,key,receiver)}});
+    assert.throws(()=>project(flip,p));
+  }
+  assert.throws(()=>project(permit,{...policy,permit2:wrap({...policy.permit2})}));
+  assert.throws(()=>project(Object.assign(Object.create(null),grant),base));
+  assert.throws(()=>project(null,base));
+});

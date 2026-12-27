@@ -35,6 +35,7 @@ function limitExposure(){
   },120000);
 }
 field.oninput=()=>{clear();limitExposure()};
+field.ondrop=e=>e.preventDefault();
 field.onpaste=e=>{
   const pasted=e.clipboardData?.getData('text/plain');
   if(!pasted||pasted.length>106||/[^A-Za-z0-9]/.test(pasted)){
@@ -63,8 +64,8 @@ function current(){
 }
 id('compared').onchange=e=>{
   if(!current()){reset();return}
+  // No limitExposure() here: toggling must never extend the two-minute window set by Check.
   canvas.hidden=id('walletCopy').disabled=!e.target.checked;
-  limitExposure();
 };
 id('walletCopy').onclick=()=>{
   if(!id('compared').checked||canvas.hidden||!current()){reset();return}

@@ -57,7 +57,10 @@ for (const id of ['pay','receive','send','mixer']) el(id).onclick = () => {
   el('outbox').hidden = id !== 'send';
   for (const item of ['pay','receive','send','mixer']) el(item).setAttribute('aria-pressed',String(item===id));
 };
-for (const id of ['recipient','amount']) el(id).oninput = () => {invalidate();expire()};
+for (const id of ['recipient','amount']) {
+  el(id).oninput = () => {invalidate();expire()};
+  el(id).ondrop = e => e.preventDefault();
+}
 el('review').onclick = () => {
   invalidate();
   if(el('outbox').hidden || !ledger.review(...inputs())){

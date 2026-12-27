@@ -2,7 +2,7 @@
 // Only a mock may reach the device prompt. All outcomes are unsigned.
 import { parsePayment, validAddress } from '../security/uriGuard.js';
 import type { Asset, Payment } from '../security/uriGuard.js';
-import { exact, simulateApproval, uint } from '../security/approvalGuard.js';
+import { exact, simulateApproval, snapshot, uint } from '../security/approvalGuard.js';
 import { DisabledHardware } from './hardware.js';
 import type { Display, HardwareTransport, ReviewResult } from './hardware.js';
 
@@ -22,8 +22,9 @@ export interface ChainAdapter {
   requestSignature(review: Display, confirmed: boolean): Promise<ReviewResult>;
 }
 
-function same(a: Display, b: Display): boolean {
-  exact(b, ['asset','network','recipient','atomic','fee','total']);
+function same(a: Display, rawB: Display): boolean {
+  exact(rawB, ['asset','network','recipient','atomic','fee','total']);
+  const b = snapshot(rawB); // rejects a Proxy and fixes one set of values for every read below
   return a.asset === b.asset && a.network === b.network && a.recipient === b.recipient
     && a.atomic === b.atomic && a.fee === b.fee && a.total === b.total;
 }
@@ -47,8 +48,9 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
     clear();
     stop?.();
   }
-  function simulate(tx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display {
-    exact(tx, ['asset','network','recipient','atomic','fee','kind','data']);
+  function simulate(rawTx: DecodedTransfer, balance: bigint, feeLimit: bigint): Display {
+    exact(rawTx, ['asset','network','recipient','atomic','fee','kind','data']);
+    const tx = snapshot(rawTx);
     const unitBits = asset === 'ETH' ? 256 : 64;
     uint(tx.atomic, unitBits);
     uint(tx.fee, unitBits);
@@ -104,7 +106,8 @@ export function createAdapter(asset: Asset, device: HardwareTransport = new Disa
         });
         const response = await Promise.race([stopped, device.requestClearSign(review)]);
         exact(response, ['decision','displayed']);
-        if (response.decision !== 'confirm' || !same(request.display, response.displayed)
+        const reply = snapshot(response); // a device reply is untrusted input: one snapshot, no Proxy
+        if (reply.decision !== 'confirm' || !same(request.display, reply.displayed)
             || version !== epoch || !fresh(request.start)) throw Error('Cancelled or device mismatch');
         return Object.freeze({status:'simulation-only', signed:false});
       } finally {

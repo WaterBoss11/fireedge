@@ -11,6 +11,15 @@ export function exact(value: unknown, keys: string[]): void {
       })) throw Error('Unknown or incomplete fields');
 }
 
+// Host-provided in browsers and Node. Declared here because the review build links no DOM or Node types.
+declare function structuredClone<T>(value: T): T;
+// A Proxy can answer differently on each read. Cloning rejects it and fixes one snapshot for later reads.
+export function snapshot<T>(value: T): T {
+  if (!value || typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype)
+    throw Error('Unknown or incomplete fields');
+  try { return structuredClone(value); } catch { throw Error('Unknown or incomplete fields'); }
+}
+
 export function uint(n: unknown, bits = 256): asserts n is bigint {
   if (typeof n !== 'bigint' || n < 0n || n >= (1n << BigInt(bits))) throw Error('Invalid unsigned integer');
 }
@@ -30,10 +39,12 @@ const scope = ['chainId', 'owner', 'token', 'spender'];
 const max256 = (1n << 256n) - 1n;
 const max160 = (1n << 160n) - 1n;
 
-export function simulateApproval(grant: Approval, policy: Policy) {
-  const permit = Object.getOwnPropertyDescriptor(grant, 'kind')?.value === 'permit2';
-  exact(grant, [...scope, 'kind', 'amount', ...(permit ? ['verifyingContract', 'nonce', 'expiration', 'sigDeadline'] : [])]);
-  exact(policy, [...scope, 'current', 'limit', 'now', ...(permit ? ['permit2'] : [])]);
+export function simulateApproval(rawGrant: Approval, rawPolicy: Policy) {
+  const permit = Object.getOwnPropertyDescriptor(rawGrant, 'kind')?.value === 'permit2';
+  // Shape check first (never invokes accessors), then one immutable-by-construction snapshot for all later reads.
+  exact(rawGrant, [...scope, 'kind', 'amount', ...(permit ? ['verifyingContract', 'nonce', 'expiration', 'sigDeadline'] : [])]);
+  exact(rawPolicy, [...scope, 'current', 'limit', 'now', ...(permit ? ['permit2'] : [])]);
+  const grant = snapshot(rawGrant), policy = snapshot(rawPolicy);
   if (grant.chainId !== 1n || grant.chainId !== policy.chainId) throw Error('Wrong chain');
   for (const k of ['owner','spender','token'] as const) {
     if (grant[k] !== policy[k] || !validAddress('ETH', grant[k])) throw Error('Scope mismatch');

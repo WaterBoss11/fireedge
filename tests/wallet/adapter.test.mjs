@@ -66,3 +66,25 @@ test('[NEW DRAFT] changed device display, refusal, late confirmation and disconn
 test('[NEW DRAFT] reject unsupported runtime identifiers',()=>{
   for(const id of [null,'DOGE','BTC ','EVM','__proto__',{}]) assert.throws(()=>createAdapter(id),/Unsupported asset/);
 });
+test('[REFACTOR] F-5b: a Proxy transfer, device reply or displayed record is rejected, and values cannot change between reads',async()=>{
+  const wrap=(value,handler={})=>new Proxy(value,handler);
+  for(const [uri,asset,,amount] of vectors){
+    const decoded={...createAdapter(asset).parseQR(uri),fee:1n,kind:'native',data:'0x'};
+    const {adapter}=mockAdapter(asset);
+    assert.ok(adapter.simulate(decoded,amount+1n,1n));
+    assert.throws(()=>adapter.simulate(wrap({...decoded}),amount+1n,1n));
+    assert.throws(()=>adapter.review(uri,wrap({...decoded}),amount+1n,1n));
+    let reads=0;
+    const flip=wrap({...decoded},{get(t,k,r){reads++;return k==='atomic'&&reads>6?amount+1n:Reflect.get(t,k,r)}});
+    assert.throws(()=>adapter.simulate(flip,amount+1n,1n));
+    // Device reply: Proxy envelope, and Proxy `displayed`.
+    for(const reply of [d=>wrap({decision:'confirm',displayed:d}),d=>({decision:'confirm',displayed:wrap({...d})})]){
+      const {adapter:a}=mockAdapter(asset,{async requestClearSign(d){return reply(d)}});
+      const review=a.review(uri,decoded,amount+1n,1n);
+      await assert.rejects(a.requestSignature(review,true));
+    }
+    // A plain reply still succeeds (control).
+    const ok=mockAdapter(asset);const r=ok.adapter.review(uri,decoded,amount+1n,1n);
+    assert.deepEqual(await ok.adapter.requestSignature(r,true),{status:'simulation-only',signed:false});
+  }
+});

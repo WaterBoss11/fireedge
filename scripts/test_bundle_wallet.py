@@ -19,6 +19,12 @@ class ReviewArchive(unittest.TestCase):
         with self.assertRaises(ValueError):
             inspect(raw + b'x', self.files)
 
+    def test_private_window_opt_out(self):
+        """[REFACTOR] F-4: the packaged manifest.json forbids private-window use."""
+        import io, json, zipfile
+        with zipfile.ZipFile(io.BytesIO(archive(self.files))) as z:
+            self.assertEqual(json.loads(z.read('manifest.json'))['incognito'], 'not_allowed')
+
     def test_fixture_in_allowlisted_file(self):
         for encoding in ('utf-8','utf-16-le','utf-16-be'):
             change = self.files | {'popup.js': 'private-demo-'.encode(encoding)}

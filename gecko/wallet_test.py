@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parent
 SOURCE = HERE.parent / "labs" / "wallet"
 ID = "fireedge-wallet-labs@fireedge.invalid"
 MANIFEST = {
-    "manifest_version": 3, "name": "FireEdge Wallet · Labs", "version": "0.2.0",
+    "manifest_version": 3, "name": "FireEdge Wallet · Labs", "version": "0.2.0", "incognito": "not_allowed",
     "browser_specific_settings": {"gecko": {"id": ID, "strict_min_version": "153.0",
         "data_collection_permissions": {"required": ["none"]}}},
     "action": {"default_title": "FireEdge Wallet · Labs", "default_popup": "popup.html"},

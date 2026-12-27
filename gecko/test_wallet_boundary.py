@@ -26,7 +26,8 @@ class Boundary(unittest.TestCase):
             files = wallet.package(root)
         manifest = json.loads(files['manifest.json'])
         self.assertEqual(set(manifest), {'manifest_version','name','version','browser_specific_settings',
-                                          'action','content_security_policy'})
+                                          'action','content_security_policy','incognito'})
+        self.assertEqual(manifest['incognito'], 'not_allowed')
         self.assertEqual(manifest['action']['default_popup'], 'popup.html')
         directives = set(s.strip() for s in manifest['content_security_policy']['extension_pages'].split(';'))
         for field in ('default-src', 'connect-src', 'object-src', 'form-action', 'base-uri'):

@@ -52,6 +52,7 @@ def payload(folder):
     files['manifest.json'] = json.dumps(dict(MANIFEST, version='0.3.0',
         name='FireEdge Wallet · Unsigned review'), sort_keys=True, separators=(',', ':')).encode()
     require(b"from './guardedPayment.js'" in files['payment-ui.js'], 'QR boundary absent')
+    require(json.loads(files['manifest.json']).get('incognito') == 'not_allowed', 'Private-window opt-out absent')
     return files
 
 
