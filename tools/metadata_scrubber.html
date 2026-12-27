@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <title>Image metadata scrubber (offline)</title>
+    <link rel="stylesheet" href="metadata_scrubber.css" />
+    <script defer src="metadata_scrubber.js"></script>
+    <script defer src="metadata_scrubber_ui.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Image metadata scrubber</h1>
+      <p class="note">
+        Works entirely on this device: the page makes no network requests and keeps nothing after you close it. JPEG, PNG and
+        WebP only. Pixels are never re-encoded; only metadata containers are removed, then the result is re-checked.
+      </p>
+      <label id="drop" for="file" tabindex="0">
+        <strong>Drop an image here</strong> or click to choose one
+        <input id="file" type="file" accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp" />
+      </label>
+      <label class="opt"><input id="icc" type="checkbox" /> Keep the colour profile (ICC) so colours look the same on wide-gamut screens</label>
+      <p id="error" role="alert" hidden></p>
+      <section id="result" hidden aria-live="polite">
+        <h2 id="summary"></h2>
+        <p id="verified"></p>
+        <table id="removed">
+          <thead><tr><th>Removed</th><th>Bytes</th><th>What it can reveal</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <p id="kept" class="note"></p>
+        <p><a id="download" class="button" download>Download clean file</a></p>
+        <img id="preview" alt="Preview of the cleaned image" />
+      </section>
+      <p class="note">
+        Not removed: anything hidden in the pixels themselves (watermarks, steganography, sensor noise patterns), and the file
+        name and dates your system keeps. Check the file you share, not just this report.
+      </p>
+    </main>
+  </body>
+</html>
