@@ -96,3 +96,71 @@ test('wallet addresses and payment requests stay out of shortcuts and search', (
   assert.equal(destination('bitcoin price'), 'https://www.google.com/search?q=bitcoin%20price');
   assert.equal(destination('https://bitcoin.org'), 'https://bitcoin.org/');
 });
+
+// ---- [NEW DRAFT] Daily-Driver polish: zero egress, reduced motion, mode indicator ----
+const root = path.join(__dirname, '..', 'newtab');
+const page = Object.fromEntries(['index.html', 'style.css', 'app.js', 'address.js'].map((n) => [n, fs.readFileSync(path.join(root, n), 'utf8')]));
+
+test('new-tab page loads nothing remote: no external URLs, scripts, fonts, frames or network APIs', () => {
+  const html = page['index.html'];
+  const attrs = [...html.matchAll(/\b(?:src|href|action|poster|data)="([^"]*)"/g)].map((m) => m[1]);
+  for (const value of attrs) assert.doesNotMatch(value, /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i, 'remote or scheme URL: ' + value);
+  assert.deepEqual(
+    [...html.matchAll(/<script\b[^>]*>/g)].map((m) => m[0]),
+    ['<script defer src="address.js">', '<script defer src="app.js">'],
+  );
+  assert.doesNotMatch(html, /<(?:iframe|object|embed|frame|base|style)\b|\son[a-z]+=|style="/i);
+  const css = page['style.css'];
+  assert.doesNotMatch(css, /@import|https?:|\/\/[a-z0-9.-]+\./i);
+  for (const [, u] of css.matchAll(/url\(\s*['"]?([^'")]+)/g)) assert.match(u, /^[a-z0-9._-]+$/i, 'non-local css url ' + u);
+  for (const name of ['app.js', 'address.js'])
+    assert.doesNotMatch(
+      page[name],
+      /\b(?:fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|importScripts|Worker|SharedWorker|eval)\b|new\s+Function|\bimport\s*\(|\.src\s*=|createElement\(\s*['"](?:script|link|img|iframe)/,
+      name,
+    );
+  // The only absolute URLs are navigation targets the user clicks: fixed shortcuts and the search URL.
+  const hosts = new Set([...(page['app.js'] + page['address.js']).matchAll(/https:\/\/([a-z0-9.-]+)\//gi)].map((m) => m[1]));
+  assert.deepEqual([...hosts].sort(), ['github.com', 'mail.google.com', 'www.google.com', 'www.netflix.com', 'www.youtube.com']);
+});
+
+test('the page carries a CSP identical to the extension CSP, so it is also locked down when opened as a local file', () => {
+  const meta = page['index.html'].match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/);
+  assert.ok(meta, 'meta CSP missing');
+  assert.equal(meta[1], require('../newtab/manifest.json').content_security_policy.extension_pages);
+});
+
+test('startup animation is local, under 500 ms, honors prefers-reduced-motion and can be switched off', () => {
+  const css = page['style.css'];
+  const rules = [...css.matchAll(/html\[data-intro='on'\][^{]*\{([^}]*)\}/g)].map((m) => m[1]);
+  assert.equal(rules.length, 2, 'reveal and edge-draw rules');
+  for (const body of rules) {
+    const m = body.match(/animation:\s*(\S+)\s+([0-9.]+)(m?s)/);
+    assert.ok(m, body);
+    assert.ok((m[3] === 's' ? Number(m[2]) * 1000 : Number(m[2])) <= 500, 'animation too long: ' + body);
+    assert.doesNotMatch(body, /\bdelay\b|infinite/);
+  }
+  const reduced = css.match(/@media \(prefers-reduced-motion: reduce\) \{([\s\S]*?)\n\}/);
+  assert.ok(reduced, 'prefers-reduced-motion rule missing');
+  assert.match(reduced[1], /animation:\s*none\s*!important/);
+  assert.match(reduced[1], /transition:\s*none\s*!important/);
+  // Off by default in the markup, switched on only by the local setting, which has a visible checkbox.
+  assert.match(page['index.html'], /<html[^>]*data-intro="off"/);
+  assert.match(page['index.html'], /<input id="intro" type="checkbox"/);
+  assert.match(page['app.js'], /dataset\.intro = state\.intro \? 'on' : 'off'/);
+  assert.match(page['app.js'], /intro: obj\.intro !== false/);
+  assert.match(page['app.js'], /\['glow', 'font', 'show', 'intro'\]/);
+});
+
+test('mode indicator: Daily Driver by default, Strict OPSEC when data-mode=opsec, honest in both', () => {
+  const html = page['index.html'], css = page['style.css'];
+  assert.match(html, /<html[^>]*data-mode="daily"/);
+  assert.match(html, /<p id="mode" role="status">/);
+  assert.match(html, /class="mode-daily"[\s\S]*?<strong>Daily Driver Mode\.<\/strong>[\s\S]*?not anonymity/);
+  assert.match(html, /class="mode-opsec"[\s\S]*?<strong>Strict OPSEC Mode \(experimental, unaudited\)\.<\/strong>[\s\S]*?does not replace Tor Browser or Tails/);
+  assert.match(css, /html\[data-mode='daily'\] \.mode-opsec,\s*html\[data-mode='opsec'\] \.mode-daily\s*\{\s*display: none;/);
+  for (const hidden of ['#search', '#links', '#tune']) assert.ok(css.includes("html[data-mode='opsec'] " + hidden), hidden);
+  assert.doesNotMatch(html + page['app.js'], /anonymous(?!ity)|untraceable|undetectable|guarantee|military/i);
+  // The launcher's start-page rewrite depends on exactly one marker.
+  assert.equal(html.split('data-mode="daily"').length - 1, 1);
+});

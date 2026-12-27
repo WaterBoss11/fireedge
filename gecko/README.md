@@ -170,3 +170,9 @@ Starts `arti proxy` on 127.0.0.1 with its cache and state in a wiped temp dir (f
 - Never downloads anything. Missing/non-executable `arti`, a crash, a non-SOCKS5 listener, a non-loopback listener or a readiness timeout stops the launch. If arti dies while the browser runs, the browser is stopped (exit 71). There is no direct fallback.
 - All subprocess calls are list-form with `shell=False`. arti runs with a scrubbed environment (HOME/XDG point at the temp dir).
 - **[NEEDS LOCAL RUN]**: the arti flags (`proxy -c -p`), config keys (`proxy.socks_listen`, `storage.cache_dir/state_dir`) and readiness behaviour are from documentation and were only exercised against a fake arti. Try it with your real arti and `scripts/fe_live_verify.py`.
+
+## [NEW DRAFT] New-tab status and startup animation
+
+- The new-tab page (`newtab/`) shows **Daily Driver Mode** by default. It loads nothing remote (tested): the only absolute URLs are shortcuts and the search URL you click. A 0.45 s CSS/SVG reveal plays once per page load, is off under `prefers-reduced-motion`, and has a "Startup animation" switch in Customize.
+- In OPSEC Mode the launcher copies those same files into the temp profile as the start page with `data-mode="opsec"`: it shows **Strict OPSEC Mode** and hides search, shortcuts and customize. The page carries a meta CSP identical to the extension CSP.
+- **[NEEDS LOCAL RUN]**: that the OPSEC start page opens as a `file://` homepage, that the meta CSP's `'self'` still allows its own script and styles from `file://`, and that the indicator renders in your Firefox. Without the script the label is still correct (it is CSS-only), only the animation toggle depends on it.

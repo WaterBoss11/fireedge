@@ -482,6 +482,63 @@ input:checked::before {
     display: none;
   }
 }
+svg.edge {
+  display: block;
+  width: min(240px, 60%);
+  height: 3px;
+  margin: -22px auto 30px;
+  stroke: #ff7135;
+  stroke-width: 2;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  opacity: 0.8;
+}
+#mode {
+  margin: 0 auto 26px;
+  max-width: 46ch;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-align: center;
+}
+#mode strong {
+  color: #f6f5f8;
+  font-weight: 700;
+}
+html[data-mode='daily'] .mode-opsec,
+html[data-mode='opsec'] .mode-daily {
+  display: none;
+}
+html[data-mode='opsec'] #search,
+html[data-mode='opsec'] #links,
+html[data-mode='opsec'] #tune {
+  display: none;
+}
+/* Startup reveal: local CSS only, under 500 ms, opt-in per render via data-intro=on. */
+@keyframes fe-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fe-draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+html[data-intro='on'] h1 {
+  animation: fe-reveal 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+html[data-intro='on'] svg.edge path {
+  animation: fe-draw 0.45s ease-out both;
+}
 @media (max-height: 480px) {
   main {
     padding: 28px 18px 50px;
@@ -497,6 +554,7 @@ input:checked::before {
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;
+    animation: none !important;
   }
 }
 @media (forced-colors: active) {

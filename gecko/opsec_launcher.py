@@ -58,8 +58,6 @@ OPSEC_PREFS = {
     "browser.download.manager.addToRecentDocs": False,
     "network.cookie.lifetimePolicy": 2,
     "browser.urlbar.maxRichResults": 0,
-    "browser.startup.homepage": "about:blank",
-    "browser.startup.page": 0,
     "browser.newtabpage.enabled": False,
     # fingerprint surface
     "privacy.resistFingerprinting": True,
@@ -77,6 +75,9 @@ OPSEC_PREFS = {
     "browser.tabs.crashReporting.sendReport": False,
     "breakpad.reportURL": "",
 }
+# The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
+NEWTAB = HERE.parent / "newtab"
+START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2", "edge-256.png", "edge-32.png")
 FIREFOX_ENV = {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"}
 
 
@@ -119,13 +120,35 @@ def _is_ours(path: Path) -> bool:
             and (not hasattr(os, "getuid") or meta.st_uid == os.getuid()))
 
 
+def write_start_page(profile: Path) -> Path:
+    """Copy the offline new-tab page into the profile as the OPSEC start page. Search and shortcuts are hidden by CSS."""
+    start = profile / "start"
+    start.mkdir(mode=0o700)
+    for name in START_FILES:
+        data = (NEWTAB / name).read_bytes()
+        if name == "index.html":
+            text = data.decode("utf-8")
+            if text.count('data-mode="daily"') != 1:
+                raise ValueError("newtab/index.html must contain exactly one data-mode=\"daily\"")
+            data = text.replace('data-mode="daily"', 'data-mode="opsec"').encode("utf-8")
+        fd = os.open(start / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write(data)
+    return start / "index.html"
+
+
 def make_profile(prefs: dict) -> Path:
     folder = Path(tempfile.mkdtemp(prefix=PREFIX))      # 0700, unpredictable name, created atomically
     try:
-        for name, data in ((MARKER, "foxedge opsec ephemeral profile\n"), ("user.js", user_js(prefs))):
-            fd = os.open(folder / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-            with os.fdopen(fd, "w", encoding="utf-8") as stream:
-                stream.write(data)
+        # The marker goes first: wipe() refuses any directory without it, so a failure below must still find it.
+        fd = os.open(folder / MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write("foxedge opsec ephemeral profile\n")
+        page = write_start_page(folder)
+        prefs = {**prefs, "browser.startup.homepage": page.as_uri(), "browser.startup.page": 1}
+        fd = os.open(folder / "user.js", os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(user_js(prefs))
         # Read it back the way Firefox will and audit it, so what runs is what was checked.
         leaks = proxy.audit_files([folder / "user.js"])
         if leaks:

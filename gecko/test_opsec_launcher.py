@@ -153,7 +153,7 @@ class Lifecycle(Env):
         self.assertEqual(len(info["args"]), 3)                           # nothing else: no extension, no URL
         self.assertTrue(Path(info["profile"]).name.startswith(opsec.PREFIX))
         self.assertEqual(Path(info["profile"]).parent, self.root)       # inside TMPDIR only
-        self.assertEqual(info["files"], [opsec.MARKER, "user.js"])        # fresh: no extensions/, no prefs.js, no state
+        self.assertEqual(info["files"], [opsec.MARKER, "start", "user.js"])  # fresh: no extensions/, no prefs.js, no state
         self.assertEqual(info["mode"], "0o700")
         self.assertEqual(info["env"], {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"})
         self.assertEqual(self.leftovers(), [], "profile must be wiped even though Firefox wrote files into it")
@@ -236,6 +236,50 @@ class Lifecycle(Env):
             self.assertEqual(proc.returncode, 128 + sig, err.decode())
             self.assertEqual(self.leftovers(), [], f"profile left behind after {sig.name}")
             self.log.unlink()
+
+
+class StartPage(Env):
+    def test_opsec_start_page_is_the_local_newtab_in_opsec_mode(self):
+        prefs = opsec.build_prefs("tor", "127.0.0.1", 9050)
+        profile = opsec.make_profile(prefs)
+        try:
+            start = profile / "start"
+            self.assertEqual(sorted(p.name for p in start.iterdir()), sorted(opsec.START_FILES))
+            html = (start / "index.html").read_text()
+            self.assertEqual(html.count('data-mode="opsec"'), 1)
+            self.assertNotIn('data-mode="daily"', html)
+            repo_html = (opsec.NEWTAB / "index.html").read_text()
+            self.assertEqual(html, repo_html.replace('data-mode="daily"', 'data-mode="opsec"'))
+            for name in opsec.START_FILES:
+                if name != "index.html":
+                    self.assertEqual((start / name).read_bytes(), (opsec.NEWTAB / name).read_bytes(), name)
+            seen = {k: v for _, k, v in proxy.parse_assignments((profile / "user.js").read_text())}
+            self.assertEqual(seen["browser.startup.homepage"], (start / "index.html").as_uri())
+            self.assertEqual(seen["browser.startup.page"], 1)
+            self.assertEqual(proxy.audit_files([profile / "user.js"]), [])
+            self.assertEqual(sorted(p.name for p in profile.iterdir()), [opsec.MARKER, "start", "user.js"])
+        finally:
+            self.assertTrue(opsec.wipe(profile))
+        self.assertEqual(self.leftovers(), [])
+
+    def test_start_page_never_leaves_the_machine(self):
+        text = "".join((opsec.NEWTAB / n).read_text() for n in ("index.html", "style.css"))
+        import re
+        self.assertEqual(re.findall(r'(?:src|href|action)="(?:[a-z]+:)?//', text), [])
+        self.assertNotIn("@import", text)
+
+    def test_missing_mode_marker_is_an_error_and_leaves_nothing(self):
+        real = opsec.NEWTAB
+        opsec.NEWTAB = self.tmp / "fake-newtab"
+        opsec.NEWTAB.mkdir()
+        try:
+            for name in opsec.START_FILES:
+                (opsec.NEWTAB / name).write_bytes(b"<html>" if name == "index.html" else b"x")
+            with self.assertRaisesRegex(ValueError, "data-mode"):
+                opsec.make_profile(opsec.build_prefs("tor", "127.0.0.1", 9050))
+        finally:
+            opsec.NEWTAB = real
+        self.assertEqual(self.leftovers(), [])
 
 
 class Cli(Env):

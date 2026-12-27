@@ -1,10 +1,11 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-mode="daily" data-intro="off">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="referrer" content="no-referrer" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>FoxEdge</title>
     <link rel="icon" href="edge-32.png" />
     <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin />
@@ -19,6 +20,19 @@
           <img src="edge-256.png" alt="" width="104" height="104" />
           <span>Fox<span class="tint">Edge</span></span>
         </h1>
+        <svg class="edge" aria-hidden="true" viewBox="0 0 200 4" preserveAspectRatio="none">
+          <path d="M2 2H198" pathLength="1" />
+        </svg>
+        <p id="mode" role="status">
+          <span class="mode-daily"
+            ><strong>Daily Driver Mode.</strong> FoxEdge defaults reduce tracking and telemetry. This is not anonymity:
+            sites and your network still see your IP address.</span
+          >
+          <span class="mode-opsec"
+            ><strong>Strict OPSEC Mode (experimental, unaudited).</strong> Ephemeral profile and a fail-closed proxy. This
+            does not replace Tor Browser or Tails for high-risk threat models.</span
+          >
+        </p>
         <form id="search" role="search" autocomplete="off">
           <svg aria-hidden="true" viewBox="0 0 24 24">
             <circle cx="10.5" cy="10.5" r="7.25" />
@@ -63,6 +77,10 @@
       <label class="setting">
         Sunset glow
         <input id="glow" type="checkbox" />
+      </label>
+      <label class="setting">
+        Startup animation
+        <input id="intro" type="checkbox" />
       </label>
       <label class="setting">
         Show shortcuts

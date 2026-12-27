@@ -30,6 +30,7 @@ const defaults = () => ({
   font: 'manrope',
   glow: true,
   show: true,
+  intro: true,
 });
 function load() {
   try {
@@ -45,6 +46,7 @@ function load() {
       font: ['manrope', 'system', 'mono'].includes(obj.font) ? obj.font : 'manrope',
       glow: obj.glow !== false,
       show: obj.show !== false,
+      intro: obj.intro !== false,
     };
   } catch {
     return defaults();
@@ -78,8 +80,10 @@ function edit(i = -1) {
 function render() {
   document.documentElement.classList.toggle('flat', !state.glow);
   document.documentElement.dataset.font = state.font;
+  document.documentElement.dataset.intro = state.intro ? 'on' : 'off';
   byId('glow').checked = state.glow;
   byId('show').checked = state.show;
+  byId('intro').checked = state.intro;
   byId('font').value = state.font;
   const links = byId('links'),
     rows = byId('rows');
@@ -165,7 +169,7 @@ byId('q').onkeydown = (e) => {
 };
 byId('tune').onclick = () => settings.showModal();
 byId('more').onclick = () => edit();
-for (const input of ['glow', 'font', 'show'])
+for (const input of ['glow', 'font', 'show', 'intro'])
   byId(input).onchange = (e) => {
     state[input] = input === 'font' ? e.target.value : e.target.checked;
     save();
