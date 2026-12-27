@@ -122,3 +122,29 @@ broadcast or settlement verification. No pooling service is connected.
 
 Read the [wallet privacy review](WALLET-PRIVACY.md) for the trust boundaries,
 verification plan and outstanding release blockers.
+
+## [NEW DRAFT] Optional proxy / Tor transport (configuration only)
+
+> Optional proxy/Tor transport (experimental). IP routing only—does NOT provide Tor Browser fingerprint anonymity.
+
+Off by default: `privacy.json` contains no proxy pref and the FireEdge Wallet extension keeps zero network access.
+`gecko/proxy.py` only generates and audits prefs. It opens no socket and resolves no name.
+
+```bash
+python3 gecko/proxy.py generate --kind tor --host 127.0.0.1 --port 9050 > user.js   # copy into a disposable profile
+python3 gecko/proxy.py generate --kind socks5 --host 192.0.2.7 --port 1080 --format lock   # autoconfig .cfg (lockPref)
+python3 gecko/proxy.py audit /path/to/closed-profile/prefs.js                        # exit 0 only if fail-closed
+```
+
+Kinds: `tor` (loopback SOCKS5 only), `socks5`, `http`. Host is an ASCII DNS name or IP literal; port is 1-65535.
+Anything else is refused, including schemes, credentials, zones, wildcards and ambiguous IPv4 spellings.
+When enabled it pins: `network.proxy.type=1`, `failover_direct=false`, `no_proxies_on=""`,
+`allow_hijacking_localhost=true`, `autoconfig_url=""`, `socks_remote_dns=true`, `network.trr.mode=5`,
+`media.peerconnection.enabled=false`, `network.http.http3.enable=false`, captive-portal and connectivity
+probes off, `network.predictor.enabled=false`, `network.dns.disablePrefetch=true`, `network.prefetch-next=false`,
+`network.http.speculative-parallel-limit=0`. An unreachable proxy fails the request. It never goes direct.
+`user.js` is reapplied at each start. Use the `lock` format to stop in-session changes in about:config.
+Loopback goes through the proxy too, so local development servers are unreachable in this mode.
+
+Not covered: Tor Browser's fingerprint resistance, circuit isolation and uniform builds, so this is not Tor Browser.
+Live behavior (proxy down, DNS, WebRTC, QUIC) is `[NEEDS LOCAL RUN]` in a real Firefox profile.

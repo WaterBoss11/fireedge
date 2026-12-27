@@ -1,0 +1,197 @@
+"""[NEW DRAFT] Optional, fail-closed proxy / Tor SOCKS5 transport for the Gecko configuration layer.
+
+Pure configuration: no sockets, no DNS, no process control. The FireEdge Wallet extension is not
+touched and keeps its zero-network CSP. Nothing here runs unless the user asks for a proxy; the
+default profile (privacy.json) contains no proxy pref.
+
+The builder accepts only (kind, host, port). There is no way to pass extra prefs, so a caller cannot
+weaken a leak-prevention pref. `audit` re-checks any pref set, including one read back from a profile.
+"""
+from __future__ import annotations
+import argparse
+import ipaddress
+import json
+from pathlib import Path
+import re
+import sys
+
+DISCLAIMER = ("Optional proxy/Tor transport (experimental). "
+              "IP routing only\u2014does NOT provide Tor Browser fingerprint anonymity.")
+KINDS = {"socks5": "SOCKS5 proxy", "tor": "Tor SOCKS5 proxy", "http": "HTTP proxy"}
+
+# Enforced for every proxy kind. Each entry closes one way traffic could leave without the proxy.
+LEAK_PREFS = {
+    "network.proxy.type": 1,                          # manual only: never system (5), PAC (2), WPAD (4) or none (0)
+    "network.proxy.failover_direct": False,           # proxy failure is a hard error, never a direct connection
+    "network.proxy.no_proxies_on": "",                # no host is exempt from the proxy
+    "network.proxy.allow_hijacking_localhost": True,  # loopback goes through the proxy too, never a direct bypass
+    "network.proxy.autoconfig_url": "",               # no PAC script can reroute traffic
+    "network.proxy.socks_remote_dns": True,           # names are resolved by the proxy, not locally
+    "network.trr.mode": 5,                            # DoH/TRR explicitly off
+    "media.peerconnection.enabled": False,            # WebRTC can open direct UDP sockets
+    "network.http.http3.enable": False,               # QUIC is UDP and cannot ride SOCKS5 TCP or HTTP CONNECT
+    "network.captive-portal-service.enabled": False,  # background probe to a fixed host
+    "network.connectivity-service.enabled": False,    # background probe to a fixed host
+    "network.predictor.enabled": False,               # speculative connections
+    "network.dns.disablePrefetch": True,              # no speculative name lookups
+    "network.prefetch-next": False,                   # no link prefetch
+    "network.http.speculative-parallel-limit": 0,     # no speculative pre-connects
+}
+ENDPOINT_PREFS = ("network.proxy.socks", "network.proxy.socks_port", "network.proxy.socks_version",
+                  "network.proxy.http", "network.proxy.http_port", "network.proxy.ssl", "network.proxy.ssl_port")
+
+_LABEL = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+_HOSTNAME = re.compile(rf"{_LABEL}(?:\.{_LABEL})*")
+_PORT = re.compile(r"[1-9][0-9]{0,4}")
+
+
+def _ip(text: str):
+    try:
+        return ipaddress.ip_address(text)
+    except ValueError:
+        return None
+
+
+def validate_host(host) -> str:
+    """ASCII DNS name, or an IPv4/IPv6 literal. No scheme, port, credentials, path, zone, space or wildcard."""
+    if not isinstance(host, str) or not host or len(host) > 253 or not host.isascii() or not host.isprintable() \
+            or host != host.strip() or any(c in host for c in " \t\r\n/\\@?#%[]*"):
+        raise ValueError("Invalid proxy host")
+    address = _ip(host)
+    if address is not None:
+        if address.is_unspecified or address.is_multicast or (address.version == 4 and host == "255.255.255.255"):
+            raise ValueError("Invalid proxy host")
+        return str(address) if address.version == 6 else host
+    if ":" in host or not _HOSTNAME.fullmatch(host):
+        raise ValueError("Invalid proxy host")
+    # A final all-digit label is an old-style or malformed IPv4 form ("127.1", "0x7f.1", "2130706433").
+    # Resolvers disagree about those, so refuse them rather than guess.
+    if host.rsplit(".", 1)[-1].isdigit() or re.fullmatch(r"0[xX][0-9a-fA-F]*", host.rsplit(".", 1)[-1]):
+        raise ValueError("Invalid proxy host")
+    return host
+
+
+def validate_port(port) -> int:
+    if isinstance(port, bool):
+        raise ValueError("Invalid proxy port")
+    if isinstance(port, int):
+        text = str(port)
+    elif isinstance(port, str):
+        text = port
+    else:
+        raise ValueError("Invalid proxy port")
+    if not _PORT.fullmatch(text) or not 1 <= int(text) <= 65535:
+        raise ValueError("Invalid proxy port")
+    return int(text)
+
+
+def proxy_prefs(kind, host, port) -> dict:
+    """Complete pref set for one proxy. Raises ValueError for anything malformed."""
+    if kind not in KINDS:
+        raise ValueError("Unknown proxy kind")
+    host, port = validate_host(host), validate_port(port)
+    if kind == "tor":
+        # A Tor SOCKS port on another machine would hand every request to that machine's operator.
+        address = _ip(host)
+        if address is None or not address.is_loopback:
+            raise ValueError("Tor SOCKS5 must be a loopback address (127.0.0.1 or ::1)")
+    prefs = dict(LEAK_PREFS)
+    prefs["network.proxy.socks_version"] = 5
+    if kind == "http":
+        prefs.update({"network.proxy.http": host, "network.proxy.http_port": port,
+                      "network.proxy.ssl": host, "network.proxy.ssl_port": port,
+                      "network.proxy.socks": "", "network.proxy.socks_port": 0})
+    else:
+        prefs.update({"network.proxy.socks": host, "network.proxy.socks_port": port,
+                      "network.proxy.http": "", "network.proxy.http_port": 0,
+                      "network.proxy.ssl": "", "network.proxy.ssl_port": 0})
+    return prefs
+
+
+def audit(prefs: dict, require_proxy: bool = True) -> list[str]:
+    """Return every reason this pref set could let traffic bypass the configured proxy. Empty means clean."""
+    problems = []
+    if prefs.get("network.proxy.type", 0) != 1:
+        return ["network.proxy.type is not 1 (manual): proxy is not enabled or can be bypassed"] if require_proxy else []
+    for name, want in LEAK_PREFS.items():
+        got = prefs.get(name, "<missing>")
+        # bool is an int subclass in Python: compare types too, so 1 never satisfies True.
+        if got != want or type(got) is not type(want):
+            problems.append(f"{name} is {got!r}, required {want!r}")
+    socks, http, ssl = (prefs.get(k, "") for k in ("network.proxy.socks", "network.proxy.http", "network.proxy.ssl"))
+    try:
+        if socks and (http or ssl):
+            problems.append("SOCKS and HTTP proxies are both set")
+        elif socks:
+            validate_host(socks)
+            validate_port(prefs.get("network.proxy.socks_port"))
+            if prefs.get("network.proxy.socks_version") != 5:
+                problems.append("network.proxy.socks_version must be 5")
+        elif http or ssl:
+            if http != ssl or prefs.get("network.proxy.http_port") != prefs.get("network.proxy.ssl_port"):
+                problems.append("HTTP and HTTPS proxy endpoints differ")
+            validate_host(http)
+            validate_port(prefs.get("network.proxy.http_port"))
+        else:
+            problems.append("no proxy endpoint is configured")
+    except ValueError as error:
+        problems.append(str(error))
+    return problems
+
+
+_LINE = re.compile(r'\s*(?:user_pref|pref|lockPref|defaultPref)\(\s*("(?:[^"\\]|\\.)*")\s*,\s*(.+?)\s*\)\s*;\s*')
+
+
+def read_prefs(path: Path) -> dict:
+    """Read prefs.js, user.js or a .cfg. Later lines win, as in Gecko."""
+    prefs = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        match = _LINE.fullmatch(line)
+        if match:
+            try:
+                prefs[json.loads(match[1])] = json.loads(match[2])
+            except ValueError:
+                continue
+    return prefs
+
+
+def render(prefs: dict, fmt: str = "user") -> str:
+    """`user`: user.js, reapplied at every start. `lock`: autoconfig .cfg, not changeable in about:config."""
+    if fmt not in ("user", "lock"):
+        raise ValueError("Unknown format")
+    call = "user_pref" if fmt == "user" else "lockPref"
+    lines = ["// [NEW DRAFT] " + DISCLAIMER,
+             "// Fail-closed: if the proxy is unreachable, connections fail. They never go direct."]
+    lines += [f"{call}({json.dumps(k)}, {json.dumps(v)});" for k, v in sorted(prefs.items())]
+    return "\n".join(lines) + "\n"
+
+
+def main(argv=None) -> int:
+    cli = argparse.ArgumentParser(description=DISCLAIMER)
+    sub = cli.add_subparsers(dest="command", required=True)
+    gen = sub.add_parser("generate", help="print prefs for one proxy")
+    gen.add_argument("--kind", choices=sorted(KINDS), required=True)
+    gen.add_argument("--host", required=True)
+    gen.add_argument("--port", required=True)
+    gen.add_argument("--format", choices=("user", "lock"), default="user")
+    chk = sub.add_parser("audit", help="check a prefs.js, user.js or .cfg from a closed profile")
+    chk.add_argument("file", type=Path)
+    args = cli.parse_args(argv)
+    try:
+        if args.command == "generate":
+            sys.stdout.write(render(proxy_prefs(args.kind, args.host, args.port), args.format))
+            print(DISCLAIMER, file=sys.stderr)
+            return 0
+        problems = audit(read_prefs(args.file))
+    except (ValueError, OSError) as error:
+        print("REFUSED: " + str(error), file=sys.stderr)
+        return 2
+    for problem in problems:
+        print("LEAK  " + problem)
+    print("PASS fail-closed proxy prefs" if not problems else f"FAIL {len(problems)} problem(s)")
+    print(DISCLAIMER)
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
