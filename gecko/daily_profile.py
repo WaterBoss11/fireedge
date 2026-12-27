@@ -43,10 +43,12 @@ import proxy
 HERE = Path(__file__).resolve().parent
 OPSEC_MARKER = ".foxedge-opsec-ephemeral"            # must equal opsec_launcher.MARKER (tested)
 UBO, SPONSORBLOCK, WALLET = "uBlock0@raymondhill.net", "sponsorBlocker@ajay.app", "fireedge-wallet-labs@fireedge.invalid"
+OPSEC_BUTTON = "foxedge-opsec-button@fireedge.invalid"          # our own toolbar add-on (gecko/opsec-button), unsigned
 EXTENSIONS = {
     UBO: {"name": "uBlock Origin", "amo": "https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi", "signed": True},
     SPONSORBLOCK: {"name": "SponsorBlock", "amo": "https://addons.mozilla.org/firefox/downloads/latest/sponsorblock/latest.xpi", "signed": True},
     WALLET: {"name": "FireEdge Wallet", "amo": None, "signed": False},
+    OPSEC_BUTTON: {"name": "FoxEdge OPSEC button", "amo": None, "signed": False},
 }
 FETCH_HOSTS = ("addons.mozilla.org", "addons.cdn.mozilla.net")
 MAX_XPI = 64 * 1024 * 1024
@@ -165,10 +167,12 @@ def provision(profile: Path, xpis: dict, unsigned_wallet: bool = False, update: 
     unknown = set(xpis) - set(EXTENSIONS)
     if unknown:
         raise ProvisionError(f"unknown extension ids {sorted(unknown)}")
-    if WALLET in xpis and not unsigned_wallet:
-        raise ProvisionError("FireEdge Wallet is an unsigned review build; pass --dev-unsigned-wallet to accept the trade-off")
+    unsigned = sorted(e for e in xpis if not EXTENSIONS[e]["signed"])
+    if unsigned and not unsigned_wallet:
+        raise ProvisionError(f"{unsigned} are unsigned builds; pass --dev-unsigned to accept the trade-off "
+                             "(signature checks are then off in this profile)")
     hashes = {ext: validate_xpi(Path(path), ext, EXTENSIONS[ext]["signed"]) for ext, path in xpis.items()}
-    prefs = daily_prefs(unsigned_wallet and WALLET in xpis)
+    prefs = daily_prefs(bool(unsigned))
     lock_path = profile / LOCK
     try:
         lock = json.loads(lock_path.read_text(encoding="utf-8")) if lock_path.exists() else {}
@@ -185,7 +189,8 @@ def provision(profile: Path, xpis: dict, unsigned_wallet: bool = False, update: 
         _atomic_write(profile / "extensions" / f"{ext}.xpi", Path(path).read_bytes())
     _atomic_write(user_js, merged.encode("utf-8"))
     _atomic_write(lock_path, (json.dumps({**lock, **hashes}, indent=2, sort_keys=True) + "\n").encode("utf-8"))
-    return {"profile": str(profile), "installed": hashes, "unsigned_wallet": unsigned_wallet and WALLET in xpis}
+    return {"profile": str(profile), "installed": hashes, "unsigned_wallet": WALLET in xpis and bool(unsigned),
+            "unsigned_addons": unsigned}
 
 
 def managed_storage_document() -> dict:
@@ -213,7 +218,9 @@ def main(argv=None) -> int:
     cli.add_argument("--ublock", type=Path, metavar="XPI")
     cli.add_argument("--sponsorblock", type=Path, metavar="XPI")
     cli.add_argument("--wallet", type=Path, metavar="XPI", help="default with --dev-unsigned-wallet: dist/FireEdge-Wallet-Review.xpi")
-    cli.add_argument("--dev-unsigned-wallet", action="store_true")
+    cli.add_argument("--opsec-button", action="store_true", help="also install the 1-click OPSEC toolbar button (unsigned, needs --dev-unsigned)")
+    cli.add_argument("--dev-unsigned", "--dev-unsigned-wallet", dest="dev_unsigned_wallet", action="store_true",
+                     help="accept unsigned add-ons (wallet review build, OPSEC button): signature checks go OFF in this profile")
     cli.add_argument("--update", action="store_true", help="accept changed add-on files (new versions)")
     cli.add_argument("--print-prefs", action="store_true", help="print the user.js block and exit; creates nothing")
     cli.add_argument("--emit-managed-storage", type=Path, metavar="DIR")
@@ -240,8 +247,13 @@ def main(argv=None) -> int:
             for ext, path in ((UBO, args.ublock), (SPONSORBLOCK, args.sponsorblock)):
                 if path:
                     xpis[ext] = path
-            if args.dev_unsigned_wallet:
+            if args.wallet or (args.dev_unsigned_wallet and not args.opsec_button):
                 xpis[WALLET] = args.wallet or HERE.parent / "dist" / "FireEdge-Wallet-Review.xpi"
+            if args.opsec_button:
+                import opsec_ui
+                tmp = tmp or Path(tempfile.mkdtemp(prefix="foxedge-fetch-"))
+                xpis[OPSEC_BUTTON] = opsec_ui.build_button_xpi(tmp / "opsec-button.xpi")
+            if any(not EXTENSIONS[e]["signed"] for e in xpis):
                 print("WARNING: signature checks are OFF for every add-on in this profile.", file=sys.stderr)
             if not xpis:
                 cli.error("nothing to install: pass --fetch, --ublock/--sponsorblock, or --dev-unsigned-wallet")

@@ -22,6 +22,11 @@ SOURCE_FILES = (
     "browser/branding/unofficial/locales/en-US/brand.properties",
     "browser/branding/unofficial/pref/firefox-branding.js",
 )
+# Offline tools, shipped inside the new-tab add-on under tools/ (their own CSP is the add-on's CSP; no network).
+TOOL_ASSETS = (
+    "metadata_scrubber.html", "metadata_scrubber.css", "metadata_scrubber.js", "metadata_scrubber_ui.js",
+    "link_cleaner.html", "link_cleaner.css", "link_cleaner.js", "link_cleaner_ui.js",
+)
 ASSETS = (
     "index.html", "address.js", "app.js", "style.css", "manrope.woff2",
     "OFL.txt", "edge-16.png", "edge-32.png", "edge-48.png",
@@ -55,13 +60,14 @@ def manifest() -> dict:
                   "128": "edge-128.png"},
         "chrome_url_overrides": {"newtab": "index.html"},
         "content_security_policy": {"extension_pages":
-            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; "
             "font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; "
             "form-action 'none'"},
     }
 
 def addon_files(repo: Path = REPO) -> dict[str, bytes]:
     files = {name: (repo / "newtab" / name).read_bytes() for name in ASSETS}
+    files.update({"tools/" + name: (repo / "tools" / name).read_bytes() for name in TOOL_ASSETS})
     js = files["app.js"].decode("utf-8")
     js = replace_once(js, "Use Tor Browser for .onion sites. In FoxEdge, press Ctrl+Shift+P.",
                       "Open official Tor Browser separately for .onion sites.")

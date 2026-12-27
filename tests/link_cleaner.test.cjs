@@ -88,3 +88,21 @@ test('no network, storage or dynamic-code APIs', () => {
   assert.ok(!/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|eval|importScripts|require)\b|new Function/.test(source));
   assert.ok(!/(?:https?|wss?|ftp):\/\/[a-z0-9-]+\.[a-z]{2,}/i.test(source), 'no hard-coded endpoints');
 });
+
+test('UI page contract: strict CSP, local assets only, no inline code, no network or storage APIs', () => {
+  const dir = path.join(root, 'tools');
+  const html = fs.readFileSync(path.join(dir, 'link_cleaner.html'), 'utf8');
+  const csp = /http-equiv="Content-Security-Policy" content="([^"]+)"/.exec(html)[1];
+  const d = Object.fromEntries(csp.split(';').map((x) => x.trim().split(/\s+/)).map(([k, ...v]) => [k, v]));
+  assert.deepEqual(d['default-src'], ["'none'"]);
+  assert.deepEqual(d['script-src'], ["'self'"]);
+  assert.deepEqual(d['connect-src'], ["'none'"]);
+  assert.ok(!/unsafe-|https?:|\*/.test(csp), csp);
+  assert.ok(!/<script(?![^>]*\bsrc=)/i.test(html) && !/\son[a-z]+\s*=/i.test(html) && !/<style|\sstyle=/i.test(html));
+  for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) assert.match(m[1], /^link_cleaner[\w]*\.(?:js|css)$/, m[1]);
+  for (const f of ['link_cleaner.html', 'link_cleaner.css', 'link_cleaner_ui.js']) {
+    const text = fs.readFileSync(path.join(dir, f), 'utf8');
+    if (f.endsWith('.js')) assert.ok(!/\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon|localStorage|sessionStorage|indexedDB|innerHTML|eval|importScripts)\b|new Function/.test(text), f);
+    if (!f.endsWith('.html')) assert.ok(!/(?:https?|wss?|ftp):\/\//.test(text), f + ' mentions an external URL');
+  }
+});

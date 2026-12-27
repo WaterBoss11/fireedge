@@ -164,3 +164,30 @@ test('mode indicator: Daily Driver by default, Strict OPSEC when data-mode=opsec
   // The launcher's start-page rewrite depends on exactly one marker.
   assert.equal(html.split('data-mode="daily"').length - 1, 1);
 });
+
+test('quick links to the offline scrubber and link sanitizer: local, both modes, no extra scripts, no remote URLs', () => {
+  const html = page['index.html'], css = page['style.css'];
+  const nav = html.match(/<nav id="tools"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(nav, 'tools nav missing');
+  assert.deepEqual([...nav[1].matchAll(/<a href="([^"]+)">([^<]+)<\/a>/g)].map((m) => [m[1], m[2]]), [
+    ['tools/metadata_scrubber.html', 'Image metadata scrubber'],
+    ['tools/link_cleaner.html', 'Link share sanitizer'],
+  ]);
+  assert.doesNotMatch(css, /html\[data-mode='opsec'\] #tools/, 'the tools stay available in OPSEC Mode (scrub before you upload)');
+  // The target pages exist, carry their own strict CSP, and every asset they load is a local sibling file.
+  for (const name of ['metadata_scrubber', 'link_cleaner']) {
+    const target = fs.readFileSync(path.join(__dirname, '..', 'tools', name + '.html'), 'utf8');
+    const csp = target.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)[1];
+    assert.match(csp, /default-src 'none'/);
+    assert.match(csp, /connect-src 'none'/);
+    assert.doesNotMatch(csp, /https?:|unsafe-|\*/);
+    for (const [, ref] of target.matchAll(/(?:src|href)="([^"]+)"/g)) {
+      assert.match(ref, /^[a-z_]+\.(?:js|css)$/, ref);
+      assert.ok(fs.existsSync(path.join(__dirname, '..', 'tools', ref)), ref + ' missing');
+    }
+  }
+  // blob: is the only addition to the extension CSP (the scrubber's local preview); nothing remote is allowed.
+  const csp = require('../newtab/manifest.json').content_security_policy.extension_pages;
+  assert.match(csp, /img-src 'self' blob:;/);
+  assert.doesNotMatch(csp, /https?:|data:|unsafe-|\*/);
+});

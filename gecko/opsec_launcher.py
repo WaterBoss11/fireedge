@@ -33,6 +33,7 @@ import tempfile
 import time
 
 import daily_profile
+import opsec_ui
 import proxy
 
 HERE = Path(__file__).resolve().parent
@@ -60,6 +61,8 @@ OPSEC_PREFS = {
     "network.cookie.lifetimePolicy": 2,
     "browser.urlbar.maxRichResults": 0,
     "browser.newtabpage.enabled": False,
+    # lets the ephemeral profile's userChrome.css draw the OPSEC frame (amber/crimson bar + badge); the Daily profile never sets it
+    "toolkit.legacyUserProfileCustomizations.stylesheets": True,
     # fingerprint surface
     "privacy.resistFingerprinting": True,
     "privacy.resistFingerprinting.letterboxing": True,
@@ -98,17 +101,21 @@ OPSEC_OVERRIDES = {
 }
 # The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
 NEWTAB = HERE.parent / "newtab"
+TOOLS = HERE.parent / "tools"          # the offline scrubber and link cleaner, copied next to the start page
+TOOL_FILES = ("metadata_scrubber.html", "metadata_scrubber.css", "metadata_scrubber.js", "metadata_scrubber_ui.js",
+              "link_cleaner.html", "link_cleaner.css", "link_cleaner.js", "link_cleaner_ui.js")
 START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2", "edge-256.png", "edge-32.png")
 # Add-ons that phone home to third parties. The Daily Driver provisions them into ITS OWN profile (gecko/daily_profile.py);
 # OPSEC Mode must never see them, so any install-wide policy that would install one is a launch blocker.
 BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net",
-                         "fireedge-wallet-labs@fireedge.invalid")
+                         "fireedge-wallet-labs@fireedge.invalid", "foxedge-opsec-button@fireedge.invalid")
 EXTENSION_EGRESS = ("sponsor.ajay.app", "addons.mozilla.org", "easylist.to", "pgl.yoyo.org", "raw.githubusercontent.com")
 SYSTEM_POLICY_PATHS = ("/etc/firefox/policies/policies.json", "/usr/lib/firefox/distribution/policies.json",
                        "/usr/lib/firefox-esr/distribution/policies.json", "/usr/lib64/firefox/distribution/policies.json")
 EXTENSION_LEAK = 72
 PROFILE_EXTENSION_LOCATIONS = ("app-profile", "app-temporary", "app-global", "app-system-local", "app-system-share",
                                "app-system-user")
+SESSION_EXTRAS: dict = {}          # arti_runner puts {"arti": pid, "arti_dir": path} here so Burn & Close can stop Arti too
 FIREFOX_ENV = {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"}
 
 
@@ -174,6 +181,12 @@ def write_start_page(profile: Path) -> Path:
         fd = os.open(start / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "wb") as stream:
             stream.write(data)
+    tools = start / "tools"
+    tools.mkdir(mode=0o700)
+    for name in TOOL_FILES:
+        fd = os.open(tools / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(fd, "wb") as stream:
+            stream.write((TOOLS / name).read_bytes())
     return start / "index.html"
 
 
@@ -185,6 +198,7 @@ def make_profile(prefs: dict) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write("foxedge opsec ephemeral profile\n")
         page = write_start_page(folder)
+        opsec_ui.write_chrome(folder)                   # OPSEC window frame; only ever written into this ephemeral profile
         prefs = {**prefs, "browser.startup.homepage": page.as_uri(), "browser.startup.page": 1}
         fd = os.open(folder / "user.js", os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
@@ -255,6 +269,10 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
     argv = [firefox, "-no-remote", "-profile", str(profile), *extra_args]
     child = popen(argv, env={**os.environ, **FIREFOX_ENV}, shell=False)
     try:
+        try:
+            opsec_ui.record_session(profile, child.pid, SESSION_EXTRAS)     # lets --burn / the Burn window find everything
+        except (ValueError, OSError, TypeError, AttributeError) as error:
+            print(f"WARNING: Burn & Close cannot find this session ({error}); Ctrl-C still wipes.", file=sys.stderr)
         if watchdog is None:
             return child.wait()
         while True:
@@ -381,8 +399,10 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
     return rows
 
 
-def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
-    """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed."""
+def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None,
+           burn_window: bool = False, ui_popen=subprocess.Popen) -> int:
+    """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed.
+    burn_window=True also shows the always-on-top Burn & Close window (a separate process, stopped before the wipe)."""
     prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
     injected = policy_findings(firefox)
     if injected:
@@ -393,13 +413,16 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
 
     def handler(signum, _frame):
         raise Terminated(signum)
-    profile, code, gone = None, 1, True
+    profile, code, gone, ui = None, 1, True, None
     try:
         for number in names:
             old[number] = signal.signal(number, handler)
         profile = make_profile(prefs)
         print(DISCLAIMER, file=sys.stderr)
         print(f"Profile {profile} (wiped on exit). Proxy {kind} {host}:{port}, fail-closed.", file=sys.stderr)
+        if burn_window:
+            ui = ui_popen([sys.executable, str(HERE / "opsec_ui.py"), "--burn-window", str(profile)], shell=False,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         code = run_firefox(firefox, profile, extra_args, popen, watchdog)
         loaded = scan_profile_extensions(profile)
         if loaded:
@@ -411,6 +434,7 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
     finally:
         for number in old:                              # a second signal must not interrupt the wipe
             signal.signal(number, signal.SIG_IGN)
+        _stop(ui, grace=2.0)
         gone = True if profile is None else wipe(profile)
         for number, before in old.items():
             signal.signal(number, before)
@@ -442,9 +466,13 @@ def main(argv=None) -> int:
     cli.add_argument("--zero-leak-audit", action="store_true",
                      help="check privacy.json + OPSEC + proxy prefs hold together, and the install injects no extensions")
     cli.add_argument("--user-js", type=Path, help="with --zero-leak-audit: also audit this user.js against the combined prefs")
+    cli.add_argument("--burn-window", action="store_true", help="show an always-on-top Burn & Close window while OPSEC runs")
+    cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
     try:
+        if args.burn:
+            return opsec_ui.main(["--burn"])
         if args.sweep:
             for path in sweep():
                 print("removed", path)
@@ -475,7 +503,7 @@ def main(argv=None) -> int:
         if not firefox or not os.access(firefox, os.X_OK):
             print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
             return 2
-        return launch(firefox, args.kind, args.host, args.port)
+        return launch(firefox, args.kind, args.host, args.port, burn_window=args.burn_window)
     except (ValueError, OSError) as error:
         print(f"Refusing to start: {error}", file=sys.stderr)
         return 2

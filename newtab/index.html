@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark" />
     <meta name="referrer" content="no-referrer" />
-    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'" />
     <title>FoxEdge</title>
     <link rel="icon" href="edge-32.png" />
     <link rel="preload" href="manrope.woff2" as="font" type="font/woff2" crossorigin />
@@ -52,6 +52,10 @@
           </button>
         </form>
         <nav id="links" aria-label="Shortcuts"></nav>
+        <nav id="tools" aria-label="Offline privacy tools">
+          <a href="tools/metadata_scrubber.html">Image metadata scrubber</a>
+          <a href="tools/link_cleaner.html">Link share sanitizer</a>
+        </nav>
       </section>
     </main>
     <button id="tune" class="circle" title="Customize FoxEdge" aria-label="Customize FoxEdge">

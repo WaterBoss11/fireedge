@@ -12,6 +12,7 @@ import time
 import unittest
 
 import opsec_launcher as opsec
+import opsec_ui
 import proxy
 
 HERE = Path(__file__).resolve().parent
@@ -206,7 +207,9 @@ class Lifecycle(Env):
         self.assertEqual(len(info["args"]), 3)                           # nothing else: no extension, no URL
         self.assertTrue(Path(info["profile"]).name.startswith(opsec.PREFIX))
         self.assertEqual(Path(info["profile"]).parent, self.root)       # inside TMPDIR only
-        self.assertEqual(info["files"], [opsec.MARKER, "start", "user.js"])  # fresh: no extensions/, no prefs.js, no state
+        files = [f for f in info["files"] if f != opsec_ui.SESSION]     # the session record may or may not exist yet
+        self.assertEqual(sorted(files), sorted([opsec.MARKER, "chrome", "start", "user.js"]))
+        # fresh: no extensions/, no prefs.js, no state; "chrome" is only the OPSEC window frame
         self.assertEqual(info["mode"], "0o700")
         self.assertEqual(info["env"], {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"})
         self.assertEqual(self.leftovers(), [], "profile must be wiped even though Firefox wrote files into it")
@@ -297,7 +300,8 @@ class StartPage(Env):
         profile = opsec.make_profile(prefs)
         try:
             start = profile / "start"
-            self.assertEqual(sorted(p.name for p in start.iterdir()), sorted(opsec.START_FILES))
+            self.assertEqual(sorted(p.name for p in start.iterdir()), sorted(opsec.START_FILES + ("tools",)))
+            self.assertEqual(sorted(p.name for p in (start / "tools").iterdir()), sorted(opsec.TOOL_FILES))
             html = (start / "index.html").read_text()
             self.assertEqual(html.count('data-mode="opsec"'), 1)
             self.assertNotIn('data-mode="daily"', html)
@@ -310,7 +314,7 @@ class StartPage(Env):
             self.assertEqual(seen["browser.startup.homepage"], (start / "index.html").as_uri())
             self.assertEqual(seen["browser.startup.page"], 1)
             self.assertEqual(proxy.audit_files([profile / "user.js"]), [])
-            self.assertEqual(sorted(p.name for p in profile.iterdir()), [opsec.MARKER, "start", "user.js"])
+            self.assertEqual(sorted(p.name for p in profile.iterdir()), sorted([opsec.MARKER, "chrome", "start", "user.js"]))
         finally:
             self.assertTrue(opsec.wipe(profile))
         self.assertEqual(self.leftovers(), [])

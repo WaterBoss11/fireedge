@@ -34,7 +34,7 @@ class PolicyHasNoExtensions(unittest.TestCase):
 
     def test_daily_profile_provisions_the_extensions_instead(self):
         import daily_profile
-        self.assertEqual(set(daily_profile.EXTENSIONS), {UBO, SB, daily_profile.WALLET})
+        self.assertEqual(set(daily_profile.EXTENSIONS), {UBO, SB, daily_profile.WALLET, daily_profile.OPSEC_BUTTON})
         for ext_id in (UBO, SB):
             self.assertRegex(daily_profile.EXTENSIONS[ext_id]["amo"], r"^https://addons\.mozilla\.org/firefox/downloads/latest/[a-z0-9-]+/latest\.xpi$")
         self.assertIn("/ublock-origin/", daily_profile.EXTENSIONS[UBO]["amo"])

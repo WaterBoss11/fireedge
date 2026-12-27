@@ -505,6 +505,27 @@ svg.edge {
   color: #f6f5f8;
   font-weight: 700;
 }
+#tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 18px;
+  justify-content: center;
+  margin-top: 22px;
+  font-size: 13px;
+}
+#tools a {
+  color: #adaab4;
+  text-decoration: none;
+  padding: 6px 12px;
+  border: 1px solid #ffffff22;
+  border-radius: 999px;
+}
+#tools a:hover,
+#tools a:focus-visible {
+  color: #fff;
+  border-color: #ff9359;
+  outline: none;
+}
 html[data-mode='daily'] .mode-opsec,
 html[data-mode='opsec'] .mode-daily {
   display: none;

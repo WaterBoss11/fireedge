@@ -12,7 +12,7 @@ class PrepareTests(unittest.TestCase):
     def test_addon_is_local_and_minimal(self):
         files = prepare.addon_files()
         manifest = json.loads(files["manifest.json"])
-        self.assertEqual(set(files), set(prepare.ASSETS) | {"manifest.json"})
+        self.assertEqual(set(files), set(prepare.ASSETS) | {"manifest.json"} | {"tools/" + n for n in prepare.TOOL_ASSETS})
         self.assertEqual(manifest["chrome_url_overrides"]["newtab"], "index.html")
         for forbidden in ["permissions", "host_permissions", "optional_permissions",
                           "optional_host_permissions", "content_scripts", "background",
