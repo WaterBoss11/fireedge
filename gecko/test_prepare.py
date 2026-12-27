@@ -49,7 +49,7 @@ class PrepareTests(unittest.TestCase):
         for pref in ("permissions.default.camera", "permissions.default.microphone",
                      "permissions.default.geo", "permissions.default.desktop-notification"):
             self.assertEqual(prefs[pref], 2)
-        self.assertEqual(prefs["network.cookie.cookieBehavior"], 1)
+        self.assertEqual(prefs["network.cookie.cookieBehavior"], 5)   # Total Cookie Protection
         self.assertTrue(prefs["dom.security.https_only_mode"])
         self.assertNotIn("security.sandbox.content.level", prefs)
         self.assertNotIn("xpinstall.signatures.required", prefs)

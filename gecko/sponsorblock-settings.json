@@ -1,0 +1,38 @@
+{
+  "trackViewCount": false,
+  "trackViewCountInPrivate": false,
+  "trackDownvotes": false,
+  "trackDownvotesInPrivate": false,
+  "showDonationLink": false,
+  "showUpsells": false,
+  "showNewFeaturePopups": false,
+  "allowExpirements": false,
+  "checkForUnlistedVideos": false,
+  "testingServer": false,
+  "categorySelections": [
+    {
+      "name": "sponsor",
+      "option": 2
+    },
+    {
+      "name": "selfpromo",
+      "option": 2
+    },
+    {
+      "name": "interaction",
+      "option": 2
+    },
+    {
+      "name": "poi_highlight",
+      "option": 1
+    },
+    {
+      "name": "exclusive_access",
+      "option": 0
+    },
+    {
+      "name": "chapter",
+      "option": 0
+    }
+  ]
+}

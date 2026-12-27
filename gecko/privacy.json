@@ -1,6 +1,6 @@
 {
-  "browser.contentblocking.category": "custom",
-  "network.cookie.cookieBehavior": 1,
+  "browser.contentblocking.category": "strict",
+  "network.cookie.cookieBehavior": 5,
   "privacy.trackingprotection.enabled": true,
   "privacy.trackingprotection.pbmode.enabled": true,
   "privacy.trackingprotection.cryptomining.enabled": true,
@@ -43,5 +43,14 @@
   "browser.region.update.enabled": false,
   "browser.urlbar.suggest.quicksuggest.sponsored": false,
   "browser.urlbar.suggest.quicksuggest.nonsponsored": false,
-  "network.http.altsvc.enabled": false
+  "network.http.altsvc.enabled": false,
+  "privacy.query_stripping.enabled": true,
+  "privacy.query_stripping.enabled.pbmode": true,
+  "privacy.bounceTrackingProtection.mode": 1,
+  "privacy.globalprivacycontrol.enabled": true,
+  "privacy.globalprivacycontrol.functionality.enabled": true,
+  "privacy.globalprivacycontrol.pbmode.enabled": true,
+  "beacon.enabled": false,
+  "browser.send_pings": false,
+  "network.predictor.enable-prefetch": false
 }
