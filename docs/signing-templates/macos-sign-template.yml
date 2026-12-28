@@ -1,0 +1,44 @@
+# DISABLED TEMPLATE. Not a workflow: it lives under docs/, GitHub does not run it.
+# To enable: copy to .github/workflows/, remove `if: false`, create the secrets yourself. Nothing here is a real identity or secret.
+name: macos-sign-notarize (template, disabled)
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id: { description: "Run id that produced the unsigned .app", required: true }
+jobs:
+  sign:
+    if: false                                        # DISABLED BY DEFAULT
+    runs-on: macos-15
+    environment: release-signing
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { run-id: "${{ inputs.artifact_run_id }}", github-token: "${{ github.token }}", path: build }
+      - name: Import Developer ID certificate into a throwaway keychain
+        env:
+          CERT_P12_BASE64: ${{ secrets.MACOS_CERT_P12_BASE64 }}      # YOU export a "Developer ID Application" .p12 from your Apple Developer account
+          CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.MACOS_KEYCHAIN_PASSWORD }}  # any random string you generate
+        run: |
+          echo "$CERT_P12_BASE64" | base64 --decode > cert.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security import cert.p12 -k build.keychain -P "$CERT_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          rm cert.p12
+      - name: codesign (hardened runtime)
+        env: { IDENTITY: "${{ vars.MACOS_SIGNING_IDENTITY }}" }     # e.g. "Developer ID Application: <Your Name or Org> (<TEAMID>)"
+        run: codesign --force --deep --options runtime --timestamp --sign "$IDENTITY" build/FoxEdge.app
+      - name: Notarize and staple
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}   # app-specific password, never the account password
+        run: |
+          ditto -c -k --keepParent build/FoxEdge.app FoxEdge.zip
+          xcrun notarytool submit FoxEdge.zip --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+          xcrun stapler staple build/FoxEdge.app
+          xcrun stapler validate build/FoxEdge.app
+          spctl --assess --type execute --verbose build/FoxEdge.app
+      - uses: actions/upload-artifact@v4
+        with: { name: signed-macos, path: build/FoxEdge.app }

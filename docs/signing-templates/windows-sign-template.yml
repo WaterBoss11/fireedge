@@ -1,0 +1,45 @@
+# DISABLED TEMPLATE. Not a workflow: it lives under docs/, GitHub does not run it.
+# To enable: copy to .github/workflows/, remove every `if: false`, create the secrets/variables below yourself, and read docs/SIGNING_GUIDE.md.
+# No secret, tenant, endpoint or account value is included or invented here. Action names/inputs MUST be re-checked against the action's own README before use.
+name: windows-sign (template, disabled)
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id: { description: "Run id that produced the unsigned MSIX/EXE artifact", required: true }
+permissions: { contents: read, id-token: write }     # id-token: OIDC federation to Azure, so no client secret is stored
+jobs:
+  sign:
+    if: false                                        # DISABLED BY DEFAULT
+    runs-on: windows-latest
+    environment: release-signing                     # protect with required reviewers
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { run-id: "${{ inputs.artifact_run_id }}", github-token: "${{ github.token }}", path: unsigned }
+      - name: Azure login (OIDC, no stored secret)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}          # YOU create these (repository/environment variables)
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign with Azure Artifact Signing (formerly Trusted Signing)
+        uses: azure/trusted-signing-action@v0            # CHECK the current action name and inputs; it has been renamed before
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: unsigned
+          files-folder-filter: exe,msix,dll
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com   # keep a timestamp: signatures stay valid after the short-lived cert expires
+          timestamp-digest: SHA256
+      - name: Verify signatures (fail the job if any file is unsigned)
+        shell: pwsh
+        run: |
+          Get-ChildItem unsigned -Recurse -Include *.exe,*.msix,*.dll | ForEach-Object {
+            $s = Get-AuthenticodeSignature $_.FullName
+            if ($s.Status -ne 'Valid') { throw "$($_.Name): $($s.Status)" }
+          }
+      - uses: actions/upload-artifact@v4
+        with: { name: signed, path: unsigned }
+# Free OSS alternative: SignPath Foundation (signpath.org) signs open-source projects for free after an application and review;
+# use their `signpath/github-action-submit-signing-request` instead of the signing step above. Eligibility and terms are theirs, check them first.

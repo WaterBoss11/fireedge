@@ -1,0 +1,27 @@
+# DISABLED TEMPLATE. Linux/universal: SHA-256 manifest + detached GPG signature. Works for every platform's artifacts.
+# To enable: copy to .github/workflows/, remove `if: false`, create the GPG key and secrets yourself. No key material is included here.
+name: release-gpg-checksums (template, disabled)
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id: { description: "Run id whose artifacts to sign", required: true }
+jobs:
+  sign:
+    if: false                                        # DISABLED BY DEFAULT
+    runs-on: ubuntu-latest
+    environment: release-signing
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { run-id: "${{ inputs.artifact_run_id }}", github-token: "${{ github.token }}", path: release }
+      - name: SHA-256 manifest
+        run: cd release && find . -type f ! -name 'SHA256SUMS*' -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - name: Detached signature
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.RELEASE_GPG_PRIVATE_KEY }}   # YOU generate a dedicated release key; export with `gpg --armor --export-secret-keys`
+          GPG_PASSPHRASE: ${{ secrets.RELEASE_GPG_PASSPHRASE }}
+        run: |
+          echo "$GPG_PRIVATE_KEY" | gpg --batch --import
+          gpg --batch --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign release/SHA256SUMS
+          gpg --verify release/SHA256SUMS.asc release/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with: { name: release-signed, path: release }

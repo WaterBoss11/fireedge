@@ -127,3 +127,9 @@ Phase 1 starts from this commit with a clean tree.
 - Fixed: P1 Windows PID-reuse ordering (Medium), P5 hard-coded O_NOFOLLOW (Medium), P3 tz argument injection and `--opt=value` plan form (Low/Medium), P4 `..` in `--profile-dir` (Low), P5-1 vault document validation (Low/Medium). Each has a named regression test (see the report).
 - Gates: gecko 505 OK (8 skipped); ui 18 OK; parity 21 OK; xss probe 12/12; wallet-v2 36 pass; `cargo fmt/clippy -D warnings/test` clean; windows-gnu clippy clean (compile only); `cargo audit` 0 vulnerabilities; `npm audit --omit=dev` 0. XPI sha256 `255b3e90...60e1d`; `v1.4.2` = `fe435489...`.
 - Open: see "Low / Accepted / Human-gated" in the report. Next: Phase 7 (signing pack, README, final gate, CI).
+
+## Phase 7: signing readiness pack, quickstart, final gate
+
+- Files: `docs/SIGNING_GUIDE.md`, `docs/signing-templates/{windows-sign-template,macos-sign-template,release-gpg-checksums}.yml` (all disabled: outside `.github/workflows/`, jobs `if: false`, no secrets or identities invented), `docs/AMO_REVIEW_CHECKLIST.md`, `docs/FOXEDGE_BOSS_README.md`.
+- Gates (local, Linux): gecko 505 OK (8 skipped); ui 18 OK; parity script 21 OK (it must be run as a script, `unittest discover` cannot find the CLI path); script tests (manifest, live-verify, bundle x2) OK; root `npm run check` 22 pass; `wallet-v2` 36 pass; `bundle_wallet.py --verify` unsigned-review, 263,490 B, 26 entries; `cargo fmt --check` OK; clippy `-D warnings` clean; `cargo test --workspace` 28 pass; XPI sha256 `255b3e90...60e1d`; `v1.4.2` = `fe435489...`; `dist/` ignored.
+- Open: all signing, the external wallet audit, and the home-PC Mullvad/residential-proxy/physical-NIC capture are human steps. CI results are recorded in the final handback.
