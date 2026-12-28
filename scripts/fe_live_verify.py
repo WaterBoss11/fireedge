@@ -352,7 +352,8 @@ async function ice() {
   if (typeof RTCPeerConnection === 'undefined') return { available: false, candidates: [] };
   const out = [], pc = new RTCPeerConnection({ iceServers: [] });
   pc.createDataChannel('x');
-  pc.onicecandidate = (e) => { if (e.candidate) { const p = e.candidate.candidate.split(' ');
+  // Firefox 153 ends gathering with an empty candidate string; it is not an address, so it must not be counted.
+  pc.onicecandidate = (e) => { if (e.candidate && e.candidate.candidate) { const p = e.candidate.candidate.split(' ');
     out.push({ type: p[p.indexOf('typ') + 1], kind: kindOf(p[4] || '') }); } };
   await pc.setLocalDescription(await pc.createOffer());
   await Promise.race([new Promise((r) => { pc.onicegatheringstatechange = () => pc.iceGatheringState === 'complete' && r(); }), sleep(4000)]);
