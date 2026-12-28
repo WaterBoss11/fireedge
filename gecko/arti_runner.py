@@ -116,7 +116,46 @@ def _windows_listener_pids(port: int):
     return pids
 
 
-def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, windows_listeners=None):
+def _windows_descendants(root_pid: int) -> set:
+    """Pids of every process started (directly or not) by `root_pid`, from a ToolHelp32 snapshot. Windows launchers and shims
+    (a .cmd/.py wrapper, an app-execution alias) make the process that really binds the port a CHILD of the one we spawned.
+    A process that is not in this tree is still refused. Returns set() if the snapshot cannot be taken (then only root_pid counts)."""
+    if sys.platform != "win32":
+        return set()
+    import ctypes
+    from ctypes import wintypes
+
+    class ENTRY(ctypes.Structure):
+        _fields_ = [("dwSize", wintypes.DWORD), ("cntUsage", wintypes.DWORD), ("th32ProcessID", wintypes.DWORD),
+                    ("th32DefaultHeapID", ctypes.c_size_t), ("th32ModuleID", wintypes.DWORD), ("cntThreads", wintypes.DWORD),
+                    ("th32ParentProcessID", wintypes.DWORD), ("pcPriClassBase", ctypes.c_long), ("dwFlags", wintypes.DWORD),
+                    ("szExeFile", ctypes.c_wchar * 260)]
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+    kernel32.CreateToolhelp32Snapshot.argtypes = (wintypes.DWORD, wintypes.DWORD)
+    kernel32.Process32FirstW.argtypes = kernel32.Process32NextW.argtypes = (wintypes.HANDLE, ctypes.POINTER(ENTRY))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    snapshot = kernel32.CreateToolhelp32Snapshot(0x2, 0)                # TH32CS_SNAPPROCESS
+    if snapshot in (None, wintypes.HANDLE(-1).value):
+        return set()
+    parents = {}
+    try:
+        entry = ENTRY()
+        entry.dwSize = ctypes.sizeof(ENTRY)
+        ok = kernel32.Process32FirstW(snapshot, ctypes.byref(entry))
+        while ok:
+            parents[entry.th32ProcessID] = entry.th32ParentProcessID
+            ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
+    finally:
+        kernel32.CloseHandle(snapshot)
+    found, frontier = set(), {root_pid}
+    while frontier:
+        frontier = {child for child, parent in parents.items() if parent in frontier and child not in found and child != root_pid}
+        found |= frontier
+    return found
+
+
+def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, windows_listeners=None, windows_descendants=None):
     """True only if EVERY TCP listener on `port` is held by process `pid` (another local process cannot win the port race and
     impersonate arti). False = someone else listens, nothing listens, or it cannot be proven. None = this platform cannot be
     checked (macOS) or the lookup failed or pid is unknown. Linux reads /proc; Windows reads the owner-pid TCP table."""
@@ -126,7 +165,12 @@ def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, 
         pids = (windows_listeners or _windows_listener_pids)(port)
         if pids is None:
             return None
-        return bool(pids) and all(p == pid for p in pids)
+        if not pids:
+            return False
+        if all(p == pid for p in pids):
+            return True
+        tree = (windows_descendants or _windows_descendants)(pid)         # a shim/wrapper we started may be the real binder
+        return all(p == pid or p in tree for p in pids)
     if not isinstance(pid, int) or not (force or sys.platform.startswith("linux")):
         return None
     inodes = set()

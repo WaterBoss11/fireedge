@@ -162,6 +162,7 @@ def main():
     cli.add_argument("--firefox", required=True)
     cli.add_argument("--xpi", required=True, help="the pinned uBO XPI (verified against distribution/pinned_extensions.json before use)")
     cli.add_argument("--wait", type=float, default=6.0)
+    cli.add_argument("--no-managed-settings", action="store_true", help="experiment: omit the managed autoUpdate=false (shows the ~8 first-start CDN requests)")
     args = cli.parse_args()
     firefox = Path(args.firefox).resolve()
     pin = ubo_pin.load_pin()
@@ -173,6 +174,8 @@ def main():
     ext_dir.mkdir(parents=True)
     (ext_dir / pin["stage_name"]).write_bytes(data)
     policy = {"policies": {"ExtensionSettings": {"*": {"installation_mode": "blocked"}, ubo_pin.UBO_ID: dict(ubo_pin.UBO_ENTRY_STAGED)}}}
+    if not args.no_managed_settings:
+        policy["policies"]["3rdparty"] = {"Extensions": {ubo_pin.UBO_ID: dict(ubo_pin.UBO_MANAGED_STORAGE)}}
     (dist / "policies.json").write_text(json.dumps(policy), encoding="utf-8")
     row(opsec.policy_findings(str(firefox), system_paths=(), allow_ubo=True) == [], "guard accepts the staged pinned uBO with --with-ubo",
         opsec.policy_findings(str(firefox), system_paths=(), allow_ubo=True))
@@ -199,7 +202,8 @@ def main():
         f"uBO {pin['version']} is installed and active from the local distribution file", addon)
     row(not any("addons.mozilla.org" in h or h.endswith("mozilla.net") for h in on["seen"]), "zero requests to addons.mozilla.org during the uBO session", sorted(set(on["seen"])))
     lists = sorted(h for h in set(on["seen"]) if h in ubo_pin.UBO_LIST_HOSTS)
-    print(f"INFO  uBO's own updater asked the proxy for {lists} (through the configured proxy; documented in docs/UBO_UPDATE_POLICY.md). All hosts: {sorted(set(on['seen']))}", flush=True)
+    print(f"INFO  all hosts the proxy was asked for during the uBO session: {sorted(set(on['seen']))}", flush=True)
+    row(args.no_managed_settings or not lists, "uBO's own list updater is silent: 0 filter-list / public-suffix hosts contacted at first start (managed autoUpdate=\"false\")", lists)
     row(CONTROL_HOST in on["http"] and not set(AD_HOSTS) & set(on["http"]), "with uBO: no HTTP request reaches the ad-network hosts (blocked in the browser), the control host loads",
         {"http_hosts": on["http"], "socks_hosts": sorted(set(on["seen"]))})
     row(set(AD_HOSTS) & set(off["http"]) and not (off["info"].get("addon")), "control: with uBO off the SAME page DOES request the ad hosts (so the block above is uBO's)",

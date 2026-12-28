@@ -54,6 +54,8 @@ def build_policy(block_about_addons: bool = False, xpi: Path = WALLET_XPI, with_
         ubo_pin.load_pin()                          # fail closed on an unpopulated pin
         settings[ubo_pin.UBO_ID] = dict(ubo_pin.UBO_ENTRY_STAGED)
     policies: dict = {"ExtensionSettings": settings}
+    if with_ubo:                                    # silences uBO's own list updater (0 third-party hosts at start; measured)
+        policies["3rdparty"] = {"Extensions": {ubo_pin.UBO_ID: dict(ubo_pin.UBO_MANAGED_STORAGE)}}
     if block_about_addons:
         policies["BlockAboutAddons"] = True            # optional: leave off while debugging an ESR build locally
     return {"policies": policies}

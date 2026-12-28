@@ -60,3 +60,13 @@ Phase 1 starts from this commit with a clean tree.
   (guard accepts/refuses, policies ACTIVE, uBO 1.78.2 active from the local file, zero AMO requests, ad hosts blocked with uBO and loaded without). The first CI attempt failed on a wrong binary name in the workflow step (fixed in the next commit).
 - Not done: the Windows workflow does not run the uBO live check yet; `check-ubo-version.yml` can only be dispatched by hand once it exists on the default branch (schedule too).
 - Next-phase entry state: clean tree at this commit; Phase 2 (profiles/ and backends/ packages) starts from here.
+
+## Phase 1b: polish, ea08f34 check, uBO managed autoUpdate
+
+- `ci-release.yml` on `ea08f34` (labs/gecko-rebuild): **failed**. linux job success; windows-2022 job FAILED (8 `test_arti_runner` tests); macos-15 cancelled; verify-provenance skipped.
+  Cause: my fail-closed Windows `listener_owned_by` required the listener to be the very pid we spawned, but the unit-test stand-in arti (and any shim/wrapper) binds from a CHILD process.
+  Fixed here (not on labs/gecko-rebuild, which the brief says to leave untouched): the owner may be the spawned process or any of its descendants (ToolHelp32 snapshot); a process outside the tree is still refused.
+  Needs confirmation on Windows CI. `windows-live-verify` and `linux-live-verify` were green on `ea08f34`; "Gecko migration (test only)" failed again (the known flaky Windows `Forwarder` test).
+- `userSettings: [["autoUpdate", "false"]]` live test: with it, first-start requests to uBO's list/PSL hosts dropped from 8 to **0** (2/2 local runs); ad fixture still blocked; no-uBO control unchanged; Services.policies ACTIVE.
+  Adopted: the guard accepts exactly that string pair (the boolean form is refused), `lockdown.render(with_ubo=True)` emits it, `ubo_live_check.py` now FAILS if any list host is contacted. Stale-list trade-off documented.
+- `docs/UBO_UPDATE_POLICY.md`: GHSA facts recorded as supplied by the owner (not independently reachable from this session); `check-ubo-version.yml` note says scheduling starts only once it is on the default branch.

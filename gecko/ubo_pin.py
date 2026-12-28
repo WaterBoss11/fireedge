@@ -80,33 +80,40 @@ def verify_xpi_bytes(data: bytes, pin: dict) -> dict:
     return manifest
 
 
-# Measured with scripts/ubo_live_check.py: a fresh uBO 1.78.2 contacts these hosts a few seconds after first start (filter-list and
-# public-suffix updater). Managed userSettings autoUpdate=false did NOT stop it, so it is NOT accepted by the guard; the traffic goes through
-# the configured proxy and is shown to the user as an amber note. Listed here so the UI/docs/tests quote one source.
+# uBO's own updater (filter lists + public-suffix list) contacts ~8 third-party hosts a few seconds after every first start. Measured with
+# scripts/ubo_live_check.py: the managed setting below stops ALL of them (0 hosts) while blocking keeps working. It must be the exact STRING pair
+# ["autoUpdate", "false"]; the boolean form is not what uBO's managed-storage reader expects, and nothing else is accepted in userSettings.
+# Trade-off: the lists stay at the bundled copy of the pinned version (stale between re-pins); see docs/UBO_UPDATE_POLICY.md.
+UBO_USER_SETTINGS = [["autoUpdate", "false"]]
+UBO_MANAGED_STORAGE = {"userSettings": UBO_USER_SETTINGS}
 UBO_LIST_HOSTS = ("ublockorigin.github.io", "ublockorigin.pages.dev", "cdn.jsdelivr.net", "raw.githubusercontent.com", "malware-filter.gitlab.io",
                   "curbengh.github.io", "pgl.yoyo.org", "publicsuffix.org", "easylist.to")
 
 
 def filter_list_findings(label: str, third_party) -> list[str]:
-    """3rdparty is accepted ONLY as {"Extensions": {UBO_ID: {"toOverwrite": {"filterLists": [stock tokens]}}}}."""
+    """3rdparty is accepted ONLY as {"Extensions": {UBO_ID: {"userSettings": [["autoUpdate","false"]]?, "toOverwrite": {"filterLists": [stock tokens]}?}}}."""
     if not isinstance(third_party, dict) or set(third_party) != {"Extensions"}:
         return [f"{label}: 3rdparty must contain only Extensions"]
     exts = third_party["Extensions"]
     if not isinstance(exts, dict) or set(exts) != {UBO_ID}:
         return [f"{label}: 3rdparty.Extensions may only configure {UBO_ID}"]
     storage = exts[UBO_ID]
-    if not isinstance(storage, dict) or set(storage) != {"toOverwrite"}:
-        return [f"{label}: uBO managed storage may only set toOverwrite"]
-    over = storage["toOverwrite"]
-    if not isinstance(over, dict) or set(over) != {"filterLists"}:
-        return [f"{label}: toOverwrite may only set filterLists (no trustedSiteDirectives, scriptlets or custom filters)"]
-    lists = over["filterLists"]
-    if not isinstance(lists, list) or not lists or any(not isinstance(t, str) for t in lists):
-        return [f"{label}: filterLists must be a non-empty list of stock tokens"]
-    unknown = [t for t in lists if t not in STOCK_FILTER_LISTS]
-    if unknown or len(set(lists)) != len(lists):
-        return [f"{label}: filterLists holds non-stock or repeated tokens {unknown[:3]}; only {list(STOCK_FILTER_LISTS)} are accepted"]
-    return []
+    if not isinstance(storage, dict) or not storage or not set(storage) <= {"toOverwrite", "userSettings"}:
+        return [f"{label}: uBO managed storage may only set userSettings autoUpdate=\"false\" and toOverwrite.filterLists"]
+    found = []
+    if "userSettings" in storage and _canon(storage["userSettings"]) != _canon(UBO_USER_SETTINGS):
+        found.append(f"{label}: userSettings must be exactly {UBO_USER_SETTINGS}")
+    if "toOverwrite" in storage:
+        over = storage["toOverwrite"]
+        if not isinstance(over, dict) or set(over) != {"filterLists"}:
+            return found + [f"{label}: toOverwrite may only set filterLists (no trustedSiteDirectives, scriptlets or custom filters)"]
+        lists = over["filterLists"]
+        if not isinstance(lists, list) or not lists or any(not isinstance(t, str) for t in lists):
+            return found + [f"{label}: filterLists must be a non-empty list of stock tokens"]
+        unknown = [t for t in lists if t not in STOCK_FILTER_LISTS]
+        if unknown or len(set(lists)) != len(lists):
+            found.append(f"{label}: filterLists holds non-stock or repeated tokens {unknown[:3]}; only {list(STOCK_FILTER_LISTS)} are accepted")
+    return found
 
 
 def _canon(value) -> str:

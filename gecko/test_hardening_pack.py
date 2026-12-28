@@ -380,6 +380,13 @@ class WindowsHardening(unittest.TestCase):
         self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: set()), False, "nothing listens")
         self.assertIsNone(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: None), "lookup failed")
         self.assertIsNone(ar.listener_owned_by("x", 9050, windows_listeners=lambda p: {7}))
+        tree = lambda pid: {8, 9}                          # 7 started a wrapper (8) that started the real binder (9)
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {9}, windows_descendants=tree), True, "a child we started owns it")
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {7, 8}, windows_descendants=tree), True)
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {10}, windows_descendants=tree), False, "a process outside the tree")
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {9, 10}, windows_descendants=tree), False, "one foreign co-owner is enough")
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {9}, windows_descendants=lambda pid: set()), False)
+        self.assertEqual(ar._windows_descendants(1), set(), "non-Windows: no tree")
 
     def test_wait_ready_fails_closed_when_the_owner_is_unknown_or_foreign(self):
         import arti_runner as ar

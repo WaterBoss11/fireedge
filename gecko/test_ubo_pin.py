@@ -163,6 +163,8 @@ class PolicyGuard(unittest.TestCase):
         self.assertTrue(findings(doc(third=stock), allow=False))
         self.assertEqual(findings(doc(third=stock)), [])
         self.assertEqual(findings(doc(third=third(["easylist", "easyprivacy"]))), [])
+        self.assertEqual(findings(doc(third={"Extensions": {UBO: dict(ubo_pin.UBO_MANAGED_STORAGE)}})), [], "the managed autoUpdate=\"false\" alone")
+        self.assertEqual(findings(doc(third=third(["easylist"], userSettings=[["autoUpdate", "false"]]))), [])
         for name, bad in {
             "unknown token": third(["easylist", "my-custom-list"]),
             "url token": third(["https://evil.example/filters.txt"]),
@@ -172,7 +174,11 @@ class PolicyGuard(unittest.TestCase):
             "non-string token": third(["easylist", 3]),
             "trustedSiteDirectives": {"Extensions": {UBO: {"toOverwrite": {"filterLists": ["easylist"], "trustedSiteDirectives": ["evil.example"]}}}},
             "custom filters": {"Extensions": {UBO: {"toOverwrite": {"filters": ["||x^$script"]}}}},
-            "userSettings": third(["easylist"], userSettings=[["autoUpdate", False]]),
+            "userSettings boolean": third(["easylist"], userSettings=[["autoUpdate", False]]),
+            "userSettings true": third(["easylist"], userSettings=[["autoUpdate", "true"]]),
+            "userSettings other key": third(["easylist"], userSettings=[["externalLists", "https://evil.example/l.txt"]]),
+            "userSettings extra pair": third(["easylist"], userSettings=[["autoUpdate", "false"], ["suspendUntilListsAreLoaded", "false"]]),
+            "userSettings dict": third(["easylist"], userSettings={"autoUpdate": "false"}),
             "advancedSettings": third(["easylist"], advancedSettings=[["x", 1]]),
             "externalLists": third(["easylist"], externalLists="https://evil.example/l.txt"),
             "second extension id": {"Extensions": {UBO: {"toOverwrite": {"filterLists": ["easylist"]}}, "evil@x.invalid": {"a": 1}}},
@@ -281,6 +287,7 @@ class LauncherWiring(unittest.TestCase):
     def test_installer_policy_with_ubo_passes_the_guard_only_with_the_opt_in(self):
         built = json.loads(lockdown.render(with_ubo=True))["policies"]
         self.assertEqual(built["ExtensionSettings"][UBO], ubo_pin.UBO_ENTRY_STAGED)
+        self.assertEqual(built["3rdparty"], {"Extensions": {UBO: ubo_pin.UBO_MANAGED_STORAGE}})
         self.assertEqual(findings(built), [])
         self.assertTrue(findings(built, allow=False))
         self.assertNotIn(UBO, json.loads(lockdown.render())["policies"]["ExtensionSettings"])      # the default and Wallet Vault policy never carry uBO
