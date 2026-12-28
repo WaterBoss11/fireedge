@@ -5,10 +5,14 @@ on:
   workflow_dispatch:
     inputs:
       run_arti_smoke:
-        description: 'Also build Arti with cargo and smoke-test the OPSEC launcher (slow on a cold cache)'
+        description: "Build Arti and run the real OPSEC exit-71 smoke test"
         type: boolean
-        required: false
         default: false
+  push:
+    branches:
+      - labs/gecko-rebuild
+    paths:
+      - .github/workflows/linux-live-verify.yml
 permissions:
   contents: read
 concurrency:
