@@ -148,7 +148,12 @@ def run_session(firefox, proxy_port, with_ubo, wait):
         if with_ubo and info.get("addon"):
             time.sleep(wait)                                    # let uBO load its bundled filter lists before the page is requested
         b.m.call("Marionette:SetContext", {"value": "content"})
-        b.m.call("WebDriver:Navigate", {"url": f"http://{PAGE_HOST}/page"})
+        try:
+            b.m.call("WebDriver:Navigate", {"url": f"http://{PAGE_HOST}/page"})
+        except (OSError, TimeoutError) as e:
+            # With no blocker the page keeps loading ad resources and a slow runner can outlast Marionette's wait. The rows below judge the requests the
+            # proxy and fixture actually saw, not whether the load event fired, so a stalled navigation is recorded and the observation window still runs.
+            info["navigate_error"] = f"{type(e).__name__}: {e}"
         time.sleep(4)
     finally:
         if b:
@@ -191,6 +196,8 @@ def main():
         hits.clear()
         # with uBO off the staged file must not install either: the pref set (not the file) decides, which is the Wallet Vault case
         info = run_session(firefox, proxy.port, with_ubo, args.wait)
+        if info.get("navigate_error"):
+            print(f"INFO  {label}: navigation did not finish ({info['navigate_error']}); judging by the observed requests", flush=True)
         proxy.stop = True
         results[label] = {"info": info, "seen": list(proxy.seen), "hits": list(hits), "http": sorted({h for h, _ in hits})}
         print(f"INFO  {label}: proxy saw {sorted(set(proxy.seen))}; policies={info.get('status')} addon={info.get('addon')} webext={info.get('policy')}", flush=True)

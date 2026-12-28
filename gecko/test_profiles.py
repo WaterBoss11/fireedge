@@ -158,7 +158,7 @@ class Crud(Base):
         self.assertEqual(profiles.app_data_dir({"FOXEDGE_DATA_DIR": "/x"}, "linux"), Path("/x"))
         self.assertEqual(profiles.app_data_dir({"LOCALAPPDATA": "C:\\L"}, "win32"), Path("C:\\L") / "FoxEdge")
         self.assertEqual(profiles.app_data_dir({"XDG_DATA_HOME": "/d"}, "linux"), Path("/d") / "foxedge")
-        self.assertTrue(str(profiles.app_data_dir({}, "darwin")).endswith("Application Support/FoxEdge"))
+        self.assertTrue(profiles.app_data_dir({}, "darwin").as_posix().endswith("Application Support/FoxEdge"))
 
 
 class Sessions(Base):

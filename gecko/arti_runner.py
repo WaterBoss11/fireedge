@@ -193,7 +193,10 @@ def _windows_descendants(root_pid: int) -> set:
             ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
-    return descendants_from_table(root_pid, {pid: (ppid, _windows_creation_time(pid)) for pid, ppid in parents.items()})
+    # Cheap pass first (parent links only), then read creation times for just that candidate subtree: opening every process on a busy
+    # runner costs seconds, and the ordering check only ever concerns processes that already claim to descend from `root_pid`.
+    candidates = descendants_from_table(root_pid, {pid: (ppid, 0) for pid, ppid in parents.items()}) | {root_pid}
+    return descendants_from_table(root_pid, {pid: (parents[pid], _windows_creation_time(pid)) for pid in candidates if pid in parents})
 
 
 def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, windows_listeners=None, windows_descendants=None):
