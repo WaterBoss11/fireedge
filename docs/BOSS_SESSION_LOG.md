@@ -85,3 +85,12 @@ Phase 1 starts from this commit with a clean tree.
   Chrome/Edge policy names were not validated against a running browser; the output says so.
 - Not done: the Python profile engine is not yet wired into `opsec_launcher.py` (`--profile ID`); the launcher still takes flags. Windows `proc.probe` (GetProcessTimes) and the Windows junction path of `wipe` are untested on Windows (CI only runs the POSIX paths).
 - Gates: `python3 -B -m unittest discover -s gecko` -> 472 tests OK (7 skipped).
+
+## Phase 3: Wallet v2 (testnet architecture)
+
+- Files: `wallet-v2/` (`chains.json`, `packages/core/src/{constants,redact,chains,vault,intent,bridge,index}.mjs`, `adapters/{btc,evm,sol,xmr,util}.mjs`, `packages/signer/src/index.mjs`, 35 tests), `docs/WALLET_SECURITY_ROADMAP.md` (gap matrix first), `.github/workflows/wallet-v2-ci.yml`.
+- Dependencies (exact pins, lockfile, `--ignore-scripts`): `@noble/hashes 2.5.1`, `@noble/curves 2.5.2`, `@scure/base 2.5.1`, `@scure/bip39 2.5.0`, `@scure/bip32 2.5.0`. No other runtime dependency. Vault KDF is Argon2id (noble, pure JS).
+- Verified vectors: BIP-84 testnet `tb1q6rz28mc…` and BIP-44 ETH `0x9858EfFD…` and SLIP-0010 SOL `HAgk14Jp…` for the standard all-"abandon" test phrase (public test vector, not a wallet); EIP-55 vectors; BIP-173/350 testnet addresses; SLIP-0010 test vector 1; RLP vectors. Monero stagenet addresses in tests are synthetic (valid checksum, no real keys).
+- Locks: `MAINNET_BROADCAST_ENABLED`, `BROADCAST_ENABLED`, `SIGNING_ENABLED` all false; the signer re-asserts at load; tests prove assignment throws, bridge messages (incl. `__proto__`) cannot change them, no mainnet network is registered, and a source scan bans storage/network/eval/console/`.sign(`.
+- Not done (honest): no UI yet (built with the Phase 4 tokens), vault not wired to disk or any UI, no Solana/XMR builders, no signing/broadcast, no hardware transport, no audit.
+- Gates: `npm test` in `wallet-v2` 35/35; root `npm run check` unchanged; XPI sha256 `255b3e90…60e1d`; `v1.4.2` = `fe435489…`.

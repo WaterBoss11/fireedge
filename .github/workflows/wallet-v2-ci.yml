@@ -1,0 +1,23 @@
+name: "[NEW DRAFT] Wallet v2 tests (testnet architecture, no signing)"
+on:
+  push:
+    paths: ["wallet-v2/**", ".github/workflows/wallet-v2-ci.yml"]
+  pull_request:
+    paths: ["wallet-v2/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install pinned dependencies (no lifecycle scripts)
+        working-directory: wallet-v2
+        run: npm ci --ignore-scripts --no-fund --no-audit
+      - name: Test
+        working-directory: wallet-v2
+        run: npm test

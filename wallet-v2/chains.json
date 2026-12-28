@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "note": "Honest registry. Tier 1 = testnet architecture only: address validation, derivation and unsigned builders, no signing, no broadcast. Tier 2 = metadata only (PLANNED): the UI must render no balance and no send control for it. No mainnet network is registered anywhere.",
+  "chains": [
+    {
+      "id": "btc", "name": "Bitcoin", "tier": 1, "status": "TESTNET-OFFLINE", "asset": "tBTC", "decimals": 8,
+      "networks": [
+        { "id": "testnet4", "label": "Bitcoin Testnet4", "testnet": true, "bech32Hrp": "tb", "p2pkhVersion": 111, "p2shVersion": 196, "slip44": 1 },
+        { "id": "signet", "label": "Bitcoin Signet", "testnet": true, "bech32Hrp": "tb", "p2pkhVersion": 111, "p2shVersion": 196, "slip44": 1 }
+      ],
+      "derivation": "BIP-39 seed, BIP-84 m/84'/1'/0'/0/i (P2WPKH)",
+      "capabilities": { "validate": true, "derive": true, "buildUnsigned": true, "sign": false, "broadcast": false }
+    },
+    {
+      "id": "evm", "name": "Ethereum / EVM", "tier": 1, "status": "TESTNET-OFFLINE", "asset": "ETH", "decimals": 18,
+      "networks": [
+        { "id": "sepolia", "label": "Ethereum Sepolia", "testnet": true, "chainId": 11155111 },
+        { "id": "base-sepolia", "label": "Base Sepolia", "testnet": true, "chainId": 84532 }
+      ],
+      "derivation": "BIP-39 seed, BIP-44 m/44'/60'/0'/0/i, EIP-55 addresses",
+      "capabilities": { "validate": true, "derive": true, "buildUnsigned": true, "sign": false, "broadcast": false }
+    },
+    {
+      "id": "sol", "name": "Solana", "tier": 1, "status": "TESTNET-OFFLINE", "asset": "SOL", "decimals": 9,
+      "networks": [ { "id": "devnet", "label": "Solana Devnet", "testnet": true } ],
+      "derivation": "BIP-39 seed, SLIP-0010 ed25519 m/44'/501'/0'/0' (hardened only)",
+      "capabilities": { "validate": true, "derive": true, "buildUnsigned": false, "parseMessage": true, "sign": false, "broadcast": false }
+    },
+    {
+      "id": "xmr", "name": "Monero", "tier": 1, "status": "STAGENET-SPEC", "asset": "XMR", "decimals": 12,
+      "networks": [ { "id": "stagenet", "label": "Monero Stagenet", "testnet": true, "standardPrefix": 24, "integratedPrefix": 25, "subaddressPrefix": 36 } ],
+      "derivation": "NOT implemented: keys stay in a Monero wallet you control (monero-wallet-rpc / official wallet); FoxEdge only validates addresses and defines the RPC contract",
+      "capabilities": { "validate": true, "derive": false, "buildUnsigned": false, "rpcContract": true, "sign": false, "broadcast": false }
+    },
+    { "id": "ltc", "name": "Litecoin", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} },
+    { "id": "doge", "name": "Dogecoin", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} },
+    { "id": "xrp", "name": "XRP Ledger", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} },
+    { "id": "ada", "name": "Cardano", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} },
+    { "id": "trx", "name": "TRON", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} },
+    { "id": "ton", "name": "TON", "tier": 2, "status": "PLANNED", "networks": [], "capabilities": {} }
+  ]
+}

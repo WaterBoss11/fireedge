@@ -1,0 +1,20 @@
+{
+  "name": "foxedge-wallet-v2",
+  "private": true,
+  "version": "0.0.1",
+  "description": "[NEW DRAFT] FoxEdge Wallet v2: testnet-only architecture. Never signs or broadcasts in this build.",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test packages/*/test/*.test.mjs"
+  },
+  "dependencies": {
+    "@noble/curves": "2.5.2",
+    "@noble/hashes": "2.5.1",
+    "@scure/base": "2.5.1",
+    "@scure/bip32": "2.5.0",
+    "@scure/bip39": "2.5.0"
+  }
+}
