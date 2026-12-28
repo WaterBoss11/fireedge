@@ -17,9 +17,10 @@ if __name__ == '__main__':
         run(NPM, 'ci', '--prefix', directory, '--ignore-scripts', '--no-fund', '--no-audit')
     run(NPM, 'run', 'check')
     run('node', 'labs/wallet/test.mjs', 'dist/wallet')
+    # The gecko tests read dist/FireEdge-Wallet-Review.xpi, which is not tracked in git, so build it first (a fresh checkout has none).
+    run(sys.executable, '-B', 'scripts/test_bundle_wallet.py')
+    run(sys.executable, '-B', 'scripts/bundle_wallet.py')
     run('node', 'gecko/test-payment.mjs')
     run('node', 'gecko/test-ledger.mjs')
     run('node', '--test', 'tests/newtab.test.cjs')
     run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'gecko', '-v')
-    run(sys.executable, '-B', 'scripts/test_bundle_wallet.py')
-    run(sys.executable, '-B', 'scripts/bundle_wallet.py')
