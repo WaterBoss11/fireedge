@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { inspect } from 'node:util';
 import * as core from '../src/index.mjs';
 import * as constants from '../src/constants.mjs';
@@ -78,9 +79,9 @@ test('secrets: errors and logs from vault failures never contain the password or
   for (const m of messages) { assert.equal(m.includes('Tr0ub4dor'), false); assert.equal(m.includes('abandon'), false); assert.equal(m.includes(PW), false); }
 });
 test('secrets: no source file touches storage, network, eval or signing primitives', () => {
-  const root = new URL('../../', import.meta.url).pathname;
+  const root = fileURLToPath(new URL('../../', import.meta.url));
   const files = [];
-  const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (n === 'node_modules') continue; statSync(p).isDirectory() ? walk(p) : p.endsWith('.mjs') && !p.includes('/test/') && files.push(p); } };
+  const walk = (d) => { for (const n of readdirSync(d)) { const p = join(d, n); if (n === 'node_modules') continue; statSync(p).isDirectory() ? walk(p) : p.endsWith('.mjs') && !p.replaceAll('\\', '/').includes('/test/') && files.push(p); } };
   walk(root); assert.ok(files.length >= 10);
   const banned = [/\blocalStorage\b/, /\bsessionStorage\b/, /\bindexedDB\b/, /\bfetch\s*\(/, /XMLHttpRequest/, /\bWebSocket\b/, /\beval\s*\(/, /new Function\b/, /\bnode:(?:http|https|net|child_process|fs\/promises)\b/, /document\.cookie/, /\.sign\s*\(/, /\bsignAsync\b/, /\bsendRawTransaction\b/, /\beth_send/, /\bconsole\.(?:log|debug|info|warn|error)/];
   for (const f of files) {
