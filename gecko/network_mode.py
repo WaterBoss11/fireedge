@@ -171,6 +171,8 @@ class LocalForwarder:
 
     def start(self) -> "LocalForwarder":
         server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):          # Windows: no other process may share this port, even with SO_REUSEADDR
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         server.bind(("127.0.0.1", 0))               # loopback only, ephemeral port
         server.listen(64)
         server.settimeout(0.2)              # accept() wakes often: closing a listener another thread is blocked in does not free the port
@@ -689,7 +691,11 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             spec = parse_proxy(uri)
             if tz is not None:
                 import tzmap
-                zone = tzmap.resolve(tz, opsec_ui_is_windows())          # ValueError -> "Refusing to start" (exit 2) before anything runs
+                try:
+                    zone = tzmap.resolve(tz, opsec_ui_is_windows())
+                except ValueError as error:                              # bad zone, or one Windows cannot honour: nothing is started
+                    print(f"Refusing to start: {error}", file=sys.stderr)
+                    return 2
                 note = tzmap.windows_caveat(tz) if opsec_ui_is_windows() else None
                 print(f"Session timezone {tz} (TZ={zone}); Fingerprinting Protection replaces full resistFingerprinting for this session.",
                       file=sys.stderr)

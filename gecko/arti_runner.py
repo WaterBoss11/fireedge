@@ -71,10 +71,62 @@ def toml_string(value) -> str:
     return json.dumps(text)
 
 
-def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False):
-    """Linux: True only if EVERY TCP listener on `port` is a socket held by process `pid` (another local user cannot win the
-    port race and impersonate arti). False = someone else listens, or it cannot be proven. None = this platform cannot be
-    checked (macOS, Windows) or pid is unknown."""
+def _parse_tcp_rows(raw: bytes, port: int, v6: bool) -> set:
+    """Owning pids of the listeners on `port` in a GetExtendedTcpTable(TCP_TABLE_OWNER_PID_LISTENER) buffer. Rows are not filtered
+    by dwState (some Windows builds report 0 / odd states in this table); the table is already listeners only."""
+    import struct
+    size, port_at, pid_at = (56, 20, 52) if v6 else (24, 8, 20)
+    pids = set()
+    if len(raw) < 4:
+        return pids
+    (count,) = struct.unpack_from("<I", raw, 0)
+    for i in range(count):
+        base = 4 + i * size
+        if base + size > len(raw):
+            break
+        (raw_port,) = struct.unpack_from("<I", raw, base + port_at)
+        if socket.ntohs(raw_port & 0xFFFF) == port:
+            (pid,) = struct.unpack_from("<I", raw, base + pid_at)
+            pids.add(pid)
+    return pids
+
+
+def _windows_listener_pids(port: int):
+    """Set of pids listening on TCP `port` (IPv4 127.0.0.1 / 0.0.0.0 and IPv6 ::1 / ::), or None if the table cannot be read."""
+    import ctypes
+    try:
+        api = ctypes.WinDLL("iphlpapi", use_last_error=True)
+    except (OSError, AttributeError):
+        return None
+    pids = set()
+    for family, v6 in ((socket.AF_INET, False), (socket.AF_INET6, True)):
+        size = ctypes.c_ulong(0)
+        raw = None
+        for _ in range(6):
+            buf = ctypes.create_string_buffer(size.value) if size.value else None
+            result = api.GetExtendedTcpTable(buf, ctypes.byref(size), 0, int(family), 3, 0)      # 3 = TCP_TABLE_OWNER_PID_LISTENER
+            if result == 0:
+                raw = buf.raw if buf is not None else b""
+                break
+            if result != 122:                                  # ERROR_INSUFFICIENT_BUFFER: retry with the size it asked for
+                return None
+        if raw is None:
+            return None
+        pids |= _parse_tcp_rows(raw, port, v6)
+    return pids
+
+
+def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, windows_listeners=None):
+    """True only if EVERY TCP listener on `port` is held by process `pid` (another local process cannot win the port race and
+    impersonate arti). False = someone else listens, nothing listens, or it cannot be proven. None = this platform cannot be
+    checked (macOS) or the lookup failed or pid is unknown. Linux reads /proc; Windows reads the owner-pid TCP table."""
+    if windows_listeners is not None or sys.platform == "win32":
+        if not isinstance(pid, int):
+            return None
+        pids = (windows_listeners or _windows_listener_pids)(port)
+        if pids is None:
+            return None
+        return bool(pids) and all(p == pid for p in pids)
     if not isinstance(pid, int) or not (force or sys.platform.startswith("linux")):
         return None
     inodes = set()
@@ -196,8 +248,11 @@ class Arti:
             if time.monotonic() > deadline:
                 raise ArtiFailed(f"arti was not ready on 127.0.0.1:{self.port} within {timeout:.0f}s. {self.log_tail()}")
             time.sleep(interval)
-        if listener_owned_by(getattr(self.child, "pid", None), self.port) is False:
-            raise ArtiFailed(f"something other than this arti process is listening on 127.0.0.1:{self.port}; refusing to use it")
+        owner = listener_owned_by(getattr(self.child, "pid", None), self.port)
+        checkable = sys.platform == "win32" or sys.platform.startswith("linux")         # macOS has no lookup yet (documented)
+        if owner is False or (owner is None and checkable):
+            raise ArtiFailed(f"cannot prove that the arti process we started owns 127.0.0.1:{self.port} (owner lookup: {owner}); "
+                             "something else may be listening; refusing to use it (fail closed).")
         exposed = listens_beyond_loopback(self.port, self.addresses())
         if exposed:
             raise ArtiFailed(f"arti is reachable on non-loopback address(es) {exposed}; refusing to use it")

@@ -404,14 +404,16 @@ TZ_PREFS = {
     "privacy.fingerprintingProtection.pbmode": True,
     "privacy.fingerprintingProtection.overrides": "+AllTargets,-JSDateTimeUTC",
 }
-STRIP_ENV_EXACT = frozenset({"TZ", "SSLKEYLOGFILE", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FOXEDGE_PROXY_URI", "MOZ_LOG", "MOZ_LOG_FILE"})
+# The *_PROXY variables are dropped too: Firefox's proxy comes from the pinned network.proxy.* prefs, never from the parent environment.
+STRIP_ENV_EXACT = frozenset({"TZ", "SSLKEYLOGFILE", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FOXEDGE_PROXY_URI", "MOZ_LOG", "MOZ_LOG_FILE",
+                             "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SOCKS_PROXY", "SOCKS5_PROXY"})
 STRIP_ENV_PREFIXES = ("XRE_", "NSPR_LOG", "FOXEDGE_")
 
 
 def firefox_environment(environ) -> dict:
     """The parent's environment minus what would write secrets to disk or redirect the profile: TLS key logs, Gecko/NSPR logs,
     XRE_* profile overrides, preload hooks, and any FoxEdge variable (a proxy login must never reach Firefox)."""
-    return {k: v for k, v in environ.items() if k not in STRIP_ENV_EXACT and not k.startswith(STRIP_ENV_PREFIXES)}
+    return {k: v for k, v in environ.items() if k.upper() not in STRIP_ENV_EXACT and not k.upper().startswith(STRIP_ENV_PREFIXES)}
 
 
 def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None, tz_env: str | None = None) -> int:
@@ -801,7 +803,7 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
             "toolkit.telemetry.unified": False, "beacon.enabled": False, "browser.send_pings": False}
     weak = [k for k, v in must.items() if final.get(k) != v or type(final.get(k)) is not type(v)]
     row(not weak, "no extension, Safe Browsing or reputation lookup can run through prefs", ", ".join(weak))
-    shipped = json.loads((HERE / "policies.json").read_text())["policies"]
+    shipped = json.loads((HERE / "policies.json").read_text(encoding="utf-8"))["policies"]
     pushed = sorted(set(shipped.get("ExtensionSettings", {})) | (set(shipped) & {"Extensions", "3rdparty"}))
     row(not pushed, "gecko/policies.json installs no extension install-wide", ", ".join(pushed))
     daily = set(daily_profile.EXTENSIONS)
@@ -945,6 +947,7 @@ def live_preflight(firefox: str, timeout: float = PREFLIGHT_TIMEOUT, popen=subpr
     try:
         env = {k: v for k, v in os.environ.items() if not k.startswith("FOXEDGE_")}
         env["TMPDIR"] = env["TEMP"] = env["TMP"] = str(scratch)
+        env["PYTHONIOENCODING"] = "utf-8"                    # the checker prints non-ASCII; never depend on the Windows locale code page
         out = scratch / "out.txt"
         with open(out, "wb") as stream:
             posix = os.name == "posix"

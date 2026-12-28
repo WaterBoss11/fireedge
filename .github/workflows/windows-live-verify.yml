@@ -47,7 +47,7 @@ jobs:
       - name: Windows live QA (read-only; arti is not compiled here, so live Arti is reported SKIP)
         run: |
           New-Item -ItemType Directory -Force "$env:QA\logs" | Out-Null
-          python -B scripts/windows_live_qa.py --firefox "$env:ESR_DIR\firefox.exe" --qa "$env:QA" 2>&1 | Tee-Object -FilePath "$env:QA\logs\windows-live-qa.log"
+          python -B scripts/windows_live_qa.py --firefox "$env:ESR_DIR\firefox.exe" --qa "$env:QA" --esr-setup "$env:QA\Firefox-ESR-Setup.exe" 2>&1 | Tee-Object -FilePath "$env:QA\logs\windows-live-qa.log"
           $code = $LASTEXITCODE
           '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
           Get-Content "$env:QA\logs\windows-live-qa.log" | Select-String -Pattern '^(PASS|FAIL|WARN|SKIP|INFO) ' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY

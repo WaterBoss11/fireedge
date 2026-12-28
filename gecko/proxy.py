@@ -306,6 +306,11 @@ def main(argv=None) -> int:
     chk = sub.add_parser("audit", help="check a prefs.js, user.js or .cfg from a closed profile")
     chk.add_argument("files", type=Path, nargs="+", help="every prefs.js / user.js / .cfg that Firefox reads")
     args = cli.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):                 # the header text has non-ASCII; never depend on the Windows locale code page
+        try:
+            stream.reconfigure(encoding="utf-8")
+        except (AttributeError, ValueError):
+            pass
     try:
         if args.command == "generate":
             sys.stdout.write(render(proxy_prefs(args.kind, args.host, args.port), args.format))

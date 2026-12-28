@@ -216,8 +216,10 @@ class Lockdown(IsolationBase):
 class Timezone(IsolationBase):
     def test_iana_to_posix_on_windows_and_iana_kept_elsewhere(self):
         for iana, posix in (("America/Los_Angeles", "PST8PDT"), ("America/New_York", "EST5EDT"), ("America/Chicago", "CST6CDT"),
-                            ("America/Denver", "MST7MDT"), ("Europe/London", "GMT0BST"), ("Asia/Tokyo", "JST-9"), ("Asia/Kolkata", "IST-5:30")):
+                            ("America/Denver", "MST7MDT")):
             self.assertEqual(tzmap.resolve(iana, windows=True), posix, iana)
+            self.assertEqual(tzmap.resolve(iana, windows=False, zone_exists=lambda n: True), iana)
+        for iana in ("Europe/London", "Asia/Tokyo", "Asia/Kolkata", "Australia/Sydney"):           # kept on Linux/macOS
             self.assertEqual(tzmap.resolve(iana, windows=False, zone_exists=lambda n: True), iana)
         self.assertEqual(tzmap.resolve("EST5EDT", windows=True), "EST5EDT", "a POSIX string passes through")
         self.assertEqual(tzmap.resolve("PST8PDT,M3.2.0,M11.1.0", windows=False), "PST8PDT,M3.2.0,M11.1.0")
@@ -226,6 +228,39 @@ class Timezone(IsolationBase):
                 tzmap.resolve(bad, windows=False, zone_exists=lambda n: False)
         with self.assertRaises(ValueError):
             tzmap.resolve("Antarctica/Troll", windows=True)
+
+    def test_windows_refuses_every_zone_the_c_runtime_cannot_honour(self):
+        import re
+        for iana, posix in tzmap.POSIX.items():
+            if posix in tzmap.WINDOWS_SUPPORTED:
+                self.assertEqual(tzmap.resolve(iana, windows=True), posix, iana)
+                self.assertRegex(posix, r"^[A-Z]{3}\d[A-Z]{3}$", "supported = 3-letter std + offset + 3-letter US-rules DST")
+            else:
+                with self.assertRaises(ValueError, msg=f"{iana} {posix}") as caught:
+                    tzmap.resolve(iana, windows=True)
+                self.assertIn("not supported on Windows", str(caught.exception))
+        refused = {z for z, v in tzmap.POSIX.items() if v not in tzmap.WINDOWS_SUPPORTED}
+        for zone in ("America/Anchorage", "Australia/Perth", "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Pacific/Auckland",
+                     "Africa/Johannesburg", "Europe/London", "Europe/Paris", "Asia/Tokyo"):
+            self.assertIn(zone, refused)
+        four_letter = {z for z, v in tzmap.POSIX.items() if re.match(r"^[A-Za-z]{4,}", v)}
+        self.assertTrue(four_letter <= refused, "every 4+ letter abbreviation is refused on Windows")
+        for raw in ("AEST-10AEDT", "GMT0BST", "CET-1CEST", "JST-9", "EST5EDT,M3.2.0,M11.1.0", "UTC0"):
+            with self.assertRaises(ValueError, msg=raw):
+                tzmap.resolve(raw, windows=True)
+        self.assertEqual(tzmap.resolve("EST5EDT", windows=True), "EST5EDT")
+        self.assertEqual(tzmap.resolve("AEST-10AEDT", windows=False), "AEST-10AEDT", "other platforms are unchanged")
+
+    def test_cli_exits_nonzero_for_an_unsupported_windows_zone(self):
+        args = parse(["--network", "proxy", "--proxy-uri", "socks5://127.0.0.1:9"])
+        args.tz = "Australia/Sydney"
+        args.firefox = str(self.fake)
+        with mock.patch.object(nm, "opsec_ui_is_windows", lambda: True), mock.patch.object(opsec_ui, "is_windows", lambda: True), \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = nm.run(args, environ={"CI": "true"})
+        self.assertEqual(code, 2)
+        self.assertIn("not supported on Windows", err.getvalue())
+        self.assertFalse(self.log.exists(), "Firefox must not start")
 
     def test_every_mapped_value_is_a_valid_posix_string_and_us_zones_have_no_caveat(self):
         for iana, posix in tzmap.POSIX.items():
@@ -318,6 +353,71 @@ class Timezone(IsolationBase):
 
 
 # ---------------------------------------------------------------- 3. autofill / clipboard / SOCKS5 DNS pins
+class WindowsHardening(unittest.TestCase):
+    def test_proxy_environment_variables_never_reach_firefox(self):
+        env = {"HTTP_PROXY": "http://x:1", "http_proxy": "http://x:1", "HTTPS_PROXY": "h", "https_proxy": "h", "ALL_PROXY": "s", "all_proxy": "s",
+               "NO_PROXY": "*", "no_proxy": "*", "SOCKS_PROXY": "s", "TZ": "UTC", "PATH": "/bin", "HOME": "/h", "Foxedge_x": "1"}
+        kept = opsec.firefox_environment(env)
+        self.assertEqual(kept, {"PATH": "/bin", "HOME": "/h"})
+
+    def test_listener_owner_lookup_windows_table_parse_and_decision(self):
+        import struct, socket
+        import arti_runner as ar
+        def v4(port, pid):
+            return struct.pack("<6I", 2, 0x0100007F, socket.htons(port), 0, 0, pid)
+        def v6(port, pid):
+            return b"\0" * 15 + b"\1" + struct.pack("<II", 0, socket.htons(port)) + b"\0" * 16 + struct.pack("<IIII", 0, 0, 0, pid)
+        raw4 = struct.pack("<I", 3) + v4(9050, 11) + v4(80, 22) + v4(9050, 33)
+        self.assertEqual(ar._parse_tcp_rows(raw4, 9050, False), {11, 33})
+        raw6 = struct.pack("<I", 2) + v6(9050, 44) + v6(1, 55)
+        self.assertEqual(len(v6(1, 1)), 56)
+        self.assertEqual(ar._parse_tcp_rows(raw6, 9050, True), {44})
+        self.assertEqual(ar._parse_tcp_rows(b"", 9050, False), set())
+        self.assertEqual(ar._parse_tcp_rows(struct.pack("<I", 99) + v4(9050, 1), 9050, False), {1}, "a short buffer never over-reads")
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {7}), True)
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {7, 8}), False, "a second owner on the port")
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: {8}), False)
+        self.assertIs(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: set()), False, "nothing listens")
+        self.assertIsNone(ar.listener_owned_by(7, 9050, windows_listeners=lambda p: None), "lookup failed")
+        self.assertIsNone(ar.listener_owned_by("x", 9050, windows_listeners=lambda p: {7}))
+
+    def test_wait_ready_fails_closed_when_the_owner_is_unknown_or_foreign(self):
+        import arti_runner as ar
+        class Child:
+            pid = 4242
+            returncode = None
+            def poll(self): return None
+        for owner in (None, False):
+            arti = ar.Arti("arti", port=9, popen=lambda *a, **k: Child(), addresses=lambda: [])
+            arti.child = Child()
+            with mock.patch.object(ar, "socks5_greeting", return_value=True), mock.patch.object(ar, "listener_owned_by", return_value=owner), \
+                    mock.patch.object(ar.sys, "platform", "win32"):
+                with self.assertRaises(ar.ArtiFailed) as caught:
+                    arti.wait_ready(timeout=1)
+            self.assertIn("refusing to use it", str(caught.exception))
+        arti = ar.Arti("arti", port=9, popen=lambda *a, **k: Child(), addresses=lambda: [])
+        arti.child = Child()
+        with mock.patch.object(ar, "socks5_greeting", return_value=True), mock.patch.object(ar, "listener_owned_by", return_value=True):
+            arti.wait_ready(timeout=1)                       # the owning process: accepted
+
+    def test_forwarder_listener_sets_exclusive_addr_use_where_the_platform_has_it(self):
+        import socket
+        calls = []
+        class FakeSocket:
+            def __init__(self, *a, **k): pass
+            def setsockopt(self, *a): calls.append(a)
+            def bind(self, a): pass
+            def listen(self, n): pass
+            def settimeout(self, t): pass
+            def getsockname(self): return ("127.0.0.1", 5)
+            def close(self): pass
+            def accept(self): raise socket.timeout
+        with mock.patch.object(socket, "SO_EXCLUSIVEADDRUSE", 4294967291, create=True), mock.patch.object(nm.socket, "socket", FakeSocket):
+            fwd = nm.LocalForwarder(nm.parse_proxy("socks5://127.0.0.1:9")).start()
+            fwd.close()
+        self.assertIn((socket.SOL_SOCKET, 4294967291, 1), calls)
+
+
 class Pins(unittest.TestCase):
     WANT = {
         "signon.rememberSignons": False, "browser.formfill.enable": False,

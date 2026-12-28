@@ -34,6 +34,12 @@ WINDOWS_DST_CAVEAT = frozenset(z for z, v in POSIX.items()
                                if re.search(r"[A-Z]{3,5}$", v) and not v.endswith(("PDT", "MDT", "CDT", "EDT", "ADT", "AKDT"))
                                and not z.startswith(("America/", "Pacific/Honolulu")))
 
+# What the Microsoft C runtime (_tzset) actually honours, VERIFIED live on Windows Server 2025 in both seasons (windows-live-verify.yml):
+# a 3-letter standard name, an offset, and a 3-letter US-rules DST name. Anything else (4-letter names such as AEST/AKST/NZST/SAST/AWST,
+# non-US DST such as GMT0BST / CET-1CEST, "rule" suffixes, fixed-offset strings not yet proven) silently falls back to UTC, so on Windows
+# those are REFUSED instead of starting a session whose clock is wrong. Fixed-offset zones can be added here once CI proves them.
+WINDOWS_SUPPORTED = frozenset({"PST8PDT", "MST7MDT", "CST6CDT", "EST5EDT"})
+
 _IANA = re.compile(r"^[A-Za-z][A-Za-z0-9_+\-]*(?:/[A-Za-z0-9_+\-]+){0,2}$")
 # std offset [dst [offset] [,rule]] e.g. EST5EDT, IST-5:30, PST8PDT,M3.2.0,M11.1.0
 _POSIX = re.compile(r"^[A-Za-z]{3,6}[+-]?\d{1,2}(?::[0-5]\d){0,2}(?:[A-Za-z]{3,6}(?:[+-]?\d{1,2}(?::[0-5]\d){0,2})?"
@@ -55,14 +61,22 @@ def resolve(tz, windows: bool, zone_exists=None) -> str:
         if windows:
             if tz not in POSIX:
                 raise ValueError(f"no Windows POSIX mapping for {tz}; pass a POSIX TZ string such as EST5EDT instead")
-            return POSIX[tz]
+            return _windows_ok(tz, POSIX[tz])
         exists = zone_exists or _zone_exists
         if not exists(tz):
             raise ValueError(f"unknown timezone {tz}")
         return tz
     if is_posix(tz):
-        return tz
+        return _windows_ok(tz, tz) if windows else tz
     raise ValueError("timezone must be an IANA name (America/New_York) or a POSIX TZ string (EST5EDT)")
+
+
+def _windows_ok(zone: str, posix: str) -> str:
+    if posix not in WINDOWS_SUPPORTED:
+        raise ValueError(f"--tz {zone} is not supported on Windows: the Microsoft C runtime only honours 3-letter US-DST zones "
+                         f"({', '.join(sorted(WINDOWS_SUPPORTED))}) and would silently fall back to UTC for {posix}. "
+                         "Use one of those zones, or run on Linux/macOS.")
+    return posix
 
 
 def _zone_exists(name: str) -> bool:

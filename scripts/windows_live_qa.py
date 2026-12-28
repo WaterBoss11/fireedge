@@ -165,24 +165,25 @@ def page_probe(b):
     return b.m.script("""const w=window.wrappedJSObject;const o=w.Intl.DateTimeFormat().resolvedOptions();const now=new w.Date();
       const off=(d)=>{const p=new w.Intl.DateTimeFormat('en-US',{timeZone:o.timeZone,timeZoneName:'longOffset'}).formatToParts(d).find(x=>x.type==='timeZoneName').value;
         const m=/GMT([+-])(\\d\\d):(\\d\\d)/.exec(p);return m?-(m[1]==='-'?-1:1)*(parseInt(m[2])*60+parseInt(m[3])):0;};
+      const win=new w.Date('2026-12-28T12:00:00Z'),sum=new w.Date('2026-07-01T12:00:00Z');
       return {offset:now.getTimezoneOffset(),zone:o.timeZone,locale:o.locale,str:now.toString(),
-              jan:new w.Date(2026,0,15).getTimezoneOffset(),jul:new w.Date(2026,6,15).getTimezoneOffset(),
-              icuJan:off(new w.Date(2026,0,15,12)),icuJul:off(new w.Date(2026,6,15,12)),icuNow:off(now)};""")
+              winter:win.getTimezoneOffset(),summer:sum.getTimezoneOffset(),icuWinter:off(win),icuSummer:off(sum),
+              jan:new w.Date(2026,0,15).getTimezoneOffset(),jul:new w.Date(2026,6,15).getTimezoneOffset()};""")
 
 
 def expected_offsets(zone):
     import datetime
     import zoneinfo
     z = zoneinfo.ZoneInfo(zone)
-    f = lambda y, m, d: int(-z.utcoffset(datetime.datetime(y, m, d, 12)).total_seconds() // 60)
-    return {"jan": f(2026, 1, 15), "jul": f(2026, 7, 15), "now": int(-datetime.datetime.now(z).utcoffset().total_seconds() // 60)}
+    at = lambda iso: int(-datetime.datetime.fromisoformat(iso).replace(tzinfo=datetime.timezone.utc).astimezone(z).utcoffset().total_seconds() // 60)
+    return {"winter": at("2026-12-28T12:00:00"), "summer": at("2026-07-01T12:00:00")}
 
 
 def probe(args, qa, name, prefs, env_tz):
     port, profile = fv.free_port(), qa / f"profile-tz-{name}"
     profile.mkdir(exist_ok=True)
     prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
-    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
     env = {**opsec.FIREFOX_ENV, "TZ": env_tz}              # env_tz None removes any inherited TZ, exactly as the launcher does
     b = fv.Browser(str(args.firefox), profile, port, extra_env=env)
     try:
@@ -192,31 +193,89 @@ def probe(args, qa, name, prefs, env_tz):
         b.quit()
 
 
+SUPPORTED_ZONES = ("America/New_York", "America/Los_Angeles", "America/Chicago", "America/Denver")
+REFUSED_ZONES = ("Europe/London", "Australia/Sydney", "Australia/Melbourne", "Australia/Brisbane", "Australia/Perth", "America/Anchorage",
+                 "Pacific/Auckland", "Africa/Johannesburg", "Europe/Paris", "Asia/Tokyo")
+CANDIDATES = (("MST7", "America/Phoenix"), ("JST-9", "Asia/Tokyo"), ("IST-5:30", "Asia/Kolkata"), ("HST10", "Pacific/Honolulu"), ("UTC0", "UTC"),
+              ("GMT0BST", "Europe/London"), ("CET-1CEST", "Europe/Paris"), ("AEST-10AEDT", "Australia/Sydney"), ("AKST9AKDT", "America/Anchorage"))
+
+
+def hostile_diagnosis(args, qa, repeats=5):
+    """Tor/Arti prefs with a hostile TZ forced into Firefox's environment (the launcher never does this; it strips TZ). Repeated, and
+    measured on BOTH the initial about:blank document and a freshly navigated page, with the live RFP pref printed each time."""
+    hostile = "CST6CDT" if WIN else "America/Chicago"
+    results = []
+    for i in range(repeats):
+        port, profile = fv.free_port(), qa / f"profile-hostile-{i}"
+        shutil.rmtree(profile, ignore_errors=True)
+        profile.mkdir()
+        prefs = {**opsec.build_prefs("tor", "127.0.0.1", 9), "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
+        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
+        b = None
+        try:
+            b = fv.Browser(str(args.firefox), profile, port, extra_env={**opsec.FIREFOX_ENV, "TZ": hostile})
+            b.m.call("Marionette:SetContext", {"value": "chrome"})
+            pref = b.m.script("return {rfp:Services.prefs.getBoolPref('privacy.resistFingerprinting'),fpp:Services.prefs.getBoolPref('privacy.fingerprintingProtection'),"
+                              "tz:Services.appinfo.OS+' '+(Services.env.get('TZ')||'')};")
+            b.m.call("Marionette:SetContext", {"value": "content"})
+            blank = page_probe(b)
+            b.m.call("WebDriver:Navigate", {"url": "data:text/html,<h1>rfp</h1>"})
+            navigated = page_probe(b)
+        except Exception as error:  # noqa: BLE001
+            row("FAIL", f"2.hostile TZ run {i + 1}: Firefox probe", repr(error)[:300])
+            continue
+        finally:
+            if b:
+                b.quit()
+        leak = lambda r: r["offset"] != 0 or "Chicago" in r["zone"] or "Central" in r["str"]
+        results.append((leak(blank), leak(navigated)))
+        row("INFO", f"2.hostile TZ run {i + 1}: pref={json.dumps(pref)}",
+            f"about:blank -> offset {blank['offset']} zone {blank['zone']} '{blank['str']}' | navigated page -> offset {navigated['offset']} zone {navigated['zone']} '{navigated['str']}'")
+    blank_leaks = sum(a for a, _ in results)
+    nav_leaks = sum(b for _, b in results)
+    if not results:
+        row("FAIL", "2.hostile TZ diagnosis produced no data", "")
+    elif nav_leaks:
+        row("FAIL", f"2.Tor/Arti hostile TZ: a NAVIGATED page leaked the hostile zone in {nav_leaks}/{len(results)} runs", f"about:blank leaks {blank_leaks}/{len(results)}")
+    elif blank_leaks:
+        row("WARN", f"2.Tor/Arti hostile TZ: only the initial about:blank document leaked ({blank_leaks}/{len(results)} runs); navigated pages were UTC in all runs",
+            "real flow is unaffected: the launcher strips TZ, and the start page is a real file: document")
+    else:
+        row("PASS", f"2.Tor/Arti hostile TZ: UTC+0 on about:blank and on a navigated page in all {len(results)} runs", "")
+
+
 def section2(args, qa):
-    for zone in ("America/New_York", "America/Los_Angeles", "Europe/London", "Australia/Sydney"):
-        us = zone.startswith("America/")
+    fpp = opsec.build_prefs("socks5", "127.0.0.1", 9, "America/New_York")
+    for zone in SUPPORTED_ZONES:
         try:
             posix = tzmap.resolve(zone, windows=WIN)
-            caveat = tzmap.windows_caveat(zone)
-            got = probe(args, qa, zone.replace("/", "_"), opsec.build_prefs("socks5", "127.0.0.1", 9, zone), posix)
+            got = probe(args, qa, zone.replace("/", "_"), fpp, posix)
             want = expected_offsets(zone)
-            date_ok = got["offset"] == want["now"] and got["jan"] == want["jan"] and got["jul"] == want["jul"]
-            icu_ok = got["offset"] == got["icuNow"] and got["jan"] == got["icuJan"] and got["jul"] == got["icuJul"]
-            evidence = f"TZ passed={posix} caveat={caveat!r} got={json.dumps(got)} real={want}"
-            row("PASS" if date_ok and icu_ok else "FAIL",
-                f"2.{'US' if us else 'non-US'} {zone}: getTimezoneOffset == real zone offset and == Intl/ICU offset", evidence)
-            if not icu_ok:
-                row("WARN", f"2.{zone} C-runtime vs ICU mismatch", f"Date offsets {got['offset']}/{got['jan']}/{got['jul']} vs ICU {got['icuNow']}/{got['icuJan']}/{got['icuJul']}")
+            ok = got["winter"] == want["winter"] and got["summer"] == want["summer"] and got["winter"] == got["icuWinter"] and got["summer"] == got["icuSummer"]
+            row("PASS" if ok else "FAIL", f"2.supported {zone} (TZ={posix}): offsets at 2026-12-28 and 2026-07-01 == real zone and == Intl/ICU",
+                f"got={json.dumps(got)} want={want}")
         except Exception as error:  # noqa: BLE001
-            row("FAIL", f"2 {zone}: Firefox probe", repr(error)[:300])
-    # Tor/Arti prefs with the hostile inherited TZ
-    try:
-        got = probe(args, qa, "tor", opsec.build_prefs("tor", "127.0.0.1", 9), "America/Chicago" if not WIN else "CST6CDT")
-        ok = got["offset"] == 0 and got["jan"] == 0 and got["jul"] == 0 and "Chicago" not in got["zone"] and "Central" not in got["str"]
-        row("PASS" if ok else "FAIL", "2.Tor/Arti UTC lock with hostile TZ (offset 0, Chicago did not leak)", json.dumps(got))
-        row("INFO", "2.Tor/Arti Intl zone name (Firefox's own RFP value)", got["zone"])
-    except Exception as error:  # noqa: BLE001
-        row("FAIL", "2.Tor/Arti probe", repr(error)[:300])
+            row("FAIL", f"2.supported {zone}: Firefox probe", repr(error)[:300])
+    dump = qa / "dump-refuse"
+    ff = fake_firefox(qa, dump)
+    for zone in REFUSED_ZONES:
+        reset(dump)
+        rc, out, err = run(LAUNCHER + ["--network", "proxy", "--proxy-uri", "socks5://127.0.0.1:9", "--tz", zone, "--firefox", str(ff), "--no-splash"],
+                           env=clean_env(CI="true"), timeout=180)
+        if WIN:
+            ok = rc != 0 and "not supported on Windows" in err and not (dump / "env.txt").exists()
+            row("PASS" if ok else "FAIL", f"2.refused {zone}: nonzero exit, names the Windows limitation, Firefox never started", f"rc={rc} started={(dump / 'env.txt').exists()} {err[-230:]!r}")
+        else:
+            row("INFO", f"2.(not Windows) {zone} is accepted on this platform", f"rc={rc}")
+    for raw, zone in CANDIDATES:                     # evidence only: which other strings the C runtime honours (for a future allowlist)
+        try:
+            got = probe(args, qa, "cand-" + raw.replace(":", "_").replace("-", "m"), fpp, raw)
+            want = expected_offsets(zone)
+            ok = got["winter"] == want["winter"] and got["summer"] == want["summer"]
+            row("INFO", f"2.candidate TZ={raw} ({zone}) honoured in both seasons: {ok}", f"got winter/summer {got['winter']}/{got['summer']} want {want['winter']}/{want['summer']} zone={got['zone']}")
+        except Exception as error:  # noqa: BLE001
+            row("INFO", f"2.candidate TZ={raw}", repr(error)[:200])
+    hostile_diagnosis(args, qa)
     # Real-flow UTC lock: the launcher strips TZ, so Firefox sees only the SYSTEM timezone. Set it to US Eastern (CI VM, restored after)
     # and check that Tor/Arti prefs and Custom Proxy WITHOUT --tz still report UTC+0.
     if WIN:
@@ -247,13 +306,11 @@ def section2(args, qa):
         row("PASS" if (dump / "env.txt").exists() and "TZ" not in have else "FAIL", f"2.{mode}: hostile TZ=America/Chicago is NOT passed to Firefox",
             f"rc={rc} ran={(dump / 'env.txt').exists()} TZ in child env={have.get('TZ')!r} {err[-120:]!r}")
     reset(dump)
-    rc, out, err = run(LAUNCHER + ["--network", "proxy", "--proxy-uri", uri, "--tz", "Europe/London", "--firefox", str(ff), "--no-splash"],
+    rc, out, err = run(LAUNCHER + ["--network", "proxy", "--proxy-uri", uri, "--tz", "America/New_York", "--firefox", str(ff), "--no-splash"],
                        env=clean_env(CI="true"), timeout=180)
     have = env_names(dump) if (dump / "env.txt").exists() else {}
-    row("PASS" if have.get("TZ") == tzmap.resolve("Europe/London", windows=WIN) else "FAIL", "2.Custom Proxy --tz Europe/London: launcher sets TZ for Firefox",
-        f"rc={rc} child TZ={have.get('TZ')!r} (expected {tzmap.resolve('Europe/London', windows=WIN)!r})")
-    row("PASS" if (not WIN) or "daylight" in (out + err).lower() or "dst" in (out + err).lower() else "WARN", "2.launcher prints a DST caveat for a non-US zone (Windows)",
-        (out + err)[-420:])
+    want = tzmap.resolve("America/New_York", windows=WIN)
+    row("PASS" if have.get("TZ") == want else "FAIL", "2.Custom Proxy --tz America/New_York: the launcher sets TZ for Firefox", f"rc={rc} child TZ={have.get('TZ')!r} (expected {want!r})")
 
 
 # ------------------------------------------------------------------ 3
@@ -269,18 +326,19 @@ def section3(args, qa):
     keys = base / "keys.log"
     values = {v: str(base / f"{v}.canary") for v in CANARY_VARS}
     values.update(SSLKEYLOGFILE=str(keys), XRE_PROFILE_PATH=str(fake_prof), XRE_PROFILE_LOCAL_PATH=str(fake_prof), TZ="America/Chicago",
-                  HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1", ALL_PROXY="socks5://127.0.0.1:1", NO_PROXY="*")
+                  HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1", ALL_PROXY="socks5://127.0.0.1:1", NO_PROXY="*",
+                  http_proxy="http://127.0.0.1:2", https_proxy="http://127.0.0.1:2", all_proxy="socks5://127.0.0.1:2", no_proxy="*")
     dump = qa / "dump-env"
     reset(dump)
     ff = fake_firefox(qa, dump)
     rc, out, err = run(LAUNCHER + ["--network", "proxy", "--proxy-uri", "socks5://127.0.0.1:9", "--firefox", str(ff), "--no-splash"],
                        env=clean_env(CI="true", **values), timeout=180)
     have = env_names(dump) if (dump / "env.txt").exists() else {}
-    leaked = {k: have[k.upper()] for k in CANARY_VARS if k.upper() in have and k not in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")}
+    leaked = {k: have[k.upper()] for k in CANARY_VARS if k.upper() in have}
     row("PASS" if (dump / "env.txt").exists() and not leaked else "FAIL", "3.1 stripped variables never reach Firefox (real launcher, stand-in firefox)",
         f"rc={rc} reached child={leaked}")
-    proxy_vars = {k: have[k] for k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY") if k in have}
-    row("WARN" if proxy_vars else "PASS", "3.2 *_PROXY variables are passed through (Firefox uses the pinned network.proxy.* prefs instead; informational)", proxy_vars or "stripped")
+    proxy_vars = {k: have[k] for k in have if k in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "SOCKS_PROXY", "SOCKS5_PROXY")}
+    row("PASS" if (dump / "env.txt").exists() and not proxy_vars else "FAIL", "3.2 HTTP_PROXY / HTTPS_PROXY / ALL_PROXY / NO_PROXY (any case) never reach Firefox", proxy_vars or "all stripped")
     args_txt = (dump / "args.txt").read_text(errors="replace") if (dump / "args.txt").exists() else ""
     row("PASS" if "-profile" in args_txt and str(fake_prof) not in args_txt else "FAIL", "3.3 the profile is the launcher's own ephemeral dir, not XRE_PROFILE_PATH", args_txt[:260])
     row("PASS" if not keys.exists() else "FAIL", "3.4 SSLKEYLOGFILE target was not created", f"exists={keys.exists()}")
@@ -360,6 +418,55 @@ def section4(args, qa):
     finally:
         a.close()
         imp.stop = True
+    # 4.2b: the REAL owner is accepted. A stand-in "arti" child binds the port itself and answers the SOCKS5 greeting.
+    listener_code = ("import socket,sys,time\nfam=socket.AF_INET6 if sys.argv[1]=='::1' else socket.AF_INET\ns=socket.socket(fam)\n"
+                     "s.bind((sys.argv[1],int(sys.argv[2])));s.listen(8)\nprint('ready',flush=True)\n"
+                     "while True:\n    c,_=s.accept();c.recv(16);c.sendall(b'\\x05\\x00');c.close()\n")
+
+    def start_listener(host, port):
+        proc = subprocess.Popen([sys.executable, "-c", listener_code, host, str(port)], stdout=subprocess.PIPE, text=True)
+        proc.stdout.readline()
+        return proc
+    port = arti_runner.free_loopback_port()
+    owner = start_listener("127.0.0.1", port)
+    try:
+        class Owned:
+            pid = owner.pid
+            def poll(self): return owner.poll()
+            def terminate(self): pass
+            def kill(self): pass
+            def wait(self, timeout=None): return 0
+        a = arti_runner.Arti("unused", port=port, popen=lambda *x, **k: Owned(), addresses=lambda: [])
+        try:
+            a.__enter__()
+            a.wait_ready(timeout=10)
+            row("PASS", "4.2b the process that really owns the port is accepted (positive control)", f"pid={owner.pid} lookup={arti_runner.listener_owned_by(owner.pid, port)!r}")
+        except arti_runner.ArtiError as error:
+            row("FAIL", "4.2b the real owner was refused", str(error)[:300])
+        finally:
+            a.close()
+    finally:
+        owner.kill()
+        owner.wait()
+    # 4.4: the iphlpapi owner-pid table against netstat -ano for IPv4 loopback, IPv4 wildcard and IPv6 loopback listeners
+    if WIN:
+        for host, family_flag in (("127.0.0.1", "tcp"), ("0.0.0.0", "tcp"), ("::1", "tcpv6")):
+            port = arti_runner.free_loopback_port()
+            try:
+                proc = start_listener(host, port)
+            except Exception as error:  # noqa: BLE001
+                row("INFO", f"4.4 listener on {host}", repr(error)[:160])
+                continue
+            try:
+                time.sleep(0.5)
+                table = arti_runner._windows_listener_pids(port)
+                net = run(["netstat", "-ano", "-p", family_flag])[1]
+                from_netstat = {int(line.split()[-1]) for line in net.splitlines() if "LISTENING" in line and line.split()[1].endswith(f":{port}")}
+                ok = table == {proc.pid} and from_netstat == {proc.pid}
+                row("PASS" if ok else "FAIL", f"4.4 owner-pid table == netstat -ano == the listener pid for {host}:{port}", f"iphlpapi={table} netstat={from_netstat} expected={{{proc.pid}}}")
+            finally:
+                proc.kill()
+                proc.wait()
     if arti:
         row("SKIP", "4.3 live arti start/bind", f"arti at {arti} but not exercised in this CI pass")
     else:
@@ -380,6 +487,10 @@ def section5(args, qa):
                 "print('plain|'+t(False)); print('reuseaddr|'+t(True))\n")
         rc, out, err = run([sys.executable, "-c", code])
         res = dict(line.split("|", 1) for line in out.strip().splitlines())
+        if WIN:
+            import socket as _s
+            value = fwd._server.getsockopt(_s.SOL_SOCKET, _s.SO_EXCLUSIVEADDRUSE)
+            row("PASS" if value else "FAIL", "5.0 FoxEdge's listener has SO_EXCLUSIVEADDRUSE set explicitly", f"getsockopt={value}")
         codes = (10048, 10013)
         for kind in ("plain", "reuseaddr"):
             text = res.get(kind, "?")
@@ -491,41 +602,83 @@ def section7(args, qa):
 
 
 # ------------------------------------------------------------------ 8
+def install_leak_esr(args, qa):
+    """A SECOND, disposable Firefox ESR whose install policy locks network.proxy.socks_remote_dns=false: a real, effective-pref leak
+    that the leak preflight must catch. Never the dedicated install, never a profile."""
+    setup = getattr(args, "esr_setup", None)
+    if not setup or not Path(setup).is_file():
+        return None
+    target = qa / "esr-leak"
+    shutil.rmtree(target, ignore_errors=True)
+    done = subprocess.run([str(setup), "/S", f"/InstallDirectoryPath={target}", "/DesktopShortcut=false", "/StartMenuShortcut=false",
+                           "/TaskbarShortcut=false", "/MaintenanceService=false"], timeout=600)
+    exe = target / "firefox.exe"
+    if not exe.is_file():
+        return None
+    (target / "distribution").mkdir(exist_ok=True)
+    (target / "distribution" / "policies.json").write_text(json.dumps({"policies": {"Preferences": {"network.proxy.socks_remote_dns": {"Value": False, "Status": "locked"}}}}), encoding="utf-8")
+    return exe
+
+
+def preflight_cli(args, qa, cwd, firefox, extra, label):
+    tmp = Path(tempfile.gettempdir())
+    before = {p.name for p in tmp.glob(opsec.PREFIX + "*")}
+    child = subprocess.Popen(LAUNCHER + ["--preflight", "--network", "proxy", "--proxy-uri", "socks5://127.0.0.1:19999", *extra, "--firefox", str(firefox)],
+                             cwd=cwd, env=clean_env(CI="true", MOZ_HEADLESS="1"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+    launched = False
+    deadline = time.time() + 900
+    while child.poll() is None and time.time() < deadline:
+        if any(p.name not in before and (p / opsec_ui_session()).is_file() for p in tmp.glob(opsec.PREFIX + "*")):
+            launched = True                                # the preflight passed and the browser really started: end it the product's own way
+            run(LAUNCHER + ["--burn"], env=clean_env(CI="true"))
+            break
+        time.sleep(1)
+    try:
+        output, _ = child.communicate(timeout=120)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        output, _ = child.communicate()
+    leftovers = [p.name for p in tmp.glob("foxedge-preflight-*")] + [p.name for p in tmp.glob(opsec.PREFIX + "*") if p.name not in before]
+    row("INFO", f"8.x preflight ({label}) raw", f"rc={child.returncode} browser_launched={launched} cwd={[p.name for p in cwd.iterdir()]} leftovers={leftovers} out={output[-600:]!r}")
+    return child.returncode, launched, output, leftovers
+
+
 def section8(args, qa):
     cwd = qa / "empty-cwd"
     shutil.rmtree(cwd, ignore_errors=True)
     cwd.mkdir(parents=True)
     rc, out, err = run(LAUNCHER + ["--preflight", "--firefox", str(args.firefox)], cwd=cwd, env=clean_env(CI="true"))
-    row("PASS" if rc == 2 and "--network" in err and not list(cwd.iterdir()) else "FAIL", "8.1 --preflight without --network: exit 2, names --network, no CWD file", f"rc={rc} cwd={[p.name for p in cwd.iterdir()]} {err[-200:]!r}")
-    tmp = Path(tempfile.gettempdir())
-    for label, extra in (("no log flag", []), ("with --preflight-log", ["--preflight-log", str(qa / "pf-fail.log")])):
-        (qa / "pf-fail.log").unlink(missing_ok=True)
-        before = {p.name for p in tmp.glob(opsec.PREFIX + "*")}
-        child = subprocess.Popen(LAUNCHER + ["--preflight", "--network", "proxy", "--proxy-uri", "socks5://127.0.0.1:19999", *extra, "--firefox", str(args.firefox)],
-                                 cwd=cwd, env=clean_env(CI="true", MOZ_HEADLESS="1"), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        launched = False
-        deadline = time.time() + 600
-        while child.poll() is None and time.time() < deadline:
-            if any(p.name not in before and (p / opsec_ui_session()).is_file() for p in tmp.glob(opsec.PREFIX + "*")):
-                launched = True                        # preflight passed and the browser really started: end the session the product's own way
-                run(LAUNCHER + ["--burn"], env=clean_env(CI="true"))
-                break
-            time.sleep(1)
-        try:
-            output, _ = child.communicate(timeout=120)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            output, _ = child.communicate()
-        wrote = (qa / "pf-fail.log").is_file()
-        row("INFO", f"8.2 forced-failure preflight ({label}) raw", f"rc={child.returncode} browser_launched_after_preflight={launched} log_written={wrote} out={output[-420:]!r}")
-        row("PASS" if not list(cwd.iterdir()) else "FAIL", f"8.2 ({label}) nothing (no foxedge-preflight.log) created in CWD", [p.name for p in cwd.iterdir()])
-        if child.returncode == 3 and not launched:
-            row("PASS" if wrote == bool(extra) else "FAIL", f"8.2 ({label}) exit 3, no launch; log written only when --preflight-log is passed", f"log_written={wrote}")
-        else:
-            row("WARN", f"8.2 ({label}) did NOT abort with exit 3", f"rc={child.returncode} launched={launched}: a dead upstream proxy is not a leak, so the leak preflight passes and the "
-                "launch continues (preflight verifies leak-prevention, not proxy reachability)")
-    d6 = (REPO / "scripts" / "fe_live_verify.py").read_text()
-    row("PASS" if "D6a positive control" in d6 else "FAIL", "8.3 D6 has a same-origin positive control", "present" if "D6a positive control" in d6 else "missing")
+    row("PASS" if rc == 2 and "--network" in err and not list(cwd.iterdir()) else "FAIL", "8.1 --preflight without --network: exit 2, names --network, no CWD file",
+        f"rc={rc} cwd={[p.name for p in cwd.iterdir()]} {err[-200:]!r}")
+    # 8.2 a REAL passing preflight (leak checks on the real ESR) returns exit 0 in-process; nothing is written anywhere
+    import argparse as ap
+    ns = ap.Namespace(network="proxy", proxy_uri="socks5://127.0.0.1:19999", firefox=str(args.firefox), tz=None, preflight_log=None)
+    before = {p.name for p in Path(tempfile.gettempdir()).glob("foxedge-preflight-*")}
+    old = os.getcwd()
+    os.chdir(cwd)
+    try:
+        code = opsec.run_preflight(ns)
+    finally:
+        os.chdir(old)
+    after = {p.name for p in Path(tempfile.gettempdir()).glob("foxedge-preflight-*")}
+    row("PASS" if code == 0 and not list(cwd.iterdir()) and after <= before else "FAIL", "8.2 real passing preflight returns exit 0 (no CWD file, scratch removed)",
+        f"code={code} cwd={[p.name for p in cwd.iterdir()]} scratch_left={sorted(after - before)}")
+    rc, launched, output, left = preflight_cli(args, qa, cwd, args.firefox, [], "passing, CLI")
+    row("PASS" if launched and not list(cwd.iterdir()) else "FAIL", "8.2b CLI passing preflight continues to the normal launch (then ended with --burn)", f"launched={launched} rc={rc}")
+    # 8.3 a real FORCED LEAK: the policy of a disposable ESR locks socks_remote_dns=false, so the effective pref differs from the pin
+    leak_exe = install_leak_esr(args, qa)
+    if leak_exe is None:
+        row("SKIP", "8.3 forced-leak preflight", "no installer path given (--esr-setup) or the disposable ESR did not install")
+    else:
+        for label, extra in (("no log flag", []), ("with --preflight-log", ["--preflight-log", str(qa / "pf-fail.log")])):
+            (qa / "pf-fail.log").unlink(missing_ok=True)
+            rc, launched, output, left = preflight_cli(args, qa, cwd, leak_exe, extra, f"forced leak, {label}")
+            wrote = (qa / "pf-fail.log").is_file()
+            ok = rc == 3 and not launched and not list(cwd.iterdir()) and wrote == bool(extra) and not left and "B1" in output
+            row("PASS" if ok else "FAIL", f"8.3 forced leak ({label}): exit 3, browser never started, no CWD log, --preflight-log written only when passed, temp dirs wiped",
+                f"rc={rc} launched={launched} cwd={[p.name for p in cwd.iterdir()]} log_written={wrote} leftovers={left} mentions_B1={'B1' in output}")
+    d6 = (REPO / "scripts" / "fe_live_verify.py").read_text(encoding="utf-8")
+    row("PASS" if "D6a positive control" in d6 else "FAIL", "8.4 D6 has a same-origin positive control", "present" if "D6a positive control" in d6 else "missing")
 
 
 # ------------------------------------------------------------------ 9
@@ -662,6 +815,7 @@ def main():
     cli = argparse.ArgumentParser()
     cli.add_argument("--firefox", required=True)
     cli.add_argument("--qa", default=str(Path(tempfile.gettempdir()) / "foxedge-win-qa"))
+    cli.add_argument("--esr-setup", help="path of the Firefox ESR installer (used to make a disposable second install for the forced-leak preflight)")
     cli.add_argument("--only", default="0,1,2,3,4,5,6,7,8,9,10")
     args = cli.parse_args()
     qa = Path(args.qa)

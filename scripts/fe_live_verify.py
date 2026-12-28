@@ -195,7 +195,7 @@ def phase_a(args, root, repo, xpi):
              "browser.safebrowsing.malware.enabled": False, "browser.safebrowsing.phishing.enabled": False,
              "network.captive-portal-service.enabled": False, "browser.shell.checkDefaultBrowser": False,
              "toolkit.telemetry.reportingpolicy.firstRun": False, "browser.aboutwelcome.enabled": False}
-    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
     b = Browser(args.firefox, profile, port)
     try:
         b.m.call("Marionette:SetContext", {"value": "chrome"})
@@ -286,9 +286,10 @@ def phase_b(args, root, repo):
     profile.mkdir()
     port = free_port()
     generated = subprocess.run([sys.executable, str(repo / "gecko" / "proxy.py"), "generate", "--kind", "tor",
-                                "--host", "127.0.0.1", "--port", str(dead)], capture_output=True, text=True, check=True).stdout
+                                "--host", "127.0.0.1", "--port", str(dead)], capture_output=True, text=True, encoding="utf-8", errors="replace", check=True,
+                                env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
     (profile / "user.js").write_text(generated + f'user_pref("marionette.port", {port});\n'
-                                     'user_pref("browser.shell.checkDefaultBrowser", false);\n')
+                                     'user_pref("browser.shell.checkDefaultBrowser", false);\n', encoding="utf-8")
     canaries = {"loopback": start_canary("127.0.0.1")}
     lan = lan_address() if args.lan_canary else None
     if lan:
@@ -334,7 +335,8 @@ def phase_b(args, root, repo):
     # Firefox omits a pref from prefs.js when it equals the built-in default (no_proxies_on is "" by default in 153), so
     # prefs.js alone looks incomplete. Audit the files Firefox reads together, as `proxy.py audit` documents, and user.js alone.
     for label, names in (("prefs.js + user.js", ("prefs.js", "user.js")), ("user.js", ("user.js",))):
-        done = subprocess.run([sys.executable, str(repo / "gecko" / "proxy.py"), "audit", *[str(profile / n) for n in names]], capture_output=True, text=True)
+        done = subprocess.run([sys.executable, str(repo / "gecko" / "proxy.py"), "audit", *[str(profile / n) for n in names]],
+                              capture_output=True, text=True, encoding="utf-8", errors="replace", env={**os.environ, "PYTHONIOENCODING": "utf-8"})
         check(done.returncode == 0, f"B9 proxy.py audit {label} of the closed profile (exit 0)", (done.stdout + done.stderr).strip().splitlines()[0] if done.returncode else "")
     print("INFO  Not covered: QUIC/HTTP-3 on the wire, OCSP, Safe Browsing, Remote Settings, update pings (inspect with a packet capture).")
 
@@ -640,7 +642,7 @@ def phase_c(args, root, repo):
             profile.mkdir()
             prefs = opsec.build_prefs("socks5", "127.0.0.1", socks.port) if mode == "opsec" else opsec.load_privacy()
             prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
-            (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+            (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
             try:
                 # The same environment the real OPSEC launcher gives Firefox (see opsec_launcher.FIREFOX_ENV).
                 b = Browser(args.firefox, profile, port, extra_env=opsec.FIREFOX_ENV if mode == "opsec" else None)
@@ -739,7 +741,7 @@ def phase_d(args, root, repo):
              "network.captive-portal-service.enabled": False, "browser.shell.checkDefaultBrowser": False,
              "toolkit.telemetry.reportingpolicy.firstRun": False, "browser.aboutwelcome.enabled": False,
              "dom.security.https_only_mode": False, "network.proxy.type": 0}
-    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
     pages = PageServer()
     b = None
     try:
@@ -835,7 +837,7 @@ def phase_e(args, root, repo):
         port, profile = free_port(), root / f"profile-e-{name}"
         profile.mkdir()
         prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
-        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
         # The launcher's own environment rule: an inherited TZ is dropped; only the launcher may set one. The Tor case is given a hostile TZ.
         env = {**opsec.FIREFOX_ENV, "TZ": env_tz if env_tz else "America/Los_Angeles" if not windows else "PST8PDT"}
         b = None
