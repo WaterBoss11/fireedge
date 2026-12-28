@@ -7,6 +7,7 @@ import unittest
 
 import testutil as tu
 import winacl
+from systools import system_tool
 
 
 HERE = Path(__file__).resolve().parent
@@ -27,12 +28,12 @@ class Fake(unittest.TestCase):
 
         def run(argv, **k):
             calls.append((argv, k))
-            return Done(0, WHOAMI) if argv[0] == "whoami" else Done()
+            return Done(0, WHOAMI) if argv[0] == system_tool("whoami") else Done()
         with tempfile.NamedTemporaryFile() as f:
             winacl.restrict_to_current_user(f.name, run=run)
-        self.assertEqual(calls[0][0], ["whoami", "/user", "/fo", "csv", "/nh"])
+        self.assertEqual(calls[0][0], [system_tool("whoami"), "/user", "/fo", "csv", "/nh"])
         argv, kw = calls[1]
-        self.assertEqual(argv[0], "icacls")
+        self.assertEqual(argv[0], system_tool("icacls"))
         self.assertEqual(argv[2:], ["/inheritance:r", "/grant:r", "*" + SID + ":F"])
         self.assertNotIn("me", argv[-1].replace("*", ""), "no bare account name in the grant")
         self.assertIs(kw["shell"], False)
@@ -72,7 +73,7 @@ class Fake(unittest.TestCase):
             calls = []
             with self.assertRaises(OSError):
                 winacl.restrict_to_current_user(f.name, run=lambda a, **k: (calls.append(a[0]), Done(1))[1])
-            self.assertEqual(calls, ["whoami"], "icacls is never run without a SID")
+            self.assertEqual(calls, [system_tool("whoami")], "icacls is never run without a SID")
 
     def test_broad_principals_are_detected_case_insensitively(self):
         text = "x.txt NT AUTHORITY\\SYSTEM:(F)\n       BUILTIN\\Users:(RX)\n       Everyone:(R)\n"

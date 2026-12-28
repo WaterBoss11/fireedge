@@ -226,7 +226,8 @@ class BurnAndClose(Env):
             opsec.SESSION_EXTRAS.clear()
         doc = ui.read_session(profile)
         self.assertEqual((doc["firefox"]["pid"], doc["arti"]["pid"]), (31337, 777))
-        self.assertEqual(calls[0][:4], ["/bin/firefox", "-no-remote", "-profile", str(profile)])
+        wait = ["-wait-for-browser"] if ui.is_windows() else []
+        self.assertEqual(calls[0][:4 + len(wait)], ["/bin/firefox", *wait, "-no-remote", "-profile", str(profile)])
 
     def test_burn_window_process_is_started_and_stopped_before_the_wipe(self):
         fake = tu.install_fake(self.tmp / "firefox", "#!{}\nimport sys\nsys.exit(0)\n".format(sys.executable))

@@ -228,7 +228,7 @@ class TaskkillTree(unittest.TestCase):
         run = self.Run()
         self.assertTrue(ui.kill_tree(4321, run))
         argv, kw = run.calls[0]
-        self.assertEqual(argv, ["taskkill", "/PID", "4321", "/T", "/F"])
+        self.assertEqual(argv, [ui.system_tool("taskkill"), "/PID", "4321", "/T", "/F"])
         self.assertIs(kw["shell"], False)
         self.assertTrue(kw["timeout"] > 0)
 
@@ -254,7 +254,7 @@ class TaskkillTree(unittest.TestCase):
                 events.append("terminate")
         with mock.patch.object(ui, "platform", lambda: "win32"):
             opsec._stop(Child(), run=run)
-        self.assertEqual(run.calls[0][0], ["taskkill", "/PID", "777", "/T", "/F"])
+        self.assertEqual(run.calls[0][0], [ui.system_tool("taskkill"), "/PID", "777", "/T", "/F"])
         self.assertEqual(events, [], "Process.terminate() would orphan the children")
 
     def test_stop_on_windows_survives_a_failing_taskkill(self):
@@ -393,7 +393,7 @@ class WindowsNativeHost(unittest.TestCase):
         run, calls = self.run_recorder()
         self.assertTrue(ui.register_native_host(manifest, run))
         argv, kw = calls[0]
-        self.assertEqual(argv, ["reg", "add", r"HKCU\Software\Mozilla\NativeMessagingHosts\foxedge_opsec",
+        self.assertEqual(argv, [ui.system_tool("reg"), "add", r"HKCU\Software\Mozilla\NativeMessagingHosts\foxedge_opsec",
                                 "/ve", "/t", "REG_SZ", "/d", str(manifest), "/f"])
         self.assertIs(kw["shell"], False)
         self.assertTrue(argv[2].startswith("HKCU\\"), "per user: no admin, no HKLM")
@@ -413,7 +413,7 @@ class WindowsNativeHost(unittest.TestCase):
     def test_unregistration_is_list_form_and_tolerates_missing_key(self):
         run, calls = self.run_recorder(1)
         self.assertTrue(ui.unregister_native_host(run))
-        self.assertEqual(calls[0][0], ["reg", "delete", ui.WIN_HOST_KEY, "/f"])
+        self.assertEqual(calls[0][0], [ui.system_tool("reg"), "delete", ui.WIN_HOST_KEY, "/f"])
         self.assertIs(calls[0][1]["shell"], False)
         self.assertFalse(ui.unregister_native_host(self.run_recorder(5)[0]))
 
@@ -449,7 +449,7 @@ class WindowsNativeHost(unittest.TestCase):
         with mock.patch.object(ui, "platform", lambda: "win32"), mock.patch.object(ui.subprocess, "run", run):
             self.assertEqual(ui.proc_identity(4242), "133500000000000000")
         argv, kw = seen[0]
-        self.assertEqual(argv[0], "powershell")
+        self.assertEqual(argv[0], ui.system_tool("powershell"))
         self.assertIs(kw["shell"], False)
         self.assertIn("Get-Process -Id 4242", argv[-1])
 

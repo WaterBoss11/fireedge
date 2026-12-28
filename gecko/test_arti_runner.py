@@ -193,7 +193,7 @@ class Loopback(Base):
         self.assertEqual(data["args"][0], "proxy")
         self.assertTrue(data["home"].startswith(str(self.root)), "HOME must be the temp dir")
         self.assertIn("cache_dir", data["cfg"])
-        self.assertTrue(data["cfg"].count(str(self.root)) >= 2)
+        self.assertTrue(data["cfg"].count(json.dumps(str(self.root))[1:-1]) >= 2)      # paths are TOML strings: backslashes are escaped
 
     @staticmethod
     def lan_stand_in():

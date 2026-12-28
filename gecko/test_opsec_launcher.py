@@ -206,11 +206,12 @@ class Lifecycle(Env):
         info = json.loads(self.log.read_text())
         self.assertEqual(code, 0)
         self.assertIn(opsec.DISCLAIMER, err)
-        self.assertEqual(info["args"][:3], ["-no-remote", "-profile", info["profile"]])
-        self.assertEqual(len(info["args"]), 3)                           # nothing else: no extension, no URL
+        wait = ["-wait-for-browser"] if opsec_ui.is_windows() else []          # Windows: firefox.exe must not be a detached launcher
+        self.assertEqual(info["args"][:3 + len(wait)], wait + ["-no-remote", "-profile", info["profile"]])
+        self.assertEqual(len(info["args"]), 3 + len(wait))                           # nothing else: no extension, no URL
         self.assertTrue(Path(info["profile"]).name.startswith(opsec.PREFIX))
         self.assertEqual(Path(info["profile"]).parent, self.root)       # inside TMPDIR only
-        files = [f for f in info["files"] if f != opsec_ui.SESSION]     # the session record may or may not exist yet
+        files = [f for f in info["files"] if f != opsec_ui.SESSION and not f.startswith(".s-")]     # the session record may or may not exist yet
         self.assertEqual(sorted(files), sorted([opsec.MARKER, "chrome", "start", "user.js"]))
         # fresh: no extensions/, no prefs.js, no state; "chrome" is only the OPSEC window frame
         if os.name == "nt":                                   # no POSIX modes on NTFS: the profile's ACL must name no broad group
