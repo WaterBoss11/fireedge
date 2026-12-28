@@ -44,16 +44,20 @@ def check_ids(xpi: Path = WALLET_XPI) -> tuple[str, str]:
     return WALLET_ID, freezer_id()
 
 
-def build_policy(block_about_addons: bool = False, xpi: Path = WALLET_XPI) -> dict:
+def build_policy(block_about_addons: bool = False, xpi: Path = WALLET_XPI, with_ubo: bool = False) -> dict:
     wallet, freezer = check_ids(xpi)
     settings = {"*": {"installation_mode": "blocked"},
                 wallet: {"installation_mode": "allowed"},
                 freezer: {"installation_mode": "allowed"}}
+    if with_ubo:                                   # the dedicated Disposable-Browsing install only; never the Wallet Vault install
+        import ubo_pin
+        ubo_pin.load_pin()                          # fail closed on an unpopulated pin
+        settings[ubo_pin.UBO_ID] = dict(ubo_pin.UBO_ENTRY_STAGED)
     policies: dict = {"ExtensionSettings": settings}
     if block_about_addons:
         policies["BlockAboutAddons"] = True            # optional: leave off while debugging an ESR build locally
     return {"policies": policies}
 
 
-def render(block_about_addons: bool = False, xpi: Path = WALLET_XPI) -> str:
-    return json.dumps(build_policy(block_about_addons, xpi), indent=2) + "\n"
+def render(block_about_addons: bool = False, xpi: Path = WALLET_XPI, with_ubo: bool = False) -> str:
+    return json.dumps(build_policy(block_about_addons, xpi, with_ubo), indent=2) + "\n"

@@ -675,6 +675,10 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             tz = choice.tz if choice.mode == "proxy" and choice.tz else tz
         else:
             mode = "arti"
+    if getattr(args, "with_ubo", False) and mode == "arti":
+        print("Refusing to start: --with-ubo is not allowed with Tor/Arti (every Tor session must look identical; uBO also adds third-party "
+              "list updates). Use --network proxy or vpn for a uBO browsing profile.", file=sys.stderr)
+        return 2
     if mode == "proxy" and not uri:
         print("Custom proxy mode needs a proxy string (--proxy-uri, " + ENV_URI + ", or the picker).", file=sys.stderr)
         return 2
@@ -708,7 +712,8 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             try:
                 print(f"Custom proxy {spec!r} behind a loopback forwarder on 127.0.0.1:{forwarder.port} (fail-closed).", file=sys.stderr)
                 return opsec.launch(firefox, "socks5", "127.0.0.1", forwarder.port, watchdog=forwarder.has_exited,
-                                    burn_window=args.burn_window, splash=splash, tz=tz)
+                                    burn_window=args.burn_window, splash=splash, tz=tz,
+                                    with_ubo=getattr(args, "with_ubo", False))
             finally:
                 forwarder.close()
         if uri:
@@ -718,7 +723,7 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             print("VPN tunnel detected: " + ", ".join(require_vpn(collect=vpn_collect)), file=sys.stderr)
         print("System VPN mode: FoxEdge sets no proxy. If the VPN drops, Firefox is NOT stopped; enable the VPN's kill switch.",
               file=sys.stderr)
-        return opsec.launch(firefox, "vpn", "-", 0, burn_window=args.burn_window, splash=splash)
+        return opsec.launch(firefox, "vpn", "-", 0, burn_window=args.burn_window, splash=splash, with_ubo=getattr(args, "with_ubo", False))
     finally:
         if splash is not None:
             splash.close()

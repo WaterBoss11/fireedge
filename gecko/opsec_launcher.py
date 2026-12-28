@@ -38,6 +38,7 @@ import opsec_ui
 import proxy
 from systools import which_safe
 import tzmap
+import ubo_pin
 
 HERE = Path(__file__).resolve().parent
 DISCLAIMER = ("FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed proxy routing. "
@@ -94,6 +95,10 @@ OPSEC_PREFS = {
 # Keys where OPSEC deliberately differs from the Daily Driver's privacy.json. Everything else must agree exactly.
 # Safe Browsing is ON for the Daily Driver (spear-phishing and malware protection) and OFF here: every list update,
 # URL hash lookup and download reputation check is a third-party request, and OPSEC Mode makes none.
+# --with-ubo (browsing profiles only): let Firefox install the ONE pinned uBO XPI staged in <install>/distribution/extensions.
+# Everything else about extensions stays locked (no AMO installs, no add-on updates, no webextension updates).
+UBO_PREFS = {"extensions.installDistroAddons": True, "extensions.autoDisableScopes": 0, "extensions.enabledScopes": 5,
+            "extensions.allowPrivateBrowsingByDefault": True}      # OPSEC windows are always private: without this uBO is installed but inert
 OPSEC_OVERRIDES = {
     "browser.safebrowsing.malware.enabled": False,
     "browser.safebrowsing.phishing.enabled": False,
@@ -158,9 +163,18 @@ def merge(*layers: dict) -> dict:
 VPN_PREFS = proxy.direct_prefs()                       # type 0 plus every other leak pref (WebRTC, TRR, HTTP/3, probes, prefetch)
 
 
-def build_prefs(kind: str, host: str, port, tz: str | None = None) -> dict:
+def build_prefs(kind: str, host: str, port, tz: str | None = None, with_ubo: bool = False) -> dict:
     """Every OPSEC session has a proxy. There is no proxy-less mode. `tz` (Custom Proxy = kind "socks5" only) swaps full
     resistFingerprinting for Fingerprinting Protection without the UTC override; Tor ("tor"), VPN and the rest refuse it."""
+    prefs = _build_prefs(kind, host, port, tz)
+    if with_ubo:
+        if kind == "tor":
+            raise ValueError("--with-ubo is refused in Tor/Arti mode: every Tor session must look identical (crowd uniformity)")
+        prefs.update(UBO_PREFS)
+    return prefs
+
+
+def _build_prefs(kind: str, host: str, port, tz: str | None = None) -> dict:
     if tz is not None:
         if kind != "socks5":
             raise ValueError("a session timezone is only allowed in Custom Proxy mode; Tor/Arti stays UTC")
@@ -693,7 +707,7 @@ def autoconfig_findings(firefox: str, extra_dirs=("/etc/firefox/defaults/pref", 
     return found
 
 
-def _policy_doc_findings(label: str, doc: dict) -> list[str]:
+def _policy_doc_findings(label: str, doc: dict, allow_ubo: bool = False) -> list[str]:
     found = []
     for key in NETWORK_POLICY_KEYS:
         if key in doc:
@@ -718,16 +732,22 @@ def _policy_doc_findings(label: str, doc: dict) -> list[str]:
             if entry != LOCKDOWN_ALLOW:
                 found.append(f"{label}: policy entry for {ext_id} must be exactly {LOCKDOWN_ALLOW}")
             continue
+        if ext_id == ubo_pin.UBO_ID and allow_ubo:         # only with --with-ubo, only the exact pinned shapes
+            found += ubo_pin.ubo_policy_findings(label, entry, None)
+            continue
         if wants or ext_id in BLOCKED_EXTENSION_IDS:
             found.append(f"{label}: policy installs or manages extension {ext_id}")
     if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
         found.append(f"{label}: legacy Extensions.Install policy")
     if doc.get("3rdparty"):
-        found.append(f"{label}: 3rdparty managed storage is set for extensions")
+        if allow_ubo and ubo_pin.UBO_ID in settings:
+            found += ubo_pin.filter_list_findings(label, doc["3rdparty"])
+        else:
+            found.append(f"{label}: 3rdparty managed storage is set for extensions")
     return found
 
 
-def policy_findings(firefox: str, system_paths=None, registry=None) -> list[str]:
+def policy_findings(firefox: str, system_paths=None, registry=None, allow_ubo: bool = False) -> list[str]:
     """Reasons the Firefox INSTALL would inject extensions into any profile, OPSEC profiles included.
     Enterprise policies are install-wide: a policies.json that installs uBlock Origin or SponsorBlock would install
     them here too, and they would contact their update/list/segment servers. The shipped gecko/policies.json installs
@@ -749,26 +769,31 @@ def policy_findings(firefox: str, system_paths=None, registry=None) -> list[str]
         except (OSError, ValueError, KeyError, UnicodeError) as error:
             found.append(f"{path}: unreadable or malformed ({type(error).__name__}); cannot prove it installs nothing")
             continue
-        found += _policy_doc_findings(str(path), doc)
+        found += _policy_doc_findings(str(path), doc, allow_ubo)
     found += registry_findings(registry)                 # Windows: HKLM and HKCU policy keys (no-op elsewhere)
     found += autoconfig_findings(firefox)
     extras = binary.parent / "distribution" / "extensions", binary.parent.parent / "Resources" / "distribution" / "extensions"
-    found += [f"{d}: distribution add-ons present" for d in extras if d.is_dir() and any(d.iterdir())]
+    for d in extras:
+        if d.is_dir() and any(d.iterdir()):
+            found += ubo_pin.staged_findings(d) if allow_ubo else [f"{d}: distribution add-ons present"]
     return found
 
 
-def scan_profile_extensions(profile: Path) -> list[str]:
+def scan_profile_extensions(profile: Path, allow_ubo: bool = False) -> list[str]:
     """Extensions that actually ended up in the profile (run after Firefox exits, before the wipe)."""
     found = []
     folder = profile / "extensions"
-    if folder.is_dir() and any(folder.iterdir()):
-        found.append("profile extensions/ is not empty: " + ", ".join(sorted(p.name for p in folder.iterdir())))
+    allowed_files = {ubo_pin.UBO_ID + ".xpi"} if allow_ubo else set()
+    if folder.is_dir() and any(p.name not in allowed_files for p in folder.iterdir()):
+        found.append("profile extensions/ is not empty: " + ", ".join(sorted(p.name for p in folder.iterdir() if p.name not in allowed_files)))
     try:
         addons = json.loads((profile / "extensions.json").read_text(encoding="utf-8")).get("addons", [])
     except (OSError, ValueError, AttributeError):
         addons = []
     for addon in addons if isinstance(addons, list) else []:
         ext_id, where = str(addon.get("id")), str(addon.get("location"))
+        if allow_ubo and ext_id == ubo_pin.UBO_ID:                  # the one pinned, verified add-on the user opted into
+            continue
         if ext_id in BLOCKED_EXTENSION_IDS or where in PROFILE_EXTENSION_LOCATIONS:
             found.append(f"extension {ext_id} loaded from {where}")
     return found
@@ -829,22 +854,26 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
 
 
 def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None,
-           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None, tz: str | None = None) -> int:
+           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None, tz: str | None = None, with_ubo: bool = False) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed.
     burn_window=True also shows the always-on-top Burn & Close window (a separate process, stopped before the wipe)."""
     try:
-        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz)
+        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz, with_ubo)
     finally:
         if splash is not None:
             splash.close()                              # a no-op once it was handed over (browser started); instant on any abort
 
 
-def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz=None) -> int:
+def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz=None, with_ubo=False) -> int:
     if splash is not None:
         splash.status(SPLASH_STAGES[1])
     tz_env = tzmap.resolve(tz, opsec_ui.is_windows()) if tz is not None else None
-    prefs = build_prefs(kind, host, port, tz)               # nothing exists on disk yet if this raises
-    injected = policy_findings(firefox)
+    prefs = build_prefs(kind, host, port, tz, with_ubo)     # nothing exists on disk yet if this raises
+    if with_ubo:
+        ubo_pin.load_pin()                                   # fail closed on an unpopulated/UNVERIFIED pin before anything starts
+        if not (Path(os.path.realpath(firefox)).parent / "distribution" / "extensions" / ubo_pin.load_pin()["stage_name"]).is_file():
+            raise ValueError("--with-ubo needs the pinned uBlock Origin staged next to this Firefox: run scripts/fetch_pinned_ubo.py --firefox PATH --apply first")
+    injected = policy_findings(firefox, allow_ubo=True) if with_ubo else policy_findings(firefox)
     if injected:
         raise ValueError("this Firefox install would inject extensions into OPSEC Mode; remove the install-wide extension "
                          "policy (the Daily Driver gets its add-ons per profile via gecko/daily_profile.py). " + " | ".join(injected))
@@ -872,7 +901,7 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
                 splash.close(grace=2.5)
                 return child
         code = run_firefox(firefox, profile, extra_args, popen, watchdog, tz_env)
-        loaded = scan_profile_extensions(profile)
+        loaded = scan_profile_extensions(profile, with_ubo)
         if loaded:
             print("ZERO-LEAK VIOLATION: " + "; ".join(loaded), file=sys.stderr)
             code = EXTENSION_LEAK
@@ -1076,6 +1105,9 @@ def main(argv=None) -> int:
                      "requests); on any failure wipe everything, log the reason locally and exit 3")
     cli.add_argument("--preflight-log", metavar="FILE", default=None,
                      help="also write the --preflight failure reason to FILE (mode 0600). Default: stderr only, no file is created")
+    cli.add_argument("--with-ubo", dest="with_ubo", action="store_true", default=False,
+                     help="browsing sessions only: also load the ONE pinned uBlock Origin staged in <install>/distribution/extensions (never Tor/Arti, never the wallet)")
+    cli.add_argument("--without-ubo", dest="with_ubo", action="store_false", help="default; the emergency kill-switch for a pinned uBO (see docs/UBO_UPDATE_POLICY.md)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)

@@ -1,0 +1,34 @@
+# [NEW DRAFT] Weekly + manual: compare the pinned uBlock Origin with the version AMO currently serves. Read-only; warns, never changes anything.
+# Updating the pin is a deliberate commit (scripts/fetch_pinned_ubo.py verifies the new file), because updates_disabled puts the patch SLA on FoxEdge.
+name: Check pinned uBlock Origin version
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Compare the pin with AMO
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, urllib.request
+          pin = json.load(open("distribution/pinned_extensions.json"))["extensions"]["uBlock0@raymondhill.net"]
+          url = "https://addons.mozilla.org/api/v5/addons/addon/uBlock0@raymondhill.net/"
+          live = json.load(urllib.request.urlopen(url, timeout=30))["current_version"]
+          print(f"pinned {pin['version']}  AMO current {live['version']} (sha256 {live['file']['hash']})")
+          def key(v): return tuple(int(p) for p in v.split(".") if p.isdigit())
+          if key(live["version"]) > key(pin["version"]):
+              print(f"::warning title=uBlock Origin update::AMO serves {live['version']}, FoxEdge pins {pin['version']}. Read docs/UBO_UPDATE_POLICY.md, then re-pin with scripts/fetch_pinned_ubo.py.")
+          elif key(live["version"]) < key(pin["version"]):
+              print("::warning title=uBlock Origin pin ahead of AMO::the pin is newer than AMO's current version; check the pin")
+          else:
+              print("pin is current")
+          PY

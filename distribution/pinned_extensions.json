@@ -1,0 +1,19 @@
+{
+  "schema": 1,
+  "note": "Explicit-run staging only (scripts/fetch_pinned_ubo.py). Nothing downloads at launch. A sha256 that is not 64 hex digits (for example UNVERIFIED_OFFLINE) makes every consumer fail closed.",
+  "extensions": {
+    "uBlock0@raymondhill.net": {
+      "id": "uBlock0@raymondhill.net",
+      "version": "1.78.2",
+      "amo_url": "https://addons.mozilla.org/firefox/downloads/file/5456990/ublock_origin-1.78.2.xpi",
+      "sha256": "8e2ab7a53250b3543318fe5bf98c5017333296b5d24d6070add67142818d10fe",
+      "size_bytes": 4650809,
+      "min_firefox_version": "128.0",
+      "license": "GPL-3.0-only",
+      "release_date": "2026-12-23",
+      "manifest_version": 2,
+      "expected_permissions": ["<all_urls>", "alarms", "dns", "menus", "privacy", "publicSuffix", "storage", "tabs", "unlimitedStorage", "webNavigation", "webRequest", "webRequestBlocking"],
+      "stage_name": "uBlock0@raymondhill.net.xpi"
+    }
+  }
+}

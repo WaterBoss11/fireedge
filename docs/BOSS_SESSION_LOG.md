@@ -40,3 +40,21 @@ Frozen artifacts: `v1.4.2` = `fe435489269ab33720156106cb71c0cbba77ad3f`; `dist/F
 ### Next-phase entry state
 
 Phase 1 starts from this commit with a clean tree.
+
+## Phase 1: pinned uBlock Origin 1.78.2, strict policy guard
+
+- Files: `distribution/pinned_extensions.json`, `gecko/ubo_pin.py` (pin loader, XPI verifier, 3rdparty allowlist), `gecko/opsec_launcher.py` (`allow_ubo` guard, `UBO_PREFS`, `--with-ubo/--without-ubo`, scan allowance),
+  `gecko/network_mode.py` (pass-through, Tor/Arti refusal), `gecko/lockdown.py` + `scripts/install_policies.py` (`--with-ubo/--without-ubo`), `scripts/fetch_pinned_ubo.py`, `scripts/ubo_live_check.py`,
+  `gecko/test_ubo_pin.py` (24 tests, 60+ negative cases), `docs/UBO_UPDATE_POLICY.md`, `.github/workflows/check-ubo-version.yml`, a new step in `linux-live-verify.yml`.
+- The pin is real: AMO API reported `1.78.2`, sha256 `8e2ab7a5…8d10fe`, 4,650,809 B, GPL-3.0-only, Firefox 128.0+, created 2026-12-23; the downloaded file hashed to the same value; the manifest permission set was recorded.
+  (`addons.mozilla.org` had to be added to the session's allowed hosts first.)
+- Live findings on real ESR 153 (local, loopback proxy): the distribution XPI installs and runs; Services.policies status ACTIVE (1) with no failure; zero `addons.mozilla.org` requests; an ad-network host is blocked with uBO
+  and requested without it (control). Three things only a live run exposed:
+  1. OPSEC windows are always private, so uBO was installed but inert until the policy entry carried `private_browsing: true` (the pref `extensions.allowPrivateBrowsingByDefault` did NOT grant it).
+     The approved entry shapes therefore include that key (a deliberate, documented deviation from the brief's two-key shape).
+  2. `browser.privatebrowsing.autostart` was the pref that stopped the background page (bisected).
+  3. uBO itself contacts ~8 list/PSL hosts at first start (through the proxy). Managed `userSettings autoUpdate=false` did not stop it, so it is NOT accepted by the guard. Open risk, documented.
+- Tests: `python3 -B -m unittest discover -s gecko` -> 424 tests OK (7 skipped); `python3 -B scripts/test_fe_live_verify.py` OK; `npm run check` 22 pass / 0 fail; `scripts/test_make_release_manifest.py` OK; `bundle_wallet.py --verify` OK.
+- The GHSA/Tails advisory details are not verified here (repository API unreachable); `docs/UBO_UPDATE_POLICY.md` says so.
+- Not done: the Windows workflow does not run the uBO live check yet; `check-ubo-version.yml` can only be dispatched by hand once it exists on the default branch (schedule too).
+- Next-phase entry state: clean tree at this commit; Phase 2 (profiles/ and backends/ packages) starts from here.

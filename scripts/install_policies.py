@@ -41,7 +41,7 @@ with the Daily Driver add-ons or for anything else.
 
 
 def install(firefox: Path, apply: bool, block_about_addons: bool, platform: str = sys.platform, force_macos: bool = False,
-            confirmed: bool = False) -> Path:
+            confirmed: bool = False, with_ubo: bool = False) -> Path:
     print(WARNING, file=sys.stderr)
     if apply and not confirmed:
         raise SystemExit("refusing to write: add --yes-block-third-party-extensions to confirm this is a dedicated FoxEdge ESR install")
@@ -51,7 +51,7 @@ def install(firefox: Path, apply: bool, block_about_addons: bool, platform: str 
         raise SystemExit("refusing to modify Firefox.app (breaks its code signature); use --force-macos if you accept that")
     folder = distribution_dir(firefox, platform)
     refuse_profile(folder)
-    text = lockdown.render(block_about_addons)
+    text = lockdown.render(block_about_addons, with_ubo=with_ubo)
     target = folder / "policies.json"
     if not apply:
         print(f"dry run: would write {target}\n{text}")
@@ -69,11 +69,14 @@ def main(argv=None) -> int:
     cli.add_argument("--firefox", required=True, type=Path, help="path to the Firefox binary of the install")
     cli.add_argument("--apply", action="store_true", help="write the file (default is a dry run)")
     cli.add_argument("--block-about-addons", action="store_true", help="also set BlockAboutAddons (off by default so local ESR debugging works)")
+    cli.add_argument("--with-ubo", dest="with_ubo", action="store_true", default=False,
+                     help="ALSO allow the pinned uBlock Origin (stage it with scripts/fetch_pinned_ubo.py). Only for the dedicated Disposable-Browsing install, never the Wallet Vault install")
+    cli.add_argument("--without-ubo", dest="with_ubo", action="store_false", help="default; rewrite the policy without uBO (kill-switch)")
     cli.add_argument("--yes-block-third-party-extensions", action="store_true",
                      help="required with --apply: confirms this is a dedicated FoxEdge ESR install (uBlock Origin / SponsorBlock will be blocked)")
     cli.add_argument("--force-macos", action="store_true")
     args = cli.parse_args(argv)
-    install(args.firefox, args.apply, args.block_about_addons, force_macos=args.force_macos, confirmed=args.yes_block_third_party_extensions)
+    install(args.firefox, args.apply, args.block_about_addons, force_macos=args.force_macos, confirmed=args.yes_block_third_party_extensions, with_ubo=args.with_ubo)
     return 0
 
 
