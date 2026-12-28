@@ -626,7 +626,12 @@ class RealPicker(unittest.TestCase):
     def build(self, tester=None):
         import tkinter
         root = tkinter.Tk()
-        self.addCleanup(lambda: root.winfo_exists() and root.destroy())
+        def cleanup():
+            try:
+                root.destroy()                                   # already destroyed by Launch/Cancel: nothing to do
+            except tkinter.TclError:
+                pass
+        self.addCleanup(cleanup)
         return root, nm.PickerApp(root, tester)
 
     def test_default_is_arti_and_launch_returns_the_choice(self):
