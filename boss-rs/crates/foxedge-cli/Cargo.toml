@@ -1,0 +1,21 @@
+[package]
+name = "foxedge-cli"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "foxedge-cli"
+path = "src/main.rs"
+
+[dependencies]
+foxedge-core.workspace = true
+foxedge-net.workspace = true
+foxedge-sweep.workspace = true
+serde_json.workspace = true
+clap.workspace = true
+
+[lints]
+workspace = true

@@ -53,6 +53,35 @@ jobs:
           Get-Content "$env:QA\logs\windows-live-qa.log" | Select-String -Pattern '^(PASS|FAIL|WARN|SKIP|INFO) ' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY
           '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
           exit $code
+      - name: Staged uBlock Origin 1.78.2 live check (loopback fixtures; the only download is the pinned XPI from AMO, verified by hash first)
+        if: always()
+        run: |
+          $ErrorActionPreference = 'Continue'
+          New-Item -ItemType Directory -Force "$env:QA\logs" | Out-Null
+          python -B scripts/fetch_pinned_ubo.py --firefox "$env:ESR_DIR\firefox.exe" --apply 2>&1 | Tee-Object -FilePath "$env:QA\logs\ubo-fetch.log"
+          if ($LASTEXITCODE -ne 0) { throw 'pinned uBO could not be fetched and verified' }
+          $xpi = Get-ChildItem "$env:ESR_DIR\distribution\extensions" -Filter '*.xpi' | Select-Object -First 1
+          python -B scripts/ubo_live_check.py --firefox "$env:ESR_DIR\firefox.exe" --xpi $xpi.FullName 2>&1 | Tee-Object -FilePath "$env:QA\logs\ubo-live-check.log"
+          $code = $LASTEXITCODE
+          '### uBlock Origin live check (Windows Server)' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:QA\logs\ubo-live-check.log" | Select-String -Pattern '^(PASS|FAIL|INFO) ' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit $code
+      - name: UI server on Windows (exclusive bind, token/Host/Origin, graceful Ctrl+Break cancel)
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force "$env:QA\logs" | Out-Null
+          python -B scripts/windows_ui_verify.py 2>&1 | Tee-Object -FilePath "$env:QA\logs\ui-windows.log"
+          $code = $LASTEXITCODE
+          python -B -m unittest discover -s ui -p 'test_ui_server.py' 2>&1 | Tee-Object -FilePath "$env:QA\logs\ui-unittests.log"
+          $unit = $LASTEXITCODE
+          '### UI server on Windows' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:QA\logs\ui-windows.log" | Select-String -Pattern '^(PASS|FAIL|INFO) |rows,' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:QA\logs\ui-unittests.log" | Select-Object -Last 4 | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          if ($code -ne 0 -or $unit -ne 0) { exit 1 }
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

@@ -1,0 +1,96 @@
+# FoxEdge Boss Rust workspace: format, lint, tests, release build, binary path-leak scan, and Python-vs-Rust parity on three operating systems.
+# No secrets, no publishing, no signing. Manual dispatch plus pushes that touch boss-rs/ or the parity harness.
+name: boss-rs CI
+on:
+  workflow_dispatch:
+  push:
+    branches: [labs/foxedge-boss]
+    paths:
+      - 'boss-rs/**'
+      - 'scripts/test_boss_parity.py'
+      - 'scripts/gen_boss_rs_data.py'
+      - 'gecko/**'
+      - 'profiles/**'
+      - 'backends/**'
+      - '.github/workflows/boss-rs-ci.yml'
+permissions:
+  contents: read
+concurrency:
+  group: boss-rs-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: boss-rs
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Toolchain (pinned by boss-rs/rust-toolchain.toml)
+        shell: bash
+        run: |
+          rustup show
+          rustc --version
+          cargo --version
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0
+        with:
+          workspaces: boss-rs
+      - name: cargo fmt --check
+        run: cargo fmt --all --check
+      - name: cargo clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: cargo test
+        run: cargo test --workspace
+      - name: Optional GUI feature compiles (no window is opened)
+        if: matrix.os == 'ubuntu-latest'
+        run: cargo check -p foxedge-gui --features gui
+      - name: Release build
+        run: cargo build --release -p foxedge-cli
+      - name: Binary path-leak scan (trim-paths must keep build directories, user names and the registry path out of the binary)
+        shell: python
+        run: |
+          import os, re, sys
+          exe = os.path.join("target", "release", "foxedge-cli.exe" if os.name == "nt" else "foxedge-cli")
+          data = open(exe, "rb").read()
+          print(exe, len(data), "bytes")
+          needles = [os.getcwd(), os.path.expanduser("~"), os.environ.get("RUNNER_TEMP", ""), os.environ.get("GITHUB_WORKSPACE", ""),
+                     os.path.expanduser("~/.cargo"), "registry/src", "index.crates.io", "foxedge-boss"]
+          bad = []
+          for needle in {n for n in needles if len(n) > 3}:
+              for variant in {needle, needle.replace("\\", "/"), needle.replace("/", "\\")}:
+                  if variant.encode() in data or variant.encode("utf-16-le") in data:
+                      bad.append(variant)
+          for m in set(re.findall(rb"[A-Za-z]:\\Users\\[A-Za-z0-9_.~-]+", data)) | set(re.findall(rb"/(?:home|Users)/[A-Za-z0-9_.-]+", data)):
+              bad.append(m.decode("latin-1"))
+          print("path leaks:", sorted(set(bad)) or "none")
+          sys.exit(1 if bad else 0)
+      - name: Python vs Rust parity harness
+        working-directory: .
+        shell: bash
+        run: python scripts/test_boss_parity.py -v
+      - name: Python guard data is in sync with the Rust copy
+        working-directory: .
+        shell: bash
+        run: python scripts/gen_boss_rs_data.py --check
+      - name: Benchmarks (informational; real measurements from this runner, never a gate)
+        working-directory: .
+        shell: bash
+        run: |
+          python scripts/bench_boss.py --warm 50 --cold 8 --markdown "$RUNNER_TEMP/bench.md"
+          { echo '### Python vs Rust start-up (${{ matrix.os }})'; cat "$RUNNER_TEMP/bench.md"; } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the release binary (build artifact for review, not a release)
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: foxedge-cli-${{ matrix.os }}
+          path: |
+            boss-rs/target/release/foxedge-cli
+            boss-rs/target/release/foxedge-cli.exe
+          retention-days: 7
+          if-no-files-found: ignore

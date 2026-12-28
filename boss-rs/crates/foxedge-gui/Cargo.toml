@@ -1,0 +1,19 @@
+[package]
+name = "foxedge-gui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# Optional native GUI. `cargo build -p foxedge-gui` builds a stub with no GUI dependencies; `--features gui` pulls egui. No WebView, Tauri or Electron.
+[features]
+default = []
+gui = ["dep:eframe"]
+
+[dependencies]
+serde_json.workspace = true
+eframe = { version = "0.38.1", optional = true, default-features = false, features = ["glow", "default_fonts", "x11", "wayland"] }
+
+[lints]
+workspace = true
