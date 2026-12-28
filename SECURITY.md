@@ -36,6 +36,24 @@ visit are also unaffected by anything on your device.
 | **Link sanitizer** (`tools/link_cleaner.*`) | Offline removal of known tracking parameters before you share a link | Short links and per-share path IDs (it warns), trackers it does not know |
 | **Monero view-only / cold-signed workflow** (`gecko/monero_rpc.py`) | A loopback-only client for a view-only `monero-wallet-rpc`. It prepares an *unsigned* transaction set; you sign it on a separate offline wallet. | It cannot prove the wallet is view-only, and it does not protect a compromised machine from showing you the wrong thing |
 
+### Mozilla Remote Settings: Strict OPSEC versus Daily Driver
+
+Firefox 153 contacts Mozilla's Remote Settings service (`firefox.settings.services.mozilla.com`) on its own for blocklists,
+certificate data and similar content. It **ignores** a `services.settings.server` override in `user.js` on release builds
+unless the environment variable `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` is set. So the two modes differ:
+
+| | Strict OPSEC | Daily Driver |
+| --- | --- | --- |
+| How Firefox is started | by `gecko/opsec_launcher.py` or `arti_runner.py`, which set `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` | by you, from your own shortcut and profile; FoxEdge has no launcher in this path |
+| `services.settings.server` | honored (a dummy URL), so no Remote Settings request is made | **ignored: Firefox still contacts Mozilla Remote Settings** |
+| Checked how | local SOCKS canary in `scripts/fe_live_verify.py` against Firefox ESR 153.9.0 saw zero connections outside the test server | not blocked; do not expect it to be |
+
+If you must stop Remote Settings in Daily Driver, start Firefox yourself with `MOZ_REMOTE_SETTINGS_DEVTOOLS=1` set, or use
+Mozilla's enterprise policy `DisableRemoteSettingsAndAcceptSecurityConsequences` (it needs a `policies.json` in the Firefox
+install, which FoxEdge never writes). Both trade away security updates to blocklists and certificate data; read Mozilla's
+policy text first. The same live run also showed Firefox contacting the OpenH264 and Widevine download servers; `privacy.json`
+now turns those components off in **both** modes, which also means DRM-protected video will not play.
+
 The wallet bridge page and the review add-on never ask for, store or transmit
 a seed phrase or private key, and nothing in this repository signs or
 broadcasts a transaction. If a page ever asks you for one, close it.

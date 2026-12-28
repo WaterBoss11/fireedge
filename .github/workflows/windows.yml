@@ -9,7 +9,7 @@ permissions:
 jobs:
   windows:
     runs-on: windows-2022
-    timeout-minutes: 12
+    timeout-minutes: 15
     outputs:
       digest: ${{ steps.final.outputs.digest }}
     steps:
@@ -22,10 +22,21 @@ jobs:
           curl.exe -fsSL --retry 3 https://github.com/WaterBoss11/fireedge/releases/download/v1.4.0/FoxEdge-Setup.exe -o prior.exe
           if ((Get-FileHash prior.exe).Hash -ne 'aa3308ebf6b024462c0c59085721aa5b169dbc472c38d4f8df3564eb86b54cb7') { throw 'Unexpected installer' }
       - run: node --test tests/newtab.test.cjs tests/resume.test.cjs
-      - name: Verify setup, update checks, Tor Browser and upgrade from 1.4.0
+      # The inner FoxEdge.exe is signed here, before the installer embeds it (the installer itself is signed in a later step). Same
+      # secret-gated Azure Artifact Signing script and the same skip: without the secrets, or on a pull request, it prints
+      # [UNSIGNED DEV BUILD] and the build carries on unsigned. build.cjs removes these from the environment of everything else it runs.
+      - name: Verify setup, update checks, Tor Browser and upgrade from 1.4.0 (signs the inner FoxEdge.exe when configured)
         env:
           FOXEDGE_COMPONENT_TEST: '1'
           FOXEDGE_UPDATE_TEST: '1'
+          FOXEDGE_AZURE_SIGN: '1'
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          FOXEDGE_PUBLISHER: ${{ secrets.FOXEDGE_PUBLISHER }}
         run: node desktop/build.cjs --smoke --upgrade-from prior.exe
       - name: Exercise previous stable packages on an isolated Windows profile
         shell: pwsh

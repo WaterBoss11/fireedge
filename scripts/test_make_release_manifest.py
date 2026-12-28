@@ -175,6 +175,26 @@ class SigningSkipTests(Base):
         r, out, unchanged = self.run_ps({**self.FULL, "GITHUB_EVENT_NAME": "pull_request"})
         self.assertEqual(r.returncode, 0); self.assertIn("pull requests never sign", r.stdout); self.assertTrue(unchanged)
 
+    def test_inner_exe_skips_without_secrets_and_needs_no_sums_file(self):
+        (self.d / "FoxEdge.exe").write_bytes(b"inner")
+        before = (self.d / "FoxEdge.exe").read_bytes()
+        r = subprocess.run([PWSH, "-NoProfile", "-File", self.script, "-File", str(self.d / "FoxEdge.exe")],
+                           env={**CLEAN, "HOME": self.d.parent.as_posix()}, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertIn("[UNSIGNED DEV BUILD]", r.stdout)
+        self.assertEqual((self.d / "FoxEdge.exe").read_bytes(), before)
+        pr = subprocess.run([PWSH, "-NoProfile", "-File", self.script, "-File", str(self.d / "FoxEdge.exe")],
+                            env={**CLEAN, **self.FULL, "GITHUB_EVENT_NAME": "pull_request"}, capture_output=True, text=True)
+        self.assertEqual(pr.returncode, 0); self.assertIn("pull requests never sign", pr.stdout)
+
+    def test_inner_exe_and_installer_argument_rules(self):
+        (self.d / "FoxEdge.exe").write_bytes(b"inner")
+        sums = self.d / "SHA256SUMS.txt"; sums.write_text("x\n")
+        for args in (["-File", str(self.d / "FoxEdge.exe"), "-SumsFile", str(sums)], ["-File", str(self.d / "FoxEdge-Setup.exe")]):
+            r = subprocess.run([PWSH, "-NoProfile", "-File", self.script, *args], env={**CLEAN}, capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0, args)
+            self.assertIn("-SumsFile", r.stdout + r.stderr)
+
     def test_unknown_file_name_refused(self):
         (self.d / "other.exe").write_bytes(b"x")
         r, _, _ = self.run_ps({}, exe="other.exe")
@@ -200,6 +220,16 @@ class WorkflowShapeTests(unittest.TestCase):
         self.assertGreater(next(i for i, n in enumerate(names) if n.startswith("Record the installer SHA-256")), sign)
         self.assertEqual(w["outputs"]["digest"], "${{ steps.final.outputs.digest }}")
         self.assertTrue(all("secrets." in v for k, v in w["steps"][sign]["env"].items()))
+
+    def test_inner_exe_is_signed_by_the_build_before_embedding_and_secrets_are_scrubbed(self):
+        import yaml
+        w = yaml.safe_load((ROOT / ".github/workflows/windows.yml").read_text())["jobs"]["windows"]["steps"]
+        build = next(s for s in w if "signs the inner FoxEdge.exe" in s.get("name", ""))
+        self.assertEqual(build["env"]["FOXEDGE_AZURE_SIGN"], "1")
+        self.assertTrue(all("secrets." in v for k, v in build["env"].items() if k.startswith(("AZURE_", "ARTIFACT_SIGNING_"))))
+        js = (ROOT / "desktop/build.cjs").read_text()
+        self.assertLess(js.index("delete process.env[k]"), js.index("compile(payload + '/FoxEdge.exe'"))
+        self.assertLess(js.index("signInnerWithAzure(payload + '/FoxEdge.exe');"), js.index("const names = fs"))
 
     def test_manifest_workflow_has_no_oidc_and_gpg_only_on_tags(self):
         import yaml

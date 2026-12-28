@@ -32,6 +32,8 @@ jobs:
       - name: '[NEW DRAFT] Locked dependencies, lint, typecheck, unit and mutation tests, reproducible XPI'
         id: gate
         run: python3 scripts/check_wallet.py
+      - name: '[NEW DRAFT] Release manifest, GPG signing script and signing-skip tests (synthetic files only)'
+        run: python3 -B scripts/test_make_release_manifest.py
       - name: '[NEW DRAFT] Verify before install, QR and profile scan in disposable Gecko'
         env:
           FIREEDGE_REVIEW_XPI: '1'

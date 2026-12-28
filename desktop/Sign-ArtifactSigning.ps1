@@ -12,7 +12,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$File,
-    [Parameter(Mandatory)][string]$SumsFile,                 # contains exactly "<sha256>  <file name>"
+    [string]$SumsFile,                                       # installers: contains exactly "<sha256>  <file name>"; omit for the inner FoxEdge.exe
     # Microsoft's tool is only the 0.9.1-beta series on NuGet ("sign" 1.x belongs to an unrelated project), so the version
     # AND the package bytes are pinned. 26475.3 targets .NET 8 and has the artifact-signing command.
     [string]$SignToolVersion = '0.9.1-beta.26475.3',
@@ -20,9 +20,12 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $name = Split-Path -Leaf $File
-if ($name -notin @('FoxEdge-Setup.exe', 'FoxEdge-Labs-Setup.exe')) { throw 'Only the FoxEdge installers can be signed here.' }
+# FoxEdge.exe is the inner application binary, signed by desktop/build.cjs BEFORE it is embedded in the installer. It has no
+# checksum file yet (the installer's SHA256SUMS.txt is written after the installer is built), so it takes no -SumsFile.
+if ($name -notin @('FoxEdge-Setup.exe', 'FoxEdge-Labs-Setup.exe', 'FoxEdge.exe')) { throw 'Only the FoxEdge installers and FoxEdge.exe can be signed here.' }
+if (($name -eq 'FoxEdge.exe') -eq [bool]$SumsFile) { throw 'Installers need -SumsFile; the inner FoxEdge.exe must not have one.' }
 $target = (Resolve-Path -LiteralPath $File).Path
-$sums = (Resolve-Path -LiteralPath $SumsFile).Path
+$sums = if ($SumsFile) { (Resolve-Path -LiteralPath $SumsFile).Path } else { $null }
 
 function Set-Output([string]$Value) { if ($env:GITHUB_OUTPUT) { "signed=$Value" >> $env:GITHUB_OUTPUT } }
 function Add-Summary([string]$Text) { if ($env:GITHUB_STEP_SUMMARY) { $Text >> $env:GITHUB_STEP_SUMMARY } }
@@ -46,7 +49,7 @@ foreach ($v in 'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE') {
     if ([Environment]::GetEnvironmentVariable($v) -notmatch '\A[A-Za-z0-9._-]{1,100}\z') { throw "$v has unexpected characters." }
 }
 $before = (Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash.ToLowerInvariant()
-if ((Get-Content -LiteralPath $sums -Raw).Trim() -ne "$before  $name") { throw 'The installer changed after it was tested; refusing to sign it.' }
+if ($sums -and (Get-Content -LiteralPath $sums -Raw).Trim() -ne "$before  $name") { throw 'The installer changed after it was tested; refusing to sign it.' }
 
 $temp = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $work = Join-Path $temp ('foxedge-sign-' + [guid]::NewGuid().ToString('N'))
@@ -84,7 +87,7 @@ if ($env:FOXEDGE_PUBLISHER -and $sig.SignerCertificate.Subject -ne $env:FOXEDGE_
 
 $after = (Get-FileHash -Algorithm SHA256 -LiteralPath $target).Hash.ToLowerInvariant()
 if ($after -eq $before) { throw 'Signing left the file unchanged.' }
-[IO.File]::WriteAllText($sums, "$after  $name`n")           # the digest handoff now covers the signed bytes
+if ($sums) { [IO.File]::WriteAllText($sums, "$after  $name`n") }   # the digest handoff now covers the signed bytes
 Write-Host "Signed $name. Publisher: $($sig.SignerCertificate.Subject). SHA-256 $after"
 Add-Summary "### Signed`n$name signed by $($sig.SignerCertificate.Subject).`nSHA-256 ``$after``"
 Set-Output 'true'

@@ -101,6 +101,23 @@ function signWindows(file, verifyOnly = false) {
     '-File', path.resolve(file), ...(verifyOnly ? ['-VerifyOnly'] : []),
   ]);
 }
+// [NEW DRAFT] Optional Azure Artifact Signing of the inner FoxEdge.exe, only when the workflow sets FOXEDGE_AZURE_SIGN=1. The
+// script skips with an [UNSIGNED DEV BUILD] notice when secrets are absent or on pull requests. The Azure secrets are taken out
+// of process.env right away, so csc, the smoke tests and every installer this script starts never inherit them.
+const AZURE_SECRET_NAMES = ['AZURE_TENANT_ID', 'AZURE_CLIENT_ID', 'AZURE_CLIENT_SECRET', 'ARTIFACT_SIGNING_ENDPOINT',
+  'ARTIFACT_SIGNING_ACCOUNT', 'ARTIFACT_SIGNING_PROFILE', 'FOXEDGE_PUBLISHER'];
+const azureSecrets = {};
+for (const k of AZURE_SECRET_NAMES) {
+  if (process.env[k]) azureSecrets[k] = process.env[k];
+  delete process.env[k];
+}
+function signInnerWithAzure(file) {
+  if (process.env.FOXEDGE_AZURE_SIGN !== '1') return;
+  const { spawnSync } = require('child_process');
+  const done = spawnSync(ps, ['-NoProfile', '-NonInteractive', '-File', path.resolve('desktop/Sign-ArtifactSigning.ps1'),
+    '-File', path.resolve(file)], { stdio: 'inherit', env: { ...process.env, ...azureSecrets } });
+  if (done.status !== 0) throw new Error('Signing the inner FoxEdge.exe failed');
+}
 function compile(name, sources, extra) {
   run(csc, [
     '/nologo',
@@ -122,6 +139,7 @@ const sources = ['desktop/Browser.cs', 'desktop/ChromeImport.cs', 'desktop/Impor
 compile(payload + '/FoxEdge.exe', sources, appRefs);
 // Sign before embedding, then sign the completed installer.
 signWindows(payload + '/FoxEdge.exe');
+signInnerWithAzure(payload + '/FoxEdge.exe');
 const names = fs
   .readdirSync(payload)
   .filter((n) => n !== 'Pages')
