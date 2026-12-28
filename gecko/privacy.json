@@ -64,5 +64,12 @@
   "browser.sessionhistory.max_total_viewers": 0,
   "browser.cache.memory.capacity": 32768,
   "browser.sessionstore.max_tabs_undo": 3,
-  "browser.tabs.unloadOnLowMemory": true
+  "browser.tabs.unloadOnLowMemory": true,
+  "signon.rememberSignons": false,
+  "signon.autofillForms": false,
+  "browser.formfill.enable": false,
+  "extensions.formautofill.addresses.enabled": false,
+  "extensions.formautofill.creditCards.enabled": false,
+  "dom.events.asyncClipboard.clipboardItem": false,
+  "dom.events.asyncClipboard.readText": false
 }

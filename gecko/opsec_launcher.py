@@ -37,6 +37,7 @@ import daily_profile
 import opsec_ui
 import proxy
 from systools import which_safe
+import tzmap
 
 HERE = Path(__file__).resolve().parent
 DISCLAIMER = ("FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed proxy routing. "
@@ -110,6 +111,8 @@ TOOL_FILES = ("metadata_scrubber.html", "metadata_scrubber.css", "metadata_scrub
 START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2", "edge-256.png", "edge-32.png")
 # Add-ons that phone home to third parties. The Daily Driver provisions them into ITS OWN profile (gecko/daily_profile.py);
 # OPSEC Mode must never see them, so any install-wide policy that would install one is a launch blocker.
+# FoxEdge's own add-ons: a bare {"installation_mode": "allowed"|"blocked"} for these installs nothing and is what distribution/policies.json holds.
+FOXEDGE_EXTENSION_IDS = ("fireedge-wallet-labs@fireedge.invalid", "tab-freezer@fireedge.invalid")
 BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net",
                          "fireedge-wallet-labs@fireedge.invalid", "foxedge-opsec-button@fireedge.invalid")
 EXTENSION_EGRESS = ("sponsor.ajay.app", "addons.mozilla.org", "easylist.to", "pgl.yoyo.org", "raw.githubusercontent.com")
@@ -153,8 +156,18 @@ def merge(*layers: dict) -> dict:
 VPN_PREFS = proxy.direct_prefs()                       # type 0 plus every other leak pref (WebRTC, TRR, HTTP/3, probes, prefetch)
 
 
-def build_prefs(kind: str, host: str, port) -> dict:
-    """Every OPSEC session has a proxy. There is no proxy-less mode."""
+def build_prefs(kind: str, host: str, port, tz: str | None = None) -> dict:
+    """Every OPSEC session has a proxy. There is no proxy-less mode. `tz` (Custom Proxy = kind "socks5" only) swaps full
+    resistFingerprinting for Fingerprinting Protection without the UTC override; Tor ("tor"), VPN and the rest refuse it."""
+    if tz is not None:
+        if kind != "socks5":
+            raise ValueError("a session timezone is only allowed in Custom Proxy mode; Tor/Arti stays UTC")
+        prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, proxy.proxy_prefs(kind, host, port))
+        prefs.update(TZ_PREFS)
+        problems = proxy.audit(prefs)
+        if problems:
+            raise ValueError("Refusing to start: " + "; ".join(problems))
+        return prefs
     if kind == "vpn":                       # System VPN mode: no browser-level proxy at all; the OS routes
         prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, VPN_PREFS)
         problems = proxy.audit_direct(prefs)
@@ -265,11 +278,78 @@ def wipe_schedule(windows: bool) -> list[float]:
     return [min(0.1 * 2 ** n, 2.0) for n in range(8)]
 
 
-def sweep() -> list[Path]:
-    """Remove stale profiles from a SIGKILLed run. Only marked directories owned by this user."""
-    removed = []
-    for path in sorted(Path(tempfile.gettempdir()).glob(PREFIX + "*")):
-        if _is_ours(path) and wipe(path):
+SWEEP_GRACE = 60.0       # a profile this young may not have its session record yet (the launcher writes it right after Firefox starts)
+
+
+def live_session(path: Path, identity=None, now=time.time) -> str | None:
+    """Why `path` must NOT be swept (a still-running session), or None when it is dead/orphaned.
+    A profile is live if any pid in its session record (runner, Firefox, Arti) is still the same process (start time matches),
+    or if it has no session record yet and was created moments ago. An Arti state dir is live if a live profile points at it."""
+    identity = identity or opsec_ui.proc_identity
+    doc = opsec_ui.read_session(path)
+    for name in ("runner", "firefox", "arti"):
+        entry = doc.get(name)
+        if isinstance(entry, dict):
+            try:
+                pid = int(entry["pid"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if pid > 1 and entry.get("id") is not None and identity(pid) == entry["id"]:
+                return f"{name} pid {pid} is still running"
+            if pid > 1 and entry.get("id") is None and _pid_exists(pid):
+                return f"{name} pid {pid} is still running (start time unknown)"
+    if not doc:
+        try:
+            if now() - path.lstat().st_mtime < SWEEP_GRACE:
+                return "created moments ago (no session record yet)"
+        except OSError:
+            pass
+    return None
+
+
+def _pid_exists(pid: int) -> bool:
+    """Conservative liveness for an entry whose start time could not be read. Never sends a signal on Windows."""
+    if opsec_ui.is_windows():
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:
+        return True
+    return True
+
+
+def sweep(identity=None, now=time.time, rm=None) -> list[Path]:
+    """Remove stale profiles from a SIGKILLed run. Only marked directories owned by this user, and NEVER a session whose
+    processes are still running (use --burn for those). Prints a note for each live session it leaves alone."""
+    rm = rm or wipe
+    removed, protected = [], set()
+    candidates = [p for p in sorted(Path(tempfile.gettempdir()).glob(PREFIX + "*")) if _is_ours(p)]
+    profiles = [p for p in candidates if not p.name.startswith(PREFIX + "arti-")]
+    for path in profiles:
+        reason = live_session(path, identity, now)
+        if reason:
+            print(f"skipped {path} (live session: {reason}); use --burn to end it", file=sys.stderr)
+            doc = opsec_ui.read_session(path)
+            if isinstance(doc.get("arti_dir"), str):
+                protected.add(os.path.realpath(doc["arti_dir"]))
+            continue
+        if rm(path):
+            removed.append(path)
+    for path in candidates:
+        if not path.name.startswith(PREFIX + "arti-"):
+            continue
+        if os.path.realpath(path) in protected:
+            print(f"skipped {path} (used by a live session)", file=sys.stderr)
+            continue
+        try:
+            if now() - path.lstat().st_mtime < SWEEP_GRACE or now() - (path / "arti.log").stat().st_mtime < SWEEP_GRACE:
+                print(f"skipped {path} (arti state in use moments ago)", file=sys.stderr)
+                continue
+        except OSError:
+            pass
+        if rm(path):
             removed.append(path)
     return removed
 
@@ -313,7 +393,16 @@ def _stop(child, grace: float = 10.0, run=subprocess.run) -> None:
 PROXY_LOST = 71
 
 
-STRIP_ENV_EXACT = frozenset({"SSLKEYLOGFILE", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FOXEDGE_PROXY_URI", "MOZ_LOG", "MOZ_LOG_FILE"})
+# Custom Proxy mode with an explicit --tz: Firefox's Fingerprinting Protection replaces full resistFingerprinting so the timezone can follow
+# the proxy's exit region ("-JSDateTimeUTC" leaves Date/Intl on the process TZ). Tor/Arti never gets these: it stays UTC + en-US + letterboxing.
+TZ_PREFS = {
+    "privacy.resistFingerprinting": False,
+    "privacy.resistFingerprinting.pbmode": False,
+    "privacy.fingerprintingProtection": True,
+    "privacy.fingerprintingProtection.pbmode": True,
+    "privacy.fingerprintingProtection.overrides": "+AllTargets,-JSDateTimeUTC",
+}
+STRIP_ENV_EXACT = frozenset({"TZ", "SSLKEYLOGFILE", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FOXEDGE_PROXY_URI", "MOZ_LOG", "MOZ_LOG_FILE"})
 STRIP_ENV_PREFIXES = ("XRE_", "NSPR_LOG", "FOXEDGE_")
 
 
@@ -323,12 +412,15 @@ def firefox_environment(environ) -> dict:
     return {k: v for k, v in environ.items() if k not in STRIP_ENV_EXACT and not k.startswith(STRIP_ENV_PREFIXES)}
 
 
-def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
+def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None, tz_env: str | None = None) -> int:
     """Run Firefox to exit. `watchdog()` returning True (the proxy died) stops the browser at once."""
     argv = [firefox, "-no-remote", "-profile", str(profile), *extra_args]
     if opsec_ui.is_windows():
         argv.insert(1, "-wait-for-browser")             # else firefox.exe may be only a launcher that exits while the browser runs on
-    child = popen(argv, env={**firefox_environment(os.environ), **FIREFOX_ENV}, shell=False)
+    env = {**firefox_environment(os.environ), **FIREFOX_ENV}           # an inherited TZ is dropped: only the launcher may set one
+    if tz_env:
+        env["TZ"] = tz_env
+    child = popen(argv, env=env, shell=False)
     try:
         try:
             opsec_ui.record_session(profile, child.pid, SESSION_EXTRAS)     # lets --burn / the Burn window find everything
@@ -611,7 +703,11 @@ def _policy_doc_findings(label: str, doc: dict) -> list[str]:
     for ext_id, entry in settings.items():
         wants = isinstance(entry, dict) and (entry.get("install_url") or
                                              entry.get("installation_mode") in ("force_installed", "normal_installed"))
-        if wants or ext_id in BLOCKED_EXTENSION_IDS:
+        # {"installation_mode": "allowed"|"blocked"} only permits or forbids; it installs nothing, so it is accepted for FoxEdge's own
+        # add-on ids (the extension lockdown in distribution/policies.json). Any entry for a third-party id on the list stays refused.
+        inert = ext_id in FOXEDGE_EXTENSION_IDS and isinstance(entry, dict) and entry.get("installation_mode") in ("allowed", "blocked") \
+            and set(entry) <= {"installation_mode", "blocked_install_message"}
+        if wants or (ext_id in BLOCKED_EXTENSION_IDS and not inert):
             found.append(f"{label}: policy installs or manages extension {ext_id}")
     if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
         found.append(f"{label}: legacy Extensions.Install policy")
@@ -722,20 +818,21 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
 
 
 def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None,
-           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None) -> int:
+           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None, tz: str | None = None) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed.
     burn_window=True also shows the always-on-top Burn & Close window (a separate process, stopped before the wipe)."""
     try:
-        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash)
+        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz)
     finally:
         if splash is not None:
             splash.close()                              # a no-op once it was handed over (browser started); instant on any abort
 
 
-def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash) -> int:
+def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz=None) -> int:
     if splash is not None:
         splash.status(SPLASH_STAGES[1])
-    prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
+    tz_env = tzmap.resolve(tz, opsec_ui.is_windows()) if tz is not None else None
+    prefs = build_prefs(kind, host, port, tz)               # nothing exists on disk yet if this raises
     injected = policy_findings(firefox)
     if injected:
         raise ValueError("this Firefox install would inject extensions into OPSEC Mode; remove the install-wide extension "
@@ -763,7 +860,7 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
                 child = started(*a, **k)
                 splash.close(grace=2.5)
                 return child
-        code = run_firefox(firefox, profile, extra_args, popen, watchdog)
+        code = run_firefox(firefox, profile, extra_args, popen, watchdog, tz_env)
         loaded = scan_profile_extensions(profile)
         if loaded:
             print("ZERO-LEAK VIOLATION: " + "; ".join(loaded), file=sys.stderr)
@@ -795,6 +892,122 @@ def emit_lock_cfg(folder: Path, kind: str, host: str, port) -> list[Path]:
     return [cfg, boot]
 
 
+PREFLIGHT_EXIT = 3
+PREFLIGHT_TIMEOUT = 900.0
+LIVE_VERIFY = HERE.parent / "scripts" / "fe_live_verify.py"
+
+
+def preflight_stack(args) -> tuple[str, str, int, str | None]:
+    """(kind, host, port, tz) of the stack the flags configure. The port is a placeholder: only the written prefs are checked here."""
+    network = args.network or ("proxy" if args.proxy_uri else "arti")
+    if network == "vpn":
+        if args.tz is not None:
+            raise ValueError("--tz is only allowed with --network proxy")
+        return "vpn", "-", 0, None
+    if network == "proxy":
+        return "socks5", "127.0.0.1", 9050, args.tz
+    if args.tz is not None:
+        raise ValueError("--tz is only allowed with --network proxy")
+    return "tor", "127.0.0.1", 9050, None
+
+
+def fast_preflight(args) -> list[str]:
+    """Launcher-only checks, no browser: the prefs for the configured stack build and audit, and the user.js that would be written
+    reads back clean (make_profile re-audits the file). The profile exists only inside this call and is always wiped."""
+    kind, host, port, tz = preflight_stack(args)
+    if tz is not None:
+        tzmap.resolve(tz, opsec_ui.is_windows())
+    prefs = build_prefs(kind, host, port, tz)
+    profile = make_profile(prefs)
+    try:
+        return [] if (profile / "user.js").is_file() else ["user.js was not written"]
+    finally:
+        if not wipe(profile):
+            return [f"could not wipe the preflight profile {profile}"]
+
+
+def live_preflight(firefox: str, timeout: float = PREFLIGHT_TIMEOUT, popen=subprocess.Popen) -> list[str]:
+    """Run scripts/fe_live_verify.py (leak phases: dead-proxy canaries + local self-check; loopback only) in a private temp dir that is
+    removed afterwards. A missing script, a timeout or any FAIL row is a failure. The checker's Marionette lives ONLY in that run."""
+    if not LIVE_VERIFY.is_file():
+        return [f"{LIVE_VERIFY.name} not found; cannot run the leak preflight"]
+    scratch = Path(tempfile.mkdtemp(prefix="foxedge-preflight-"))
+    reasons: list[str] = []
+    try:
+        env = {k: v for k, v in os.environ.items() if not k.startswith("FOXEDGE_")}
+        env["TMPDIR"] = env["TEMP"] = env["TMP"] = str(scratch)
+        out = scratch / "out.txt"
+        with open(out, "wb") as stream:
+            posix = os.name == "posix"
+            child = popen([sys.executable, "-B", str(LIVE_VERIFY), "--firefox", firefox, "--repo", str(HERE.parent), "--phase", "leak"],
+                          env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT, shell=False, start_new_session=posix)
+            try:
+                code = child.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                code = None
+                _kill_group(child)
+        text = out.read_text(encoding="utf-8", errors="replace")
+        if code is None:
+            reasons.append(f"leak preflight timed out after {timeout:.0f}s")
+        elif code != 0:
+            reasons.append(f"leak preflight exited with code {code}")
+        reasons += [line.strip()[:300] for line in text.splitlines() if line.startswith("FAIL")]
+    except OSError as error:
+        reasons.append(f"could not run the leak preflight: {error}")
+    finally:
+        shutil.rmtree(scratch, ignore_errors=True)       # every profile the checker made lives inside `scratch`
+        if os.path.lexists(scratch):
+            reasons.append(f"could not remove {scratch}")
+    return reasons
+
+
+def _kill_group(child) -> None:
+    """Stop the checker AND the Firefox it started (only processes this call started)."""
+    try:
+        if opsec_ui.is_windows():
+            opsec_ui.kill_tree(child.pid)
+        else:
+            os.killpg(child.pid, signal.SIGKILL)
+    except (OSError, ValueError):
+        pass
+    try:
+        child.wait(timeout=15)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def write_preflight_log(path, reasons: list[str]) -> None:
+    """The failure reason goes to a local file only (0600). Nothing is sent anywhere."""
+    lines = ["FoxEdge preflight FAILED: browsing was not started."] + [f"- {r}" for r in reasons]
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        stream.write("\n".join(lines) + "\n")
+
+
+def run_preflight(args, fast=None, live=None) -> int:
+    """0 = every check passed (the caller then launches normally); PREFLIGHT_EXIT = aborted, nothing is left on disk, reason logged."""
+    firefox = args.firefox or which_safe("firefox")
+    if not firefox or not os.access(firefox, os.X_OK):
+        print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
+        return 2
+    reasons: list[str] = []
+    try:
+        reasons += (fast or fast_preflight)(args)
+    except (ValueError, OSError) as error:
+        reasons.append(str(error))
+    if not reasons:
+        reasons += (live or live_preflight)(firefox)
+    if reasons:
+        try:
+            write_preflight_log(args.preflight_log, reasons)
+        except OSError as error:
+            print(f"WARNING: could not write {args.preflight_log}: {error}", file=sys.stderr)
+        print("Preflight FAILED, not starting: " + "; ".join(reasons[:3]) + f" (details: {args.preflight_log})", file=sys.stderr)
+        return PREFLIGHT_EXIT
+    print("Preflight passed (loopback checks only; nothing left the machine).", file=sys.stderr)
+    return 0
+
+
 class _QuietParser(argparse.ArgumentParser):
     def error(self, message):
         if "://" in message or "@" in message or message.count(":") >= 3:        # may echo a proxy login the user typed
@@ -823,6 +1036,14 @@ def main(argv=None) -> int:
     cli.add_argument("--no-vpn-check", action="store_true", help="with --network vpn: do not require an active VPN tunnel interface")
     cli.add_argument("--test-proxy", action="store_true", help="test --proxy-uri through the forwarder (success and latency), then exit")
     cli.add_argument("--arti", help="with --network arti: path to an arti binary you installed (default: arti on PATH)")
+    cli.add_argument("--tz", metavar="ZONE", help="with --network proxy ONLY: session timezone, an IANA name (America/New_York) or a POSIX "
+                     "TZ string (EST5EDT). Switches full resistFingerprinting to Fingerprinting Protection without the UTC override. "
+                     "Tor/Arti and VPN modes refuse it and stay UTC.")
+    cli.add_argument("--preflight", "--verify", dest="preflight", action="store_true",
+                     help="before opening the browser, run the real-Firefox leak checks (scripts/fe_live_verify.py, local canaries only, no third-party "
+                     "requests); on any failure wipe everything, log the reason locally and exit 3")
+    cli.add_argument("--preflight-log", metavar="FILE", default="foxedge-preflight.log",
+                     help="where --preflight writes its failure reason (default: ./foxedge-preflight.log, mode 0600)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
@@ -835,6 +1056,10 @@ def main(argv=None) -> int:
             for path in sweep():
                 print("removed", path)
             return 0
+        if args.preflight:
+            code = run_preflight(args)
+            if code:
+                return code
         if args.zero_leak_audit:
             if args.port is None:
                 cli.error("--port is required")
@@ -867,6 +1092,8 @@ def main(argv=None) -> int:
         if not firefox or not os.access(firefox, os.X_OK):
             print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
             return 2
+        if args.tz is not None:
+            cli.error("--tz is only allowed with --network proxy")
         return launch(firefox, args.kind, args.host, args.port, burn_window=args.burn_window,
                       splash=make_splash(args.no_splash))
     except (ValueError, OSError) as error:

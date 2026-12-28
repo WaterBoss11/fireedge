@@ -1,0 +1,16 @@
+{
+  "policies": {
+    "ExtensionSettings": {
+      "*": {
+        "installation_mode": "blocked",
+        "blocked_install_message": "Only the FoxEdge wallet and tab freezer may be installed in this Firefox."
+      },
+      "fireedge-wallet-labs@fireedge.invalid": {
+        "installation_mode": "allowed"
+      },
+      "tab-freezer@fireedge.invalid": {
+        "installation_mode": "allowed"
+      }
+    }
+  }
+}

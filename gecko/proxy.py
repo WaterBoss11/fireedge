@@ -28,6 +28,7 @@ LEAK_PREFS = {
     "network.proxy.allow_hijacking_localhost": True,  # loopback goes through the proxy too, never a direct bypass
     "network.proxy.autoconfig_url": "",               # no PAC script can reroute traffic
     "network.proxy.socks_remote_dns": True,           # names are resolved by the proxy, not locally
+    "network.proxy.socks5_remote_dns": True,          # the SOCKS5-specific twin of the pref above (present in ESR 153); pinned as well
     "network.trr.mode": 5,                            # DoH/TRR explicitly off
     "media.peerconnection.enabled": False,            # WebRTC can open direct UDP sockets
     "network.http.http3.enable": False,               # QUIC is UDP and cannot ride SOCKS5 TCP or HTTP CONNECT

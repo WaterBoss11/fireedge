@@ -280,7 +280,7 @@ class Lifecycle(Env):
         (stale / "user.js").write_text("x")
         other = self.root / (opsec.PREFIX + "unmarked")
         other.mkdir()
-        self.assertEqual(opsec.sweep(), [stale])
+        self.assertEqual(opsec.sweep(now=lambda: time.time() + opsec.SWEEP_GRACE + 5), [stale])      # a profile with no live process and no recent activity
         self.assertTrue(other.exists())
         self.assertFalse(stale.exists())
 

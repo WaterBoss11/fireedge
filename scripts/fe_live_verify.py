@@ -121,6 +121,7 @@ def neterror(message):
 class Browser:
     def __init__(self, firefox, profile, port, extra_args=(), extra_env=None):
         env = {**os.environ, "MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1", **(extra_env or {})}
+        env = {k: v for k, v in env.items() if v is not None}           # extra_env {"TZ": None} removes an inherited variable
         self.proc = subprocess.Popen([firefox, "-no-remote", "-profile", str(profile), "-marionette",
                                       "-remote-allow-system-access", "-headless", *extra_args, "about:blank"],
                                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -678,6 +679,172 @@ def phase_c(args, root, repo):
         server.server_close()
 
 
+# ------------------------------------------------------------------ Phase D: tab freezer, freeze and wake on real Firefox
+FREEZER_ID = "tab-freezer@fireedge.invalid"
+FREEZER_UUID = "7c2e9b14-31d8-4f6a-8e0b-2a5d9c4e6f10"
+
+
+class PageServer(http.server.ThreadingHTTPServer):
+    """Two tiny local pages; records the Sec-Fetch-Site of every request so a wake can be seen not to re-issue the navigation."""
+    daemon_threads = True
+
+    def __init__(self):
+        self.hits = []
+        server = self
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                server.hits.append((self.path, self.headers.get("Sec-Fetch-Site")))
+                body = f"<!doctype html><title>page {self.path}</title><h1 id=h>page {self.path}</h1><textarea id=t></textarea>".encode()
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+        super().__init__(("127.0.0.1", 0), Handler)
+        self.port = self.server_address[1]
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+
+def tab_urls(b):
+    b.m.call("Marionette:SetContext", {"value": "chrome"})
+    urls = b.m.script("return [...gBrowser.tabs].map(t=>t.linkedBrowser.currentURI.spec)")
+    b.m.call("Marionette:SetContext", {"value": "content"})
+    return urls
+
+
+def phase_d(args, root, repo):
+    """D: a background tab idles, the REAL extension freezes it, the frozen page shows a snapshot (B-1: not 'nothing to restore'),
+    clicking wakes it back to the original page through history (B-2). Takes about two minutes: the shortest idle time is 1 minute."""
+    source = repo / "labs" / "tab-freezer"
+    if not (source / "manifest.json").is_file():
+        record("SKIP", "D tab freezer sources not found")
+        return
+    profile = root / "profile-d"
+    profile.mkdir()
+    port = free_port()
+    prefs = {"marionette.port": port, "extensions.webextensions.uuids": json.dumps({FREEZER_ID: FREEZER_UUID}),
+             "datareporting.healthreport.uploadEnabled": False, "app.update.auto": False, "app.normandy.enabled": False,
+             "network.captive-portal-service.enabled": False, "browser.shell.checkDefaultBrowser": False,
+             "toolkit.telemetry.reportingpolicy.firstRun": False, "browser.aboutwelcome.enabled": False,
+             "dom.security.https_only_mode": False, "network.proxy.type": 0}
+    (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+    pages = PageServer()
+    b = None
+    try:
+        b = Browser(args.firefox, profile, port)
+        b.m.call("Marionette:SetContext", {"value": "chrome"})
+        added = b.m.call("Addon:Install", {"path": str(source), "temporary": True})
+        check(isinstance(added, dict) and added.get("value") == FREEZER_ID, "D1 temporary install of the tab freezer", str(added))
+        b.m.call("Marionette:SetContext", {"value": "content"})
+        first = b.m.call("WebDriver:GetWindowHandles")
+        original = f"http://127.0.0.1:{pages.port}/a"
+        b.m.call("WebDriver:Navigate", {"url": original})
+        handle_a = (first if isinstance(first, list) else first.get("value"))[0]
+        handle_b = b.m.call("WebDriver:NewWindow", {"type": "tab", "focus": True})
+        handle_b = handle_b.get("handle") if isinstance(handle_b, dict) else handle_b
+        b.m.call("WebDriver:SwitchToWindow", {"handle": handle_b, "focus": True})
+        b.m.call("WebDriver:Navigate", {"url": f"moz-extension://{FREEZER_UUID}/options.html"})
+        b.m.script("""const cb=arguments[arguments.length-1];const box=document.getElementById('minutes');
+          box.value='1';box.dispatchEvent(new Event('change'));setTimeout(()=>cb(true),600);""", is_async=True)
+        pages.hits.clear()
+        deadline, frozen = time.monotonic() + 200, False
+        while time.monotonic() < deadline:
+            urls = tab_urls(b)
+            if any(u.startswith(f"moz-extension://{FREEZER_UUID}/frozen.html") for u in urls):
+                frozen = True
+                break
+            time.sleep(5)
+        check(frozen, "D2 the idle background tab was frozen by the real extension", json.dumps(tab_urls(b)))
+        if frozen:
+            b.m.call("WebDriver:SwitchToWindow", {"handle": handle_a, "focus": True})
+            time.sleep(1.5)
+            state = b.m.script("""const gone=document.getElementById('gone'),stage=document.getElementById('stage'),shot=document.getElementById('shot');
+              return {goneHidden:gone.hidden,stageHidden:stage.hidden,image:(shot.src||'').slice(0,22),title:document.title,
+                      card:document.getElementById('title').textContent,url:document.getElementById('url').textContent};""")
+            check(state["goneHidden"] and not state["stageHidden"] and state["image"].startswith("data:image/jpeg"),
+                  "D3 frozen page shows the snapshot (not 'nothing to restore')", json.dumps(state))
+            check(state["title"] == "Frozen tab" and original in state["url"], "D4 tab title stays generic and the card shows the original URL", json.dumps(state))
+            before = len(pages.hits)
+            b.m.script("document.getElementById('overlay').click()")
+            woke = False
+            for _ in range(40):
+                time.sleep(0.5)
+                if original in tab_urls(b):
+                    woke = True
+                    break
+            check(woke, "D5 clicking the frozen tab wakes it back to the original page", json.dumps(tab_urls(b)))
+            time.sleep(1)
+            site = [h for h in pages.hits[before:] if h[0] == "/a"]
+            check(all(h[1] != "same-origin" for h in site), "D6 wake does not re-issue the URL as a same-origin navigation", json.dumps(site))
+    except (MarionetteError, OSError, KeyError, TypeError, ValueError) as error:
+        record("FAIL", "D tab freezer phase", f"{type(error).__name__}: {str(error)[:160]}")
+    finally:
+        if b is not None:
+            b.quit()
+        pages.shutdown()
+        pages.server_close()
+
+
+# ------------------------------------------------------------------ Phase E: session timezone (Custom Proxy) vs Tor/Arti UTC lock
+def phase_e(args, root, repo):
+    """E: Custom Proxy with --tz uses Fingerprinting Protection and the process TZ, so getTimezoneOffset() and Intl must agree on that zone;
+    Tor/Arti prefs with the same inherited TZ must still report UTC (full resistFingerprinting). Loopback only, no navigation needed."""
+    opsec = load_opsec(repo)
+    sys.path.insert(0, str(repo / "gecko"))
+    try:
+        import tzmap
+    finally:
+        sys.path.pop(0)
+    zone = "America/New_York"
+    windows = sys.platform == "win32"
+    tz_env = tzmap.resolve(zone, windows)
+    cases = (("custom+tz", opsec.build_prefs("socks5", "127.0.0.1", 9, zone), tz_env),
+             ("tor", opsec.build_prefs("tor", "127.0.0.1", 9), None))
+    for name, prefs, env_tz in cases:
+        port, profile = free_port(), root / f"profile-e-{name}"
+        profile.mkdir()
+        prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
+        (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
+        # The launcher's own environment rule: an inherited TZ is dropped; only the launcher may set one. The Tor case is given a hostile TZ.
+        env = {**opsec.FIREFOX_ENV, "TZ": env_tz if env_tz else "America/Los_Angeles" if not windows else "PST8PDT"}
+        b = None
+        try:
+            b = Browser(args.firefox, profile, port, extra_env=env)
+            b.m.call("Marionette:SetContext", {"value": "content"})
+            # the PAGE's own Date/Intl (wrappedJSObject): fingerprint protection is applied per page realm, not to Marionette's sandbox
+            got = b.m.script("const w=window.wrappedJSObject;const o=w.Intl.DateTimeFormat().resolvedOptions();"
+                             "return {offset:new w.Date().getTimezoneOffset(),zone:o.timeZone,locale:o.locale,"
+                             "jan:new w.Date(2026,0,15).getTimezoneOffset(),jul:new w.Date(2026,6,15).getTimezoneOffset()}")
+        except (MarionetteError, OSError) as error:
+            record("FAIL", f"E [{name}] Firefox started and reported its timezone", str(error)[:160])
+            continue
+        finally:
+            if b is not None:
+                b.quit()
+        if name == "tor":
+            check(got["offset"] == 0 and got["jan"] == 0 and got["jul"] == 0 and "Los_Angeles" not in got["zone"],
+                  "E1 Tor/Arti prefs stay at UTC+0 (no DST) even if the parent had set TZ", json.dumps(got))
+            if got["zone"] not in ("UTC", "Etc/UTC"):
+                record("INFO", "E1b Tor/Arti Intl zone name for UTC+0 (Firefox's own spoof value, unchanged by FoxEdge)", got["zone"])
+            check(got["locale"].lower().startswith("en-us"), "E2 Tor/Arti prefs keep the en-US locale", json.dumps(got))
+        else:
+            import datetime, zoneinfo
+            try:
+                want = {k: int(-zoneinfo.ZoneInfo(zone).utcoffset(datetime.datetime(2026, m, 15)).total_seconds() // 60) for k, m in (("jan", 1), ("jul", 7))}
+            except Exception:                           # no tz database (Windows without tzdata): use the standard US Eastern offsets
+                want = {"jan": 300, "jul": 240}
+            aligned = got["jan"] == want["jan"] and got["jul"] == want["jul"]
+            check(aligned, "E3 Custom Proxy --tz: getTimezoneOffset() follows the session timezone (Jan and Jul)", f"{json.dumps(got)} want {want}")
+            if windows:
+                record("INFO", "E4 Windows: Intl zone name vs C-runtime TZ", f"TZ={tz_env} Intl={got['zone']} offsets {got['jan']}/{got['jul']}")
+            else:
+                check(got["zone"] == zone, "E4 Custom Proxy --tz: Intl resolvedOptions().timeZone matches the Date offset zone", json.dumps(got))
+
+
 def print_summary():
     """Clean PASS / FAIL / INFO table of every check from every phase."""
     shorten = lambda text, n: text if len(text) <= n else text[:n - 1] + "\u2026"
@@ -691,6 +858,13 @@ def print_summary():
     print("  ".join(f"{k} {v}" for k, v in counts.items()) + f"   (total {len(RESULTS)})")
 
 
+def exit_code(results) -> int:
+    """Nonzero on any FAIL, and also when no check passed at all (a run that verified nothing must not look green)."""
+    if any(s == "FAIL" for s, _, _ in results) or not any(s == "PASS" for s, _, _ in results):
+        return 1
+    return 0
+
+
 def main():
     cli = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     cli.add_argument("--firefox", required=True, help="path to the Firefox binary")
@@ -698,33 +872,47 @@ def main():
     cli.add_argument("--xpi", type=pathlib.Path)
     cli.add_argument("--expect-sha256")
     cli.add_argument("--lan-canary", action="store_true")
-    cli.add_argument("--phase", choices=("a", "b", "c", "both", "all"), default="all",
-                     help="a: add-on CSP, b: dead-proxy leaks, c: local self-check, both: a+b, all: a+b+c")
+    cli.add_argument("--phase", choices=("a", "b", "c", "d", "e", "leak", "both", "all"), default="all",
+                     help="a: add-on CSP, b: dead-proxy leaks, c: local self-check, d: tab freezer freeze/wake (about 2 min), e: session timezone, "
+                     "leak: b+c (what --preflight runs), both: a+b, all: a+b+c+d+e. Exit code is nonzero on ANY FAIL, on a crashed phase, and when nothing passed.")
     cli.add_argument("--keep", action="store_true", help="keep the temp profiles for inspection")
     args = cli.parse_args()
     repo = args.repo.resolve()
     xpi = (args.xpi or repo / "dist" / "FireEdge-Wallet-Review.xpi").resolve()
-    if not pathlib.Path(args.firefox).exists() or not xpi.is_file() or not (repo / "gecko" / "proxy.py").is_file():
+    needs_xpi = args.phase in ("a", "both", "all")
+    if not pathlib.Path(args.firefox).exists() or (needs_xpi and not xpi.is_file()) or not (repo / "gecko" / "proxy.py").is_file():
         sys.exit("Missing Firefox binary, XPI or gecko/proxy.py")
-    digest = hashlib.sha256(xpi.read_bytes()).hexdigest()
-    print(f"XPI {xpi.name} sha256={digest}")
-    if args.expect_sha256 and args.expect_sha256 != digest:
-        sys.exit("XPI SHA-256 mismatch, refusing to continue")
+    if needs_xpi:
+        digest = hashlib.sha256(xpi.read_bytes()).hexdigest()
+        print(f"XPI {xpi.name} sha256={digest}")
+        if args.expect_sha256 and args.expect_sha256 != digest:
+            sys.exit("XPI SHA-256 mismatch, refusing to continue")
     root = pathlib.Path(tempfile.mkdtemp(prefix="fe-live-"))
+
+    def guarded(phase, *a):
+        """A crashed phase is a FAIL, never a silent pass."""
+        try:
+            phase(*a)
+        except Exception as error:                       # noqa: BLE001: report anything, then keep the other phases running
+            record("FAIL", f"{phase.__name__} crashed", f"{type(error).__name__}: {str(error)[:160]}")
     try:
         if args.phase in ("a", "both", "all"):
-            phase_a(args, root, repo, xpi)
-        if args.phase in ("b", "both", "all"):
-            phase_b(args, root, repo)
-        if args.phase in ("c", "all"):
-            phase_c(args, root, repo)
+            guarded(phase_a, args, root, repo, xpi)
+        if args.phase in ("b", "both", "leak", "all"):
+            guarded(phase_b, args, root, repo)
+        if args.phase in ("c", "leak", "all"):
+            guarded(phase_c, args, root, repo)
+        if args.phase in ("d", "all"):
+            guarded(phase_d, args, root, repo)
+        if args.phase in ("e", "all"):
+            guarded(phase_e, args, root, repo)
     finally:
         if args.keep:
             print("kept", root)
         else:
             shutil.rmtree(root, ignore_errors=True)
     print_summary()
-    sys.exit(1 if any(s == "FAIL" for s, _, _ in RESULTS) else 0)
+    sys.exit(exit_code(RESULTS))
 
 
 if __name__ == "__main__":

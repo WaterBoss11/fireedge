@@ -13,6 +13,7 @@ import socket
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
@@ -285,3 +286,36 @@ class WithFakeFirefox(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ExitCode(unittest.TestCase):
+    def test_any_fail_a_crash_or_an_empty_run_is_nonzero(self):
+        self.assertEqual(fe.exit_code([("PASS", "a", ""), ("INFO", "b", "")]), 0)
+        self.assertEqual(fe.exit_code([("PASS", "a", ""), ("FAIL", "b", "")]), 1)
+        self.assertEqual(fe.exit_code([("SKIP", "a", ""), ("INFO", "b", "")]), 1, "a run that verified nothing is not green")
+        self.assertEqual(fe.exit_code([]), 1)
+
+    def test_main_exits_nonzero_when_a_phase_crashes(self):
+        def boom(*a):
+            raise RuntimeError("phase blew up")
+        saved = list(fe.RESULTS)
+        fe.RESULTS.clear()
+        old = fe.phase_b
+        fe.phase_b = boom
+        try:
+            ff = Path(sys.executable)
+            with unittest.mock.patch.object(sys, "argv", ["fe", "--firefox", str(ff), "--repo", str(REPO), "--phase", "b"]), \
+                    contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                fe.main()
+            self.assertEqual(caught.exception.code, 1)
+            self.assertTrue(any(s == "FAIL" and "crashed" in n for s, n, _ in fe.RESULTS))
+        finally:
+            fe.phase_b = old
+            fe.RESULTS[:] = saved
+
+    def test_new_phases_are_wired_and_xpi_is_only_needed_for_phase_a(self):
+        source = (HERE / "fe_live_verify.py").read_text()
+        for needle in ("def phase_d", "def phase_e", '"leak"', 'needs_xpi = args.phase in ("a", "both", "all")'):
+            self.assertIn(needle, source)
+        self.assertIn("D5 clicking the frozen tab wakes it back", source)
+        self.assertIn("D3 frozen page shows the snapshot", source)

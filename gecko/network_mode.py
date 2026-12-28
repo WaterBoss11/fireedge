@@ -496,11 +496,16 @@ def require_vpn(platform: str | None = None, collect=collect_interfaces) -> list
 
 
 # ---------------------------------------------------------------- the picker (tkinter, dark card)
-class Choice:
-    __slots__ = ("mode", "proxy_text", "vpn_check")
+def opsec_ui_is_windows() -> bool:
+    import opsec_ui
+    return opsec_ui.is_windows()
 
-    def __init__(self, mode="arti", proxy_text="", vpn_check=True):
-        self.mode, self.proxy_text, self.vpn_check = mode, proxy_text, vpn_check
+
+class Choice:
+    __slots__ = ("mode", "proxy_text", "vpn_check", "tz")
+
+    def __init__(self, mode="arti", proxy_text="", vpn_check=True, tz=""):
+        self.mode, self.proxy_text, self.vpn_check, self.tz = mode, proxy_text, vpn_check, tz
 
     def __repr__(self):
         return f"Choice({self.mode}, vpn_check={self.vpn_check})"       # the proxy text may hold credentials: never shown
@@ -541,6 +546,12 @@ class PickerApp:
         self.test_button.pack(side="right")
         self.test_result = label("", 9, self.MUTED, self.proxy_box)
         self.test_result.pack(anchor="w")
+        self.tz = tkinter.StringVar(master=root, value=defaults.tz)
+        label("Timezone for this session (optional, e.g. America/New_York; blank = UTC, full fingerprint resistance):", 9, self.MUTED,
+              self.proxy_box).pack(anchor="w", pady=(6, 0))
+        self.tz_entry = tkinter.Entry(self.proxy_box, textvariable=self.tz, bg=self.FIELD, fg=self.FG, insertbackground=self.FG,
+                                      relief="flat", width=46)
+        self.tz_entry.pack(fill="x", pady=3, ipady=3)
         self.vpn_box = tkinter.Frame(root, bg=self.BG)
         tkinter.Checkbutton(self.vpn_box, text="Require an active VPN tunnel", variable=self.vpn_check, bg=self.BG, fg=self.FG,
                             selectcolor=self.FIELD, activebackground=self.BG, highlightthickness=0).pack(anchor="w")
@@ -586,7 +597,8 @@ class PickerApp:
         self.root.after(100, poll)
 
     def launch(self):
-        self.result = Choice(self.mode.get(), self.proxy.get() if self.mode.get() == "proxy" else "", self.vpn_check.get())
+        proxied = self.mode.get() == "proxy"
+        self.result = Choice(self.mode.get(), self.proxy.get() if proxied else "", self.vpn_check.get(), self.tz.get().strip() if proxied else "")
         self.root.destroy()
 
     def cancel(self):
@@ -598,7 +610,7 @@ def show_picker(tester=None, defaults: Choice | None = None):
     """Run the picker modally in this process (credentials typed here never leave its memory). None means cancelled."""
     import tkinter
     root = tkinter.Tk()
-    width, height = 500, 470
+    width, height = 500, 540
     root.geometry(f"{width}x{height}+{(root.winfo_screenwidth() - width) // 2}+{(root.winfo_screenheight() - height) // 3}")
     app = PickerApp(root, tester, defaults)
     root.protocol("WM_DELETE_WINDOW", app.cancel)
@@ -635,6 +647,10 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
         print("--proxy-uri was given but is empty; not starting (an empty proxy string never falls back to another mode).", file=sys.stderr)
         return 2
     mode = args.network or ("proxy" if uri else None)
+    tz = getattr(args, "tz", None)
+    if tz is not None and mode not in (None, "proxy"):
+        print("--tz is only allowed in Custom Proxy mode; Tor/Arti and VPN modes stay UTC.", file=sys.stderr)
+        return 2
     vpn_check = not args.no_vpn_check
     if args.test_proxy:
         if not uri:
@@ -654,6 +670,7 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
                 print("Cancelled.", file=sys.stderr)
                 return 1
             mode, uri, vpn_check = choice.mode, choice.proxy_text, choice.vpn_check and vpn_check
+            tz = choice.tz if choice.mode == "proxy" and choice.tz else tz
         else:
             mode = "arti"
     if mode == "proxy" and not uri:
@@ -670,6 +687,14 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
                 return 2
         if mode == "proxy":
             spec = parse_proxy(uri)
+            if tz is not None:
+                import tzmap
+                zone = tzmap.resolve(tz, opsec_ui_is_windows())          # ValueError -> "Refusing to start" (exit 2) before anything runs
+                note = tzmap.windows_caveat(tz) if opsec_ui_is_windows() else None
+                print(f"Session timezone {tz} (TZ={zone}); Fingerprinting Protection replaces full resistFingerprinting for this session.",
+                      file=sys.stderr)
+                if note:
+                    print("WARNING: " + note, file=sys.stderr)
             if spec.has_credentials and spec.scheme != "https" and spec.host not in ("127.0.0.1", "::1", "localhost"):
                 print("WARNING: this proxy login crosses the network unencrypted (only an https:// proxy is encrypted to the proxy).",
                       file=sys.stderr)
@@ -677,7 +702,7 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             try:
                 print(f"Custom proxy {spec!r} behind a loopback forwarder on 127.0.0.1:{forwarder.port} (fail-closed).", file=sys.stderr)
                 return opsec.launch(firefox, "socks5", "127.0.0.1", forwarder.port, watchdog=forwarder.has_exited,
-                                    burn_window=args.burn_window, splash=splash)
+                                    burn_window=args.burn_window, splash=splash, tz=tz)
             finally:
                 forwarder.close()
         if uri:
