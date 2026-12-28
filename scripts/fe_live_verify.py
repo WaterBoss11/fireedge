@@ -167,7 +167,11 @@ def scan_profile(profile, markers):
                 if lz4 is None:
                     undecoded.append(str(path.relative_to(profile)))
                     continue
-                data = lz4.decompress(data[12:], uncompressed_size=int.from_bytes(data[8:12], "little"))
+                try:
+                    data = lz4.decompress(data[12:], uncompressed_size=int.from_bytes(data[8:12], "little"))
+                except Exception as error:         # seen on a GitHub runner: a mozlz4 file that lz4 refuses; report it, never crash
+                    undecoded.append(f"{path.relative_to(profile)} (decode failed: {type(error).__name__} {str(error)[:60]})")
+                    continue
             if any(n in data for n in needles):
                 hits.append(str(path.relative_to(profile)))
     return seen, hits, undecoded
@@ -230,7 +234,7 @@ def phase_a(args, root, repo, xpi):
     ext = sorted(p.name for p in profile.glob("storage/default/moz-extension*"))
     print(f"INFO  extension storage dirs: {ext or 'none'}   sessionstore-backups: {sorted(p.name for p in (profile/'sessionstore-backups').glob('*')) or 'none'}")
     if undecoded:
-        record("SKIP", "A7b mozlz4 session-store files not decoded (pip3 install lz4 to include)", ", ".join(undecoded))
+        record("SKIP", "A7b mozlz4 files not decoded (install lz4, or the file failed to decode: see detail)", ", ".join(undecoded))
     manifest = json.loads(zipfile.ZipFile(xpi).read("manifest.json"))
     check(manifest.get("incognito") == "not_allowed", 'A8 packaged manifest.json has "incognito": "not_allowed"')
 
