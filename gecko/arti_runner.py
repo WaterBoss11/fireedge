@@ -54,6 +54,9 @@ def find_arti(explicit: str | None = None) -> str:
     path = Path(candidate)
     if not path.is_file() or not os.access(path, os.X_OK):
         raise ArtiNotFound(f"arti is not an executable file: {candidate}")
+    # Windows reports every readable file as executable; only the extensions Windows itself runs (PATHEXT) count.
+    if os.name == "nt" and path.suffix.lower() not in {e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e}:
+        raise ArtiNotFound(f"arti is not an executable file: {candidate}")
     return str(path.resolve())
 
 

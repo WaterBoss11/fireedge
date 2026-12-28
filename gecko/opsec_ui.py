@@ -175,16 +175,6 @@ def find_sessions(tmp: Path | None = None) -> list[Path]:
     return found
 
 
-def _alive(pid: int, kill=os.kill) -> bool:
-    try:
-        kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-
-
 def _valid(entry, identity=proc_identity) -> int | None:
     """The pid in `entry` if it is a sane, other-than-us pid whose start time still matches; else None."""
     try:

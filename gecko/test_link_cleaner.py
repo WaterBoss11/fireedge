@@ -98,7 +98,7 @@ class Parity(unittest.TestCase):
             "https://www.google.co.uk/url?q=https://example.com/a?fbclid=1&sa=U", "https://google.com.au/search?q=a&ved=1"]
         js = ("const vm=require('vm'),fs=require('fs');const c=vm.createContext({});vm.runInContext(fs.readFileSync(process.argv[1],'utf8'),c);"
               "const inp=JSON.parse(fs.readFileSync(0,'utf8'));console.log(JSON.stringify(inp.map(u=>c.LinkCleaner.clean(u))))")
-        out = subprocess.run(["node", "-e", js, str(ROOT / "tools" / "link_cleaner.js")], input=json.dumps(inputs), capture_output=True, text=True, check=True).stdout
+        out = subprocess.run(["node", "-e", js, str(ROOT / "tools" / "link_cleaner.js")], input=json.dumps(inputs), capture_output=True, text=True, encoding="utf-8", check=True).stdout
         for u, theirs in zip(inputs, json.loads(out)):
             with self.subTest(u[:60]):
                 ours = lc.clean(u)

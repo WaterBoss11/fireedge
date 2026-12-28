@@ -456,8 +456,17 @@ class MoneroWatchOnly:
 
 
 def write_private(path: Path, text: str) -> None:
-    """Create a new 0600 file (never overwrites, never follows a link)."""
+    """Create a new private file (never overwrites, never follows a link): mode 0600 on POSIX; on Windows, where modes mean nothing,
+    an ACL that grants only the current user, applied while the file is still empty. If that fails the file is removed and this raises."""
     fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    if os.name == "nt":
+        import winacl
+        try:
+            winacl.restrict_to_current_user(path)
+        except OSError:
+            os.close(fd)
+            Path(path).unlink(missing_ok=True)
+            raise
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         stream.write(text)
 

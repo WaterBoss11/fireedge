@@ -16,6 +16,7 @@ import unittest.mock as mock
 import urllib.request
 
 import monero_rpc as m
+import testutil as tu
 
 # ---- independent Monero base58 encoder + synthetic addresses (no real wallet) ----
 B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -511,7 +512,7 @@ class HardGuardrails(unittest.TestCase):
             args = ["--url", srv.url, "prepare", "--to", STANDARD, "--amount", "0.25", "--out", str(target)]
             self.assertEqual(m.main(args, environ=ENV, out=out), 0)
             self.assertEqual(target.read_text().strip(), "deadbeef" * 8)
-            self.assertEqual(oct(target.stat().st_mode & 0o777), "0o600")
+            tu.assert_private(self, target, exact=0o600)
             report = json.loads(out.getvalue())
             self.assertEqual(report["amount"], 250_000_000_000)
             self.assertNotIn("deadbeef", out.getvalue(), "the txset goes to the file, not the terminal log")

@@ -20,6 +20,7 @@ import opsec_launcher as opsec
 import opsec_ui as ui
 import prepare
 import proxy
+import testutil as tu
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -75,7 +76,7 @@ class Chrome(Env):
         try:
             css = profile / "chrome" / "userChrome.css"
             self.assertEqual(css.read_text(encoding="utf-8"), ui.OPSEC_CHROME_CSS)
-            self.assertEqual(oct(css.stat().st_mode & 0o777), "0o600")
+            tu.assert_private(self, css, exact=0o600)
             seen = {k: v for _, k, v in proxy.parse_assignments((profile / "user.js").read_text())}
             self.assertIs(seen["toolkit.legacyUserProfileCustomizations.stylesheets"], True)
         finally:
@@ -127,7 +128,7 @@ class BurnAndClose(Env):
             (profile / ui.SESSION).write_text(json.dumps(doc))
             sent = []
             report = ui.burn(profile, kill=lambda pid, sig: sent.append((pid, sig)), identity=lambda pid: "T%d" % pid, wait=0, sleep=lambda s: None)
-        hard = getattr(signal, "SIGKILL", signal.SIGTERM)
+        hard = ui.TREE if ui.is_windows() else getattr(signal, "SIGKILL", signal.SIGTERM)      # Windows ends whole process trees
         self.assertEqual(sent, [(9001, hard), (9002, hard), (9003, signal.SIGTERM)])
         self.assertEqual(report["killed"], ["firefox", "arti", "runner"])
         self.assertTrue(report["wiped"])
@@ -228,9 +229,7 @@ class BurnAndClose(Env):
         self.assertEqual(calls[0][:4], ["/bin/firefox", "-no-remote", "-profile", str(profile)])
 
     def test_burn_window_process_is_started_and_stopped_before_the_wipe(self):
-        fake = self.tmp / "firefox"
-        fake.write_text("#!/bin/sh\nexit 0\n")
-        fake.chmod(0o755)
+        fake = tu.install_fake(self.tmp / "firefox", "#!{}\nimport sys\nsys.exit(0)\n".format(sys.executable))
         started = []
 
         class UI:
@@ -327,7 +326,11 @@ class NativeHost(Env):
         reply = ui.handle_message({"cmd": "launch"}, self.cfg(), popen=popen, sessions=lambda: [])
         self.assertEqual(reply, {"ok": True, "pid": 555})
         self.assertIs(got["shell"], False)
-        self.assertIs(got["start_new_session"], True)
+        if ui.is_windows():       # the Windows equivalent: detached, own process group, and out of the host's job object
+            self.assertEqual(got["creationflags"], 0x01000208)
+            self.assertNotIn("start_new_session", got)
+        else:
+            self.assertIs(got["start_new_session"], True)
         self.assertEqual(got["stdin"], subprocess.DEVNULL)
         argv = got["argv"]
         self.assertEqual(Path(argv[1]).name, "arti_runner.py")

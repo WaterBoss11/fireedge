@@ -15,17 +15,20 @@ import unittest
 import opsec_launcher as opsec
 import opsec_ui
 import proxy
+import testutil as tu
+import winacl
 
 HERE = Path(__file__).resolve().parent
 FAKE = '''#!{py}
-import json, os, sys, time
+import json, os, subprocess, sys, time
 args = sys.argv[1:]
 profile = args[args.index("-profile") + 1]
 log = os.environ["FAKE_LOG"]
 with open(log, "w") as f:
     json.dump({{"args": args, "profile": profile, "files": sorted(os.listdir(profile)),
                "env": {{k: os.environ.get(k) for k in ("MOZ_CRASHREPORTER_DISABLE", "MOZ_DISABLE_AUTO_SAFE_MODE")}},
-               "mode": oct(os.stat(profile).st_mode & 0o777)}}, f)
+               "mode": oct(os.stat(profile).st_mode & 0o777),
+               "acl": subprocess.run(["icacls", profile], capture_output=True, text=True).stdout if os.name == "nt" else ""}}, f)
 open(os.path.join(profile, "cache-like-file"), "w").write("x")   # Firefox writes into the profile
 mode = os.environ.get("FAKE_MODE", "ok")
 if mode == "plant":
@@ -51,9 +54,7 @@ class Env(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.root = self.tmp / "tmp"                      # TMPDIR for the launcher: nothing else lives here
         self.root.mkdir()
-        self.fake = self.tmp / "firefox"
-        self.fake.write_text(FAKE.format(py=sys.executable))
-        self.fake.chmod(0o755)
+        self.fake = tu.install_fake(self.tmp / "firefox", FAKE.format(py=sys.executable))
         self.log = self.tmp / "log.json"
         self._old = {k: os.environ.get(k) for k in ("TMPDIR", "FAKE_LOG", "FAKE_MODE")}
         os.environ.update(TMPDIR=str(self.root), FAKE_LOG=str(self.log))
@@ -211,7 +212,11 @@ class Lifecycle(Env):
         files = [f for f in info["files"] if f != opsec_ui.SESSION]     # the session record may or may not exist yet
         self.assertEqual(sorted(files), sorted([opsec.MARKER, "chrome", "start", "user.js"]))
         # fresh: no extensions/, no prefs.js, no state; "chrome" is only the OPSEC window frame
-        self.assertEqual(info["mode"], "0o700")
+        if os.name == "nt":                                   # no POSIX modes on NTFS: the profile's ACL must name no broad group
+            self.assertTrue(info["acl"].strip(), "icacls output missing")
+            self.assertEqual(winacl.broad_in_text(info["acl"]), [])
+        else:
+            self.assertEqual(info["mode"], "0o700")
         self.assertEqual(info["env"], {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"})
         self.assertEqual(self.leftovers(), [], "profile must be wiped even though Firefox wrote files into it")
 

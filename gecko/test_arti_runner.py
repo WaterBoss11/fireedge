@@ -15,11 +15,12 @@ import unittest
 import arti_runner as ar
 import opsec_launcher as opsec
 from test_opsec_launcher import FAKE as FAKE_FIREFOX
+import testutil as tu
 
 HERE = Path(__file__).resolve().parent
 FAKE_ARTI = '''#!{py}
 import os, re, signal, socket, sys, time
-me = os.path.realpath(sys.argv[0])      # arti runs with a scrubbed env: settings travel in files next to the script
+me = os.environ.get("FAKE_SELF") or os.path.realpath(sys.argv[0])      # arti runs with a scrubbed env: settings travel in files next to the script
 def knob(name, default):
     try:
         return open(me + "." + name).read().strip()
@@ -54,12 +55,7 @@ while True:
 '''
 
 
-def alive(pid):
-    try:
-        os.kill(pid, 0)
-    except OSError:
-        return False
-    return True
+alive = tu.pid_alive
 
 
 class Base(unittest.TestCase):
@@ -68,12 +64,8 @@ class Base(unittest.TestCase):
         self.tmp = Path(self._tmp.name)
         self.root = self.tmp / "tmp"
         self.root.mkdir()
-        self.arti = self.tmp / "arti"
-        self.arti.write_text(FAKE_ARTI.format(py=sys.executable))
-        self.arti.chmod(0o755)
-        self.ff = self.tmp / "firefox"
-        self.ff.write_text(FAKE_FIREFOX.format(py=sys.executable))
-        self.ff.chmod(0o755)
+        self.arti = tu.install_fake(self.tmp / "arti", FAKE_ARTI.format(py=sys.executable))
+        self.ff = tu.install_fake(self.tmp / "firefox", FAKE_FIREFOX.format(py=sys.executable))
         self.alog, self.flog = Path(str(self.arti) + ".log"), self.tmp / "ff.json"
         keys = ("TMPDIR", "FAKE_LOG", "FAKE_MODE")
         self._old = {k: os.environ.get(k) for k in keys}
@@ -251,6 +243,8 @@ class Teardown(Base):
         self.assertFalse(alive(pids[0]))
         self.assertEqual(self.leftovers(), [])
 
+    # Windows has no catchable SIGTERM: terminate() is TerminateProcess, so a process cannot ignore it. The escalation is POSIX-only.
+    @unittest.skipIf(os.name == "nt", "POSIX-only: Windows processes cannot ignore terminate()")
     def test_arti_that_ignores_sigterm_is_killed(self):
         self.arti_mode("ignore-term")
         pids = []

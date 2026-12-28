@@ -12,6 +12,7 @@ import zipfile
 import daily_profile as dp
 import opsec_launcher as opsec
 import proxy
+import testutil as tu
 
 HERE = Path(__file__).resolve().parent
 
@@ -48,7 +49,7 @@ class Provision(Base):
         for ext in (dp.UBO, dp.SPONSORBLOCK):
             self.assertTrue((self.profile / "extensions" / f"{ext}.xpi").is_file())
         self.assertEqual(sorted(p.name for p in self.tmp.iterdir()), ["daily", "s.xpi", "u.xpi"], "nothing outside the profile")
-        self.assertEqual(stat.S_IMODE(self.profile.stat().st_mode) & 0o077, 0)
+        tu.assert_private(self, self.profile)
         lock = json.loads((self.profile / dp.LOCK).read_text())
         self.assertEqual(lock[dp.UBO], report["installed"][dp.UBO])
 
