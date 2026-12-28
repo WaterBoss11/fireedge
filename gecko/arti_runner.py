@@ -30,6 +30,7 @@ import tempfile
 import time
 
 import opsec_launcher as opsec
+from launch_events import events
 import proxy
 from systools import which_safe
 
@@ -292,6 +293,8 @@ class Arti:
             if time.monotonic() > deadline:
                 raise ArtiFailed(f"arti was not ready on 127.0.0.1:{self.port} within {timeout:.0f}s. {self.log_tail()}")
             time.sleep(interval)
+        events.step("bootstrap", "ok", f"Arti answered SOCKS5 on 127.0.0.1:{self.port}")
+        events.step("listener", "start", "proving the listener belongs to the process we started")
         owner = listener_owned_by(getattr(self.child, "pid", None), self.port)
         checkable = sys.platform == "win32" or sys.platform.startswith("linux")         # macOS has no lookup yet (documented)
         if owner is False or (owner is None and checkable):
@@ -302,6 +305,7 @@ class Arti:
             raise ArtiFailed(f"arti is reachable on non-loopback address(es) {exposed}; refusing to use it")
         if self.has_exited():
             raise ArtiFailed("arti exited right after becoming ready")
+        events.step("listener", "ok", f"127.0.0.1:{self.port} is owned by our Arti process and bound to loopback only")
 
     def close(self) -> None:
         child, self.child = self.child, None
@@ -345,6 +349,7 @@ def _run(firefox, arti, port, timeout, popen, launch, grace, addresses, burn_win
         for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
             if hasattr(signal, name):
                 old[getattr(signal, name)] = signal.signal(getattr(signal, name), handler)
+        events.step("bootstrap", "start", "starting the Arti Tor client")
         with Arti(binary, port, popen, grace, addresses) as proxy_process:
             proxy_process.wait_ready(timeout)
             print(f"arti ready on 127.0.0.1:{proxy_process.port}", file=sys.stderr)

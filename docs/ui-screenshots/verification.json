@@ -1,0 +1,149 @@
+{
+ "rows": [
+  {
+   "name": "theme: auto follows dark scheme",
+   "ok": true,
+   "detail": "rgb(14, 17, 22)"
+  },
+  {
+   "name": "theme: auto follows light scheme",
+   "ok": true,
+   "detail": "rgb(246, 247, 249)"
+  },
+  {
+   "name": "theme: explicit light overrides dark OS",
+   "ok": true,
+   "detail": "rgb(246, 247, 249)"
+  },
+  {
+   "name": "theme: button cycles light -> auto -> dark",
+   "ok": true,
+   "detail": "dark"
+  },
+  {
+   "name": "launch: real events drive the stepper",
+   "ok": true,
+   "detail": "[[\"Validating profile & policy guard\",\"ok\"],[\"Checking listener ownership & exclusive bind\",\"ok\"],[\"Running leak preflight\",\"skipped\"],[\"Bootstrapping Tor/Arti circuit\",\"skipped\"],[\"Staging pinned uBlock Origin 1.78.2\",\"skipped\"],[\"Launching isolated browser session\",\"ok\"]]"
+  },
+  {
+   "name": "launch: live elapsed timer advances",
+   "ok": true,
+   "detail": "0:01.5 -> 0:02.2"
+  },
+  {
+   "name": "launch: Cancel button present while running",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "launch: technical trace is collapsible and holds raw events",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "launch: Cancel ends the session cleanly",
+   "ok": true,
+   "detail": "no failure card after a user cancel"
+  },
+  {
+   "name": "error: exact remediation card from the real guard",
+   "ok": true,
+   "detail": "Not started. --with-ubo needs the pinned uBlock Origin staged next to this Firefox: run scripts/fetch_pinned_ubo.py --firefox PATH --apply firstWhat to do: Stag"
+  },
+  {
+   "name": "narrow 390px dark profiles: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "narrow 390px dark diagnostics: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "narrow 390px light profiles: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "narrow 390px light diagnostics: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "narrow 320px dark profiles: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "narrow 320px dark diagnostics: no horizontal overflow",
+   "ok": true,
+   "detail": "overflow 0px"
+  },
+  {
+   "name": "keyboard: no positive tabindex anywhere",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "keyboard: tab order is skip-link, theme, then the five sections",
+   "ok": true,
+   "detail": "Skip to content > Switch theme > Profiles > Backends > Privacy & uBO > Network > Diagnostics & Wallet > Launch > Delete profile Disposable Br"
+  },
+  {
+   "name": "keyboard: every focused control shows a >=2px focus ring",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "keyboard: Enter on a nav link switches view",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "a11y: landmarks and one h1",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "a11y: live region exists",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "motion: animated by default -> spinner animation spin",
+   "ok": true,
+   "detail": "spin"
+  },
+  {
+   "name": "motion: prefers-reduced-motion -> spinner animation none",
+   "ok": true,
+   "detail": "none"
+  },
+  {
+   "name": "motion: --no-anim (?noanim=1) -> spinner animation none",
+   "ok": true,
+   "detail": "none"
+  },
+  {
+   "name": "auth: page without a token shows guidance and no data",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "network: zero external requests",
+   "ok": true,
+   "detail": "74 requests, external: []"
+  },
+  {
+   "name": "console: zero errors or warnings",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "contrast: WCAG AA tokens (dark + light) and tokens.css in sync",
+   "ok": true,
+   "detail": ""
+  }
+ ]
+}

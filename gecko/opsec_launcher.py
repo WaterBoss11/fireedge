@@ -39,6 +39,7 @@ import proxy
 from systools import which_safe
 import tzmap
 import ubo_pin
+from launch_events import events
 
 HERE = Path(__file__).resolve().parent
 DISCLAIMER = ("FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed proxy routing. "
@@ -438,7 +439,8 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
     env = {**firefox_environment(os.environ), **FIREFOX_ENV}           # an inherited TZ is dropped: only the launcher may set one
     if tz_env:
         env["TZ"] = tz_env
-    child = popen(argv, env=env, shell=False)
+    # With --json-events stdout belongs to the event stream: Firefox's own chatter must not share it.
+    child = popen(argv, env=env, shell=False, stdout=subprocess.DEVNULL) if events.enabled else popen(argv, env=env, shell=False)
     try:
         try:
             opsec_ui.record_session(profile, child.pid, SESSION_EXTRAS)     # lets --burn / the Burn window find everything
@@ -869,10 +871,13 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
         splash.status(SPLASH_STAGES[1])
     tz_env = tzmap.resolve(tz, opsec_ui.is_windows()) if tz is not None else None
     prefs = build_prefs(kind, host, port, tz, with_ubo)     # nothing exists on disk yet if this raises
+    events.step("ubo", "start" if with_ubo else "skipped", "pinned uBlock Origin" if with_ubo else "not requested for this profile")
     if with_ubo:
         ubo_pin.load_pin()                                   # fail closed on an unpopulated/UNVERIFIED pin before anything starts
         if not (Path(os.path.realpath(firefox)).parent / "distribution" / "extensions" / ubo_pin.load_pin()["stage_name"]).is_file():
             raise ValueError("--with-ubo needs the pinned uBlock Origin staged next to this Firefox: run scripts/fetch_pinned_ubo.py --firefox PATH --apply first")
+    if with_ubo:
+        events.step("ubo", "ok", "pinned file present; policy shape verified next")
     injected = policy_findings(firefox, allow_ubo=True) if with_ubo else policy_findings(firefox)
     if injected:
         raise ValueError("this Firefox install would inject extensions into OPSEC Mode; remove the install-wide extension "
@@ -900,6 +905,13 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
                 child = started(*a, **k)
                 splash.close(grace=2.5)
                 return child
+        events.step("launch", "start", "starting the isolated browser session")
+        started_child = popen
+
+        def popen(*a, **k):                             # the event fires when the browser process really exists
+            child = started_child(*a, **k)
+            events.step("launch", "ok", "browser process started; profile is wiped on exit")
+            return child
         code = run_firefox(firefox, profile, extra_args, popen, watchdog, tz_env)
         loaded = scan_profile_extensions(profile, with_ubo)
         if loaded:
@@ -1048,6 +1060,7 @@ def run_preflight(args, fast=None, live=None) -> int:
         print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
         return 2
     reasons: list[str] = []
+    events.step("preflight", "start", "local leak checks, canaries only")
     try:
         reasons += (fast or fast_preflight)(args)
     except (ValueError, OSError) as error:
@@ -1064,8 +1077,10 @@ def run_preflight(args, fast=None, live=None) -> int:
                 print(f"(also written to {args.preflight_log})", file=sys.stderr)
             except OSError as error:
                 print(f"WARNING: could not write {args.preflight_log}: {error}", file=sys.stderr)
+        events.step("preflight", "fail", "; ".join(reasons), "Preflight FAILED: " + "; ".join(reasons))
         return PREFLIGHT_EXIT
     print("Preflight passed (loopback checks only; nothing left the machine).", file=sys.stderr)
+    events.step("preflight", "ok", "loopback checks passed; nothing left the machine")
     return 0
 
 
@@ -1108,11 +1123,40 @@ def main(argv=None) -> int:
     cli.add_argument("--with-ubo", dest="with_ubo", action="store_true", default=False,
                      help="browsing sessions only: also load the ONE pinned uBlock Origin staged in <install>/distribution/extensions (never Tor/Arti, never the wallet)")
     cli.add_argument("--without-ubo", dest="with_ubo", action="store_false", help="default; the emergency kill-switch for a pinned uBO (see docs/UBO_UPDATE_POLICY.md)")
+    cli.add_argument("--json-events", action="store_true", help="write launch progress as newline-delimited JSON on stdout (human text stays on stderr)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
     if args.splash_child:
         return splash_child()
+    if args.json_events:
+        events.enable()
+        return _main_with_events(cli, args)
+    return _main(cli, args)
+
+
+def _main_with_events(cli, args) -> int:
+    from launch_events import StderrTee
+    tee = StderrTee(sys.stderr)
+    real_stderr, sys.stderr = sys.stderr, tee
+    events.step("validate", "start", "checking the request, binaries and policy guard")
+    if not args.preflight:
+        events.step("preflight", "skipped", "not requested (--preflight)")
+    code = 1
+    try:
+        code = _main(cli, args)
+        return code
+    except SystemExit as stop:
+        code = stop.code if isinstance(stop.code, int) else 2
+        raise
+    finally:
+        sys.stderr = real_stderr
+        if code not in (0, None):
+            events.fail_current(tee.reason or f"launcher exited with code {code}")
+        events.exit(code)
+
+
+def _main(cli, args) -> int:
     try:
         if args.burn:
             return opsec_ui.main(["--burn"])
@@ -1162,6 +1206,7 @@ def main(argv=None) -> int:
                       splash=make_splash(args.no_splash))
     except (ValueError, OSError) as error:
         print(f"Refusing to start: {error}", file=sys.stderr)
+        events.fail_current(str(error))
         return 2
 
 

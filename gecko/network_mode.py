@@ -16,6 +16,7 @@ import csv
 import io
 import ipaddress
 import os
+from launch_events import events
 from pathlib import Path
 import re
 import socket
@@ -682,6 +683,7 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
     if mode == "proxy" and not uri:
         print("Custom proxy mode needs a proxy string (--proxy-uri, " + ENV_URI + ", or the picker).", file=sys.stderr)
         return 2
+    events.step("validate", "ok", f"network mode {mode}; Firefox found; request accepted")
     splash = opsec.make_splash(args.no_splash, text={"arti": opsec.SPLASH_STAGES[0], "proxy": "Starting proxy\u2026",
                                                      "vpn": "Checking network\u2026"}[mode])
     try:
@@ -708,7 +710,10 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
             if spec.has_credentials and spec.scheme != "https" and spec.host not in ("127.0.0.1", "::1", "localhost"):
                 print("WARNING: this proxy login crosses the network unencrypted (only an https:// proxy is encrypted to the proxy).",
                       file=sys.stderr)
+            events.step("listener", "start", "binding the loopback forwarder")
             forwarder = LocalForwarder(spec).start()
+            events.step("listener", "ok", f"exclusive loopback forwarder on 127.0.0.1:{forwarder.port}; we own it")
+            events.step("bootstrap", "skipped", "Tor bootstrap only applies to Tor/Arti profiles")
             try:
                 print(f"Custom proxy {spec!r} behind a loopback forwarder on 127.0.0.1:{forwarder.port} (fail-closed).", file=sys.stderr)
                 return opsec.launch(firefox, "socks5", "127.0.0.1", forwarder.port, watchdog=forwarder.has_exited,
