@@ -9,42 +9,81 @@ import testutil as tu
 import winacl
 
 
+HERE = Path(__file__).resolve().parent
+
+
 class Done:
     def __init__(self, code=0, out=""):
         self.returncode, self.stdout = code, out
 
 
+SID = "S-1-5-21-1111111111-2222222222-3333333333-1001"
+WHOAMI = '"HOST\\me","' + SID + '"\r\n'
+
+
 class Fake(unittest.TestCase):
-    def test_file_grant_is_current_user_only_with_inheritance_removed(self):
+    def test_file_grant_uses_the_literal_sid_with_a_star_and_inheritance_removed(self):
         calls = []
+
+        def run(argv, **k):
+            calls.append((argv, k))
+            return Done(0, WHOAMI) if argv[0] == "whoami" else Done()
         with tempfile.NamedTemporaryFile() as f:
-            winacl.restrict_to_current_user(f.name, run=lambda argv, **k: (calls.append((argv, k)), Done())[1], account="HOST\\me")
-        argv, kw = calls[0]
+            winacl.restrict_to_current_user(f.name, run=run)
+        self.assertEqual(calls[0][0], ["whoami", "/user", "/fo", "csv", "/nh"])
+        argv, kw = calls[1]
         self.assertEqual(argv[0], "icacls")
-        self.assertEqual(argv[2:], ["/inheritance:r", "/grant:r", "HOST\\me:F"])
+        self.assertEqual(argv[2:], ["/inheritance:r", "/grant:r", "*" + SID + ":F"])
+        self.assertNotIn("me", argv[-1].replace("*", ""), "no bare account name in the grant")
         self.assertIs(kw["shell"], False)
+        self.assertIs(calls[0][1]["shell"], False)
 
     def test_directory_grant_passes_to_children(self):
         calls = []
         with tempfile.TemporaryDirectory() as d:
-            winacl.restrict_to_current_user(d, run=lambda argv, **k: (calls.append(argv), Done())[1], account="me")
-        self.assertEqual(calls[0][-1], "me:(OI)(CI)F")
+            winacl.restrict_to_current_user(d, run=lambda argv, **k: (calls.append(argv), Done())[1], sid=SID)
+        self.assertEqual(calls[0][-1], "*" + SID + ":(OI)(CI)F")
+
+    def test_sid_is_parsed_from_whoami_and_validated(self):
+        self.assertEqual(winacl.current_sid(lambda *a, **k: Done(0, WHOAMI)), SID)
+        for bad in ("", "garbage", '"HOST\\me","not-a-sid"', '"HOST\\me","S-1-5-21-1;calc"', '"HOST\\me"'):
+            with self.assertRaises(OSError, msg=bad):
+                winacl.current_sid(lambda *a, **k: Done(0, bad))
+        with self.assertRaises(OSError):
+            winacl.current_sid(lambda *a, **k: Done(1, WHOAMI))
+
+    def test_a_bare_name_is_refused_as_a_grant_target(self):
+        with tempfile.NamedTemporaryFile() as f:
+            for bad in ("me", "HOST\\me", "*S-1-5-21-1", "S-1-5-21-1:F /grant Everyone:F"):
+                with self.assertRaises(OSError, msg=bad):
+                    winacl.restrict_to_current_user(f.name, run=lambda *a, **k: Done(), sid=bad)
 
     def test_failure_raises_and_never_passes_silently(self):
         with tempfile.NamedTemporaryFile() as f:
             with self.assertRaises(OSError):
-                winacl.restrict_to_current_user(f.name, run=lambda *a, **k: Done(5), account="me")
+                winacl.restrict_to_current_user(f.name, run=lambda *a, **k: Done(5), sid=SID)
 
             def timeout(*a, **k):
-                raise subprocess.TimeoutExpired("icacls", 30)
+                raise subprocess.TimeoutExpired("x", 30)
             with self.assertRaises(OSError):
-                winacl.restrict_to_current_user(f.name, run=timeout, account="me")
+                winacl.restrict_to_current_user(f.name, run=timeout, sid=SID)
+            with self.assertRaises(OSError):
+                winacl.restrict_to_current_user(f.name, run=timeout)             # whoami itself timing out also fails closed
+            calls = []
+            with self.assertRaises(OSError):
+                winacl.restrict_to_current_user(f.name, run=lambda a, **k: (calls.append(a[0]), Done(1))[1])
+            self.assertEqual(calls, ["whoami"], "icacls is never run without a SID")
 
     def test_broad_principals_are_detected_case_insensitively(self):
         text = "x.txt NT AUTHORITY\\SYSTEM:(F)\n       BUILTIN\\Users:(RX)\n       Everyone:(R)\n"
         self.assertEqual(winacl.broad_in_text(text), ["everyone", "builtin\\users"])
         self.assertEqual(winacl.broad_in_text("x.txt HOST\\me:(F)\n BUILTIN\\Administrators:(F)\n"), [])
         self.assertEqual(winacl.broad_in_text("NT AUTHORITY\\Authenticated Users:(M)"), ["authenticated users"])
+
+    def test_source_never_uses_a_username(self):
+        code = (HERE / "winacl.py").read_text()
+        for word in ("getpass", "USERNAME", "USERDOMAIN", "getlogin"):
+            self.assertNotIn(word, code)
 
 
 @unittest.skipUnless(os.name == "nt", "needs real icacls")
