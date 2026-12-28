@@ -165,7 +165,9 @@ class Failures(Base):
             self.assertEqual(self.leftovers(), [])
 
     def test_arti_crash_while_browser_runs_stops_the_browser(self):
-        self.arti_mode("crash-late", 1.5)
+        # The crash must land AFTER the runner's post-ready checks (listener owner lookup, exposure, liveness). On a loaded Windows runner those
+        # take over a second, which turned this into a start-up failure (also fail closed, but not the case under test), so give them room there.
+        self.arti_mode("crash-late", 6.0 if sys.platform == "win32" else 1.5)
         os.environ["FAKE_MODE"] = "hang"
         started = time.monotonic()
         code, err = self.go()
