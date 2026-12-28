@@ -56,5 +56,7 @@ Phase 1 starts from this commit with a clean tree.
   3. uBO itself contacts ~8 list/PSL hosts at first start (through the proxy). Managed `userSettings autoUpdate=false` did not stop it, so it is NOT accepted by the guard. Open risk, documented.
 - Tests: `python3 -B -m unittest discover -s gecko` -> 424 tests OK (7 skipped); `python3 -B scripts/test_fe_live_verify.py` OK; `npm run check` 22 pass / 0 fail; `scripts/test_make_release_manifest.py` OK; `bundle_wallet.py --verify` OK.
 - The GHSA/Tails advisory details are not verified here (repository API unreachable); `docs/UBO_UPDATE_POLICY.md` says so.
+- CI proof (linux-live-verify on `labs/foxedge-boss`, run 52327175113, success): real Firefox ESR PASS 48 / FAIL 0 / SKIP 2 / INFO 16 in `fe_live_verify.py`, plus `ubo_live_check.py` 7 rows, 0 FAIL
+  (guard accepts/refuses, policies ACTIVE, uBO 1.78.2 active from the local file, zero AMO requests, ad hosts blocked with uBO and loaded without). The first CI attempt failed on a wrong binary name in the workflow step (fixed in the next commit).
 - Not done: the Windows workflow does not run the uBO live check yet; `check-ubo-version.yml` can only be dispatched by hand once it exists on the default branch (schedule too).
 - Next-phase entry state: clean tree at this commit; Phase 2 (profiles/ and backends/ packages) starts from here.
