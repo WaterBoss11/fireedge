@@ -15,13 +15,14 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env:
-      QA: ${{ runner.temp }}\foxedge-win-qa
-      ESR_DIR: ${{ runner.temp }}\foxedge-esr
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
+      - name: Scratch locations (outside the repo)
+        run: |
+          "QA=$env:RUNNER_TEMP\foxedge-win-qa" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          "ESR_DIR=$env:RUNNER_TEMP\foxedge-esr" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
       - name: Environment
         run: |
           $PSVersionTable.PSVersion.ToString(); (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List | Out-String)
