@@ -131,12 +131,15 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$LOG_DIR"
-          real="$(dirname "$(readlink -f "$(which firefox-esr)")")"
+          exe="$(readlink -f "$(which firefox-esr)")"
+          real="$(dirname "$exe")"
           rm -rf /tmp/ubo-esr && cp -a "$real" /tmp/ubo-esr
+          ff="/tmp/ubo-esr/$(basename "$exe")"
+          ls -l "$ff"
           # explicit staging (never at launch): downloads from addons.mozilla.org, refuses unless sha256/size/signature/manifest match the pin
-          python3 scripts/fetch_pinned_ubo.py --firefox /tmp/ubo-esr/firefox-esr --apply 2>&1 | tee "$LOG_DIR/ubo-stage.log"
+          python3 scripts/fetch_pinned_ubo.py --firefox "$ff" --apply 2>&1 | tee "$LOG_DIR/ubo-stage.log"
           set -o pipefail
-          xvfb-run -a python3 scripts/ubo_live_check.py --firefox /tmp/ubo-esr/firefox-esr --xpi "/tmp/ubo-esr/distribution/extensions/uBlock0@raymondhill.net.xpi" 2>&1 | tee "$LOG_DIR/ubo-live-check.log"
+          xvfb-run -a python3 scripts/ubo_live_check.py --firefox "$ff" --xpi "/tmp/ubo-esr/distribution/extensions/uBlock0@raymondhill.net.xpi" 2>&1 | tee "$LOG_DIR/ubo-live-check.log"
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
