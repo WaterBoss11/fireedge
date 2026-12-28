@@ -9,16 +9,17 @@ permissions:
   contents: read
 jobs:
   check:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
       - name: Compare the pin with AMO
+        shell: bash
         run: |
           set -euo pipefail
-          python3 - <<'PY'
+          python - <<'PY'
           import json, urllib.request
           pin = json.load(open("distribution/pinned_extensions.json"))["extensions"]["uBlock0@raymondhill.net"]
           url = "https://addons.mozilla.org/api/v5/addons/addon/uBlock0@raymondhill.net/"

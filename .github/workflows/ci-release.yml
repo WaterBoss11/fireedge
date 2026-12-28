@@ -1,4 +1,5 @@
 # [REFACTOR] One unsigned review XPI only. No release, OIDC or signing.
+# WINDOWS ONLY for v1 (windows-latest). The Linux and macOS jobs are kept below behind `if: false`: Deferred to v2 (Windows-only v1).
 name: '[NEW DRAFT] FireEdge offline wallet gates'
 on:
   workflow_dispatch:          # Boss branch only: lets the release gates be run explicitly against labs/foxedge-boss
@@ -18,6 +19,7 @@ permissions:
   contents: read
 jobs:
   linux:
+    if: ${{ false }}   # Deferred to v2 (Windows-only v1)
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     outputs:
@@ -58,17 +60,12 @@ jobs:
           path: dist/FireEdge-Wallet-Review.xpi
           if-no-files-found: error
           retention-days: 7
-  platforms:
-    needs: linux
-    if: ${{ !cancelled() && needs.linux.outputs.digest != '' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, macos-15]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 12
-    env:
-      EXPECTED_WALLET_SHA256: ${{ needs.linux.outputs.digest }}
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
@@ -79,15 +76,35 @@ jobs:
           package-manager-cache: false
       - name: '[NEW DRAFT] Locked dependencies, lint, typecheck, unit and mutation tests, reproducible XPI'
         id: gate
-        run: python3 scripts/check_wallet.py
+        run: python scripts/check_wallet.py
       - name: '[NEW DRAFT] Verify before install, QR and profile scan in disposable Gecko'
         env:
           FIREEDGE_REVIEW_XPI: '1'
-        run: python3 gecko/test_gecko.py
+        run: python gecko/test_gecko.py
+      - name: '[REFACTOR] Recheck the unsigned payload'
+        id: review
+        run: |
+          set -euo pipefail
+          test -f dist/FireEdge-Wallet-Review.xpi
+          python scripts/bundle_wallet.py --verify
+          echo "short=${GITHUB_SHA:0:7}" >> "$GITHUB_OUTPUT"
+      - name: '[NEW DRAFT] Unsigned review only, seven days'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: unsigned-ci-review-only-windows-${{ steps.review.outputs.short }}
+          path: dist/FireEdge-Wallet-Review.xpi
+          if-no-files-found: error
+          retention-days: 7
+  platforms:
+    if: ${{ false }}   # Deferred to v2 (Windows-only v1): superseded by the `windows` job above; macOS is not built
+    needs: linux
+    runs-on: windows-2022
+    steps:
+      - run: echo "deferred to v2"
   # [NEEDS LOCAL RUN] Verification hooks only for a separately authorized, signed candidate.
   # Deliberately unreachable in Labs. Nothing here can sign or promote a release.
   verify-provenance:
-    needs: [linux, platforms]
+    needs: [windows]
     if: ${{ false }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

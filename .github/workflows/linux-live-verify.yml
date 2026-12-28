@@ -1,3 +1,4 @@
+# PAUSED: Linux CI is paused for Windows-only v1 (deferred to v2). Manual dispatch only.
 # [NEW DRAFT] Manual real-binary Linux check: Mozilla's .deb Firefox ESR (not Snap) under Xvfb, and optionally a real Arti.
 # Run it from the Actions tab or the GitHub mobile app. Read-only token, no secrets, no OIDC, nothing is published or signed.
 name: Linux live verify (Firefox ESR)
@@ -8,11 +9,6 @@ on:
         description: "Build Arti and run the real OPSEC exit-71 smoke test"
         type: boolean
         default: false
-  push:
-    branches:
-      - labs/gecko-rebuild
-    paths:
-      - .github/workflows/linux-live-verify.yml
 permissions:
   contents: read
 concurrency:
