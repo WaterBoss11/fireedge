@@ -68,10 +68,22 @@ jobs:
             cp "$file" "release/$name"
           done
           ls -l release
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Build the review add-on from source (dist/ is not tracked in git)
+        run: |
+          set -euo pipefail
+          npm ci --prefix . --ignore-scripts --no-fund --no-audit
+          npm ci --prefix labs/wallet --ignore-scripts --no-fund --no-audit
+          npm run check
+          python3 scripts/bundle_wallet.py
       - name: Add the unsigned review add-on and confirm it is the reviewed file
         run: |
           set -euo pipefail
           python3 scripts/bundle_wallet.py --verify
+          echo "255b3e9080a4bfac9629bb22ac3322e6620fe68777b234ba2db04d24fcc60e1d  dist/FireEdge-Wallet-Review.xpi" | sha256sum -c -
           cp dist/FireEdge-Wallet-Review.xpi release/
       - name: Write the deterministic SHA256SUMS
         run: |

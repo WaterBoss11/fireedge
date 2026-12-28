@@ -48,6 +48,17 @@ jobs:
           apt-cache policy firefox-esr
           ! snap list firefox-esr >/dev/null 2>&1 || { echo "Firefox ESR is a Snap; refusing" >&2; exit 1; }
           firefox-esr --version
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - name: Build the review add-on from source (dist/ is not tracked in git)
+        run: |
+          set -euo pipefail
+          npm ci --prefix . --ignore-scripts --no-fund --no-audit
+          npm ci --prefix labs/wallet --ignore-scripts --no-fund --no-audit
+          npm run check
+          python3 scripts/bundle_wallet.py
       - name: Confirm the review add-on is the pinned file
         run: |
           echo "$XPI_SHA256  dist/FireEdge-Wallet-Review.xpi" | sha256sum -c -
