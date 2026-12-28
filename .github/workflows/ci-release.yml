@@ -1,6 +1,7 @@
 # [REFACTOR] One unsigned review XPI only. No release, OIDC or signing.
 name: '[NEW DRAFT] FireEdge offline wallet gates'
 on:
+  workflow_dispatch:          # Boss branch only: lets the release gates be run explicitly against labs/foxedge-boss
   push:
     branches: [labs/gecko-rebuild]
     paths:

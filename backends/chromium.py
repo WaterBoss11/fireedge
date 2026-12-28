@@ -11,11 +11,14 @@ from .capabilities import CapabilityError, ExperimentalBackendError, check_profi
 UBO_LITE = {"chrome": "ddkjiahejlhfcafbddmgiahcphecmpfh", "edge": "cimighlppcgcoapaliogpjjdehbnofhn"}
 UPDATE_URL = {"chrome": "https://clients2.google.com/service/update2/crx", "edge": "https://edge.microsoft.com/extensionwebstorebase/v1/crx"}
 MV2_NOTES = {
-    "chrome": ("Chrome removed Manifest V2 extension support (Chrome 138/139); the re-enable flags were removed in Chrome 151 (July 2026) and the Web Store removed MV2 "
-               "items on 2026-08-31. These dates were supplied with the project brief and not re-verified here. Full uBlock Origin therefore cannot run on Chrome; "
-               "uBlock Origin Lite (MV3) has fewer features (no dynamic filtering, a static ruleset)."),
-    "edge": ("Edge is retiring MV2 for consumers in late 2026 and reportedly for enterprise between early January and late April 2027 (Microsoft 365 message-centre items MC1467356 / MC1585913, "
-             "as supplied with the project brief and not re-verified here). Full uBlock Origin will not run; uBlock Origin Lite (MV3) has fewer features."),
+    "chrome": ("Chrome Manifest V2 timeline. Verified against Chrome's published timeline page (last updated 2026-09-09): MV2 disabled for all users in Chrome 138 (2025-07-24), "
+               "the ExtensionManifestV2Availability enterprise policy removed in Chrome 139, all MV2 items removed from the Chrome Web Store on 2026-08-31. Supplied by the project owner "
+               "and not re-verified (not on that page): re-enable flags removed in Chrome 151 (July 2026). Full uBlock Origin therefore cannot run on Chrome; "
+               "uBlock Origin Lite (MV3, id ddkjiahejlhfcafbddmgiahcphecmpfh) has fewer features (no dynamic filtering, a static ruleset). "
+               "This policy JSON is generated statically and has not been validated inside a running Chrome."),
+    "edge": ("Edge Manifest V2 timeline (as supplied by the project owner; not re-verified here): Microsoft 365 message-centre item MC1467356, enterprise rollout "
+             "early January to late April 2027. Full uBlock Origin will not run; uBlock Origin Lite (MV3, id cimighlppcgcoapaliogpjjdehbnofhn) has fewer features. "
+             "This policy JSON is generated statically and has not been validated inside a running Edge."),
 }
 
 

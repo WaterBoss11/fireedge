@@ -14,7 +14,7 @@ def resolve_proxy_ref(ref: str, environ) -> str:
     raise CapabilityError(f"{ref}: OS keychain lookup is not implemented in this build; use env:NAME")
 
 
-def plan(profile: dict, environ=None, experimental: bool = False) -> dict:
+def plan(profile: dict, environ=None, experimental: bool = False, profile_dir=None) -> dict:
     """{"argv": [...], "env": {...}, "notes": [...]}; argv are arguments for gecko/opsec_launcher.py."""
     environ = {} if environ is None else environ
     backend = profile["backend"]
@@ -32,6 +32,13 @@ def plan(profile: dict, environ=None, experimental: bool = False) -> dict:
         notes.append("uBO needs the pinned XPI staged in THIS install (scripts/fetch_pinned_ubo.py); the Wallet Vault install must not have it")
     else:
         argv.append("--without-ubo")
+    if profile_dir is not None:
+        argv += ["--profile-dir", str(profile_dir)]
+        if profile["mode"] == "persistent_opt_in":
+            argv.append("--persist")
+            notes.append("persistent_opt_in: this profile's data stays on disk after a clean exit")
+    if profile["network"] == "custom-proxy" and not profile["tz"]:
+        notes.append("no time zone selected: the session clock is UTC (Atlantic/Reykjavik) until you pick one")
     if profile["wallet_enabled"]:
         notes.append("wallet: testnet only, broadcast disabled")
     return {"argv": argv, "env": env, "notes": notes}

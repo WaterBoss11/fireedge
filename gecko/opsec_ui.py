@@ -48,6 +48,12 @@ HERE = Path(__file__).resolve().parent
 TREE = "tree"                  # sentinel "signal": end the whole process tree (Windows)
 WIN_HOST_KEY = r"HKCU\Software\Mozilla\NativeMessagingHosts\foxedge_opsec"
 MARKER = ".foxedge-opsec-ephemeral"      # equal to opsec_launcher.MARKER / PREFIX (tested)
+PERSIST_MARKER = ".foxedge-opsec-persistent"      # equal to opsec_launcher.PERSIST_MARKER (tested)
+
+
+def _marked(profile: Path) -> bool:
+    """An OPSEC profile of either kind. Burn may close a persistent one; only profiles.delete(confirm=True) ever removes its data."""
+    return (Path(profile) / MARKER).is_file() or (Path(profile) / PERSIST_MARKER).is_file()
 PREFIX = "foxedge-opsec-"
 SESSION = ".foxedge-opsec-session"
 CHROME_PREFS = {"toolkit.legacyUserProfileCustomizations.stylesheets": True}
@@ -84,7 +90,7 @@ OPSEC_CHROME_CSS = f"""/* [NEW DRAFT] FoxEdge Strict OPSEC window frame. Written
 def write_chrome(profile: Path) -> Path:
     """Write chrome/userChrome.css into an OPSEC ephemeral profile (marker required). Never the Daily profile."""
     profile = Path(profile)
-    if not (profile / MARKER).is_file():
+    if not _marked(profile):
         raise ValueError("not an OPSEC ephemeral profile (marker missing); refusing to write chrome")
     folder = profile / "chrome"
     folder.mkdir(mode=0o700)
@@ -139,7 +145,7 @@ def _entry(pid: int) -> dict:
 def record_session(profile: Path, firefox_pid: int, extras: dict | None = None) -> Path:
     """Remember who to stop. Written inside the ephemeral profile, so it disappears with it."""
     profile = Path(profile)
-    if not (profile / MARKER).is_file():
+    if not _marked(profile):
         raise ValueError("not an OPSEC ephemeral profile")
     extras = extras or {}
     doc = {"runner": _entry(os.getpid()), "firefox": _entry(firefox_pid)}
@@ -172,7 +178,7 @@ def find_sessions(tmp: Path | None = None) -> list[Path]:
             owned = not hasattr(os, "getuid") or path.lstat().st_uid == os.getuid()
         except OSError:
             continue
-        if owned and stat.S_ISDIR(path.lstat().st_mode) and (path / MARKER).is_file() and (path / SESSION).is_file():
+        if owned and stat.S_ISDIR(path.lstat().st_mode) and _marked(path) and (path / SESSION).is_file():
             found.append(path)
     return found
 
@@ -202,7 +208,7 @@ def burn(profile: Path, kill=os.kill, identity=proc_identity, wait: float = 5.0,
             else:                                         # the runner: NOT its tree, the Burn window is its child and is
                 os.kill(pid, sig)                         # the process doing this work; it still has to wipe afterwards
     report = {"profile": str(profile), "killed": [], "skipped": [], "wiped": False}
-    doc = read_session(profile) if (profile / MARKER).is_file() else {}
+    doc = read_session(profile) if _marked(profile) else {}
     for name in ("firefox", "arti"):
         if name not in doc:
             continue

@@ -57,7 +57,8 @@
         h('div', { class: 'chips' }, p.badges.map((b) => pill(b.tone, b.text))),
         h('dl', { class: 'kv' }, h('dt', {}, 'Backend'), h('dd', {}, p.backend), h('dt', {}, 'Network'), h('dd', {}, p.network),
           h('dt', {}, 'Mode'), h('dd', {}, p.mode === 'ephemeral' ? 'Ephemeral (wiped)' : 'Persistent (opt-in)'), h('dt', {}, 'uBlock Origin'), h('dd', {}, p.ubo_enabled ? 'on' : 'off'),
-          h('dt', {}, 'Time zone'), h('dd', {}, p.tz || (p.network === 'tor-arti' ? 'UTC (Tor, fixed)' : 'not set'))),
+          h('dt', {}, 'Time zone'), h('dd', {}, p.tz || (p.network === 'tor-arti' ? 'UTC (Tor, fixed)' : 'UTC (Atlantic/Reykjavik), none selected'))),
+        p.tz_note ? h('p', { class: 'sub' }, p.tz_note) : null,
         h('div', { class: 'row' },
           h('button', { class: 'btn primary', type: 'button', disabled: busy || p.running, onclick: () => launch(p) }, icon('i-play'), 'Launch'),
           deleteButton(p, busy || p.running))));

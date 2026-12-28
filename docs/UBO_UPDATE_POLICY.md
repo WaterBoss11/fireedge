@@ -43,7 +43,7 @@ Trade-off: with auto-update off the lists stay at the copy bundled in the pinned
 
 ## Patch SLA and GHSA-cmqw-9r2w-6wv2
 
-Facts below were supplied by the project owner for this wave; this session could not reach the advisory or the uBlock repository itself to confirm them, so they are recorded as supplied:
+Source and verification status: the facts below were supplied by the project owner. This session tried to read the advisory (`https://github.com/gorhill/uBlock/security/advisories/GHSA-cmqw-9r2w-6wv2`) and was refused (the session is bound to this repository), so **they are NOT independently verified**. Before relying on them, open the advisory and the Tails 7.17.1 release notes and compare:
 
 - Published 2026-11-15, severity High, no CVE; affects uBlock Origin **1.75.2 and lower** (a one-click UXSS).
 - First fix **1.75.4** (2026-11-03, a secret-token gate). Hardening in **1.76.0** (2026-11-08, filter validation) and **1.76.4** (2026-11-15, removed the unused `warOrigin`/`warSecret`).

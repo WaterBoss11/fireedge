@@ -46,6 +46,7 @@ DISCLAIMER = ("FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile +
               "Does NOT replace Tor Browser or Tails for nation-state threat models.")
 PREFIX = "foxedge-opsec-"
 MARKER = ".foxedge-opsec-ephemeral"
+PERSIST_MARKER = ".foxedge-opsec-persistent"      # a persistent_opt_in profile: wipe() refuses it, --sweep/--burn never remove it
 
 # OPSEC-only prefs (the Daily Driver keeps its normal profile). One line per reason.
 OPSEC_PREFS = {
@@ -240,13 +241,45 @@ def write_start_page(profile: Path) -> Path:
     return start / "index.html"
 
 
-def make_profile(prefs: dict) -> Path:
-    folder = Path(tempfile.mkdtemp(prefix=PREFIX))      # 0700, unpredictable name, created atomically
+def adopt_profile_dir(path, persist: bool) -> Path:
+    """Use a caller-chosen profile folder (a profiles/ store data dir). It must be absolute, a real directory (never a link), ours, and either
+    empty or already carrying one of our markers: an arbitrary existing directory is never adopted. Stale launcher-written files are cleared;
+    everything else in it (cookies, storage: the persistent data) is left alone."""
+    folder = Path(path)
+    if not folder.is_absolute():
+        raise ValueError("--profile-dir must be an absolute path")
+    if os.path.lexists(folder):
+        meta = folder.lstat()
+        if not stat.S_ISDIR(meta.st_mode) or (hasattr(os, "getuid") and meta.st_uid != os.getuid()):
+            raise ValueError("--profile-dir must be a real directory you own (links are refused)")
+        names = os.listdir(folder)
+        have = {MARKER, PERSIST_MARKER} & set(names)
+        if names and not have:
+            raise ValueError("--profile-dir is not empty and is not a FoxEdge profile; refusing to adopt it")
+        if (persist and MARKER in have) or (not persist and PERSIST_MARKER in have):
+            raise ValueError("--profile-dir was created in the other mode (persistent vs ephemeral); refusing to switch it")
+    else:
+        folder.mkdir(mode=0o700, parents=True)
+    for name in ("start", "chrome", "user.js"):
+        stale = folder / name
+        if os.path.lexists(stale):
+            if stale.is_symlink() or stale.is_file():
+                stale.unlink()
+            else:
+                shutil.rmtree(stale)
+    return folder
+
+
+def make_profile(prefs: dict, folder: Path | None = None, persist: bool = False) -> Path:
+    adopted = folder is not None
+    folder = adopt_profile_dir(folder, persist) if adopted else Path(tempfile.mkdtemp(prefix=PREFIX))      # 0700, unpredictable name, created atomically
+    marker = PERSIST_MARKER if persist else MARKER
     try:
         # The marker goes first: wipe() refuses any directory without it, so a failure below must still find it.
-        fd = os.open(folder / MARKER, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            stream.write("foxedge opsec ephemeral profile\n")
+        if not os.path.lexists(folder / marker):
+            fd = os.open(folder / marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as stream:
+                stream.write("foxedge opsec %s profile\n" % ("persistent" if persist else "ephemeral"))
         page = write_start_page(folder)
         opsec_ui.write_chrome(folder)                   # OPSEC window frame; only ever written into this ephemeral profile
         prefs = {**prefs, "browser.startup.homepage": page.as_uri(), "browser.startup.page": 1}
@@ -258,7 +291,8 @@ def make_profile(prefs: dict) -> Path:
         if leaks:
             raise ValueError("Written profile fails audit: " + "; ".join(leaks))
     except BaseException:
-        wipe(folder)
+        if not persist:
+            wipe(folder)
         raise
     return folder
 
@@ -267,6 +301,8 @@ def wipe(folder: Path, sleep=time.sleep, rmtree=shutil.rmtree) -> bool:
     """Delete an ephemeral profile. True when it is gone. Refuses anything that is not ours."""
     if not os.path.lexists(folder):
         return True
+    if os.path.lexists(folder / PERSIST_MARKER):       # a persistent_opt_in profile is never wiped by the launcher; only profiles.delete(confirm=True) removes it
+        return False
     if not _is_ours(folder):
         return False
 
@@ -856,17 +892,21 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
 
 
 def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None,
-           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None, tz: str | None = None, with_ubo: bool = False) -> int:
+           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None, tz: str | None = None, with_ubo: bool = False,
+           profile_dir=None, persist: bool = False) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed.
     burn_window=True also shows the always-on-top Burn & Close window (a separate process, stopped before the wipe)."""
     try:
-        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz, with_ubo)
+        extra = {"profile_dir": profile_dir, "persist": persist} if (profile_dir or persist) else {}
+        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz, with_ubo, **extra)
     finally:
         if splash is not None:
             splash.close()                              # a no-op once it was handed over (browser started); instant on any abort
 
 
-def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz=None, with_ubo=False) -> int:
+def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash, tz=None, with_ubo=False, profile_dir=None, persist=False) -> int:
+    if persist and not profile_dir:
+        raise ValueError("--persist needs --profile-dir")
     if splash is not None:
         splash.status(SPLASH_STAGES[1])
     tz_env = tzmap.resolve(tz, opsec_ui.is_windows()) if tz is not None else None
@@ -891,9 +931,9 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
     try:
         for number in names:
             old[number] = signal.signal(number, handler)
-        profile = make_profile(prefs)
+        profile = make_profile(prefs, profile_dir, persist) if profile_dir else make_profile(prefs)
         print(DISCLAIMER, file=sys.stderr)
-        print(f"Profile {profile} (wiped on exit). Proxy {kind} {host}:{port}, fail-closed.", file=sys.stderr)
+        print(f"Profile {profile} ({'PERSISTENT: kept on exit' if persist else 'wiped on exit'}). Proxy {kind} {host}:{port}, fail-closed.", file=sys.stderr)
         if burn_window:
             ui = ui_popen([sys.executable, str(HERE / "opsec_ui.py"), "--burn-window", str(profile)], shell=False,
                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -924,7 +964,7 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
         for number in old:                              # a second signal must not interrupt the wipe
             signal.signal(number, signal.SIG_IGN)
         _stop(ui, grace=2.0)
-        gone = True if profile is None else wipe(profile)
+        gone = True if (profile is None or persist) else wipe(profile)
         for number, before in old.items():
             signal.signal(number, before)
         if not gone:
@@ -1123,6 +1163,8 @@ def main(argv=None) -> int:
     cli.add_argument("--with-ubo", dest="with_ubo", action="store_true", default=False,
                      help="browsing sessions only: also load the ONE pinned uBlock Origin staged in <install>/distribution/extensions (never Tor/Arti, never the wallet)")
     cli.add_argument("--without-ubo", dest="with_ubo", action="store_false", help="default; the emergency kill-switch for a pinned uBO (see docs/UBO_UPDATE_POLICY.md)")
+    cli.add_argument("--profile-dir", metavar="DIR", help="use this folder (a FoxEdge profile data dir) instead of a temp profile; wiped on exit unless --persist")
+    cli.add_argument("--persist", action="store_true", help="with --profile-dir and a custom-proxy/VPN network: keep the folder on exit (persistent_opt_in). Never with Tor/Arti.")
     cli.add_argument("--json-events", action="store_true", help="write launch progress as newline-delimited JSON on stdout (human text stays on stderr)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")

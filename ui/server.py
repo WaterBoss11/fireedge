@@ -154,7 +154,10 @@ class App:
     def _profile_view(self, p):
         caps = REGISTRY.get(p["backend"])
         running = any(r.profile_id == p["id"] and not r.done for r in self.runs.values())
-        return {**p, "badges": [{"tone": c, "text": t} for c, t in profiles.badges(p)], "running": running,
+        tz_note = None
+        if p["network"] == "custom-proxy" and not p["tz"]:
+            tz_note = "No time zone selected: the session clock is UTC (Atlantic/Reykjavik) via resistFingerprinting until you pick one."
+        return {**p, "tz_note": tz_note, "badges": [{"tone": c, "text": t} for c, t in profiles.badges(p)], "running": running,
                 "capabilities": caps.as_dict() if caps else None}
 
     # ---- actions -----------------------------------------------------------------------------------------------------------------
@@ -164,13 +167,17 @@ class App:
             return 409, {"error": "Firefox binary not set", "remediation": "Start the UI with --firefox PATH (a Firefox ESR you installed)."}
         try:
             check_profile(profile)
-            built = planner.plan(profile, self.environ)
         except (CapabilityError, profiles.ProfileError) as error:
             return 409, {"error": str(error), "remediation": "This profile asks for something its backend does not support. Edit the profile or pick another backend."}
         try:
             session = self.store.acquire(profile_id)
         except profiles.ProfileBusy:
             return 409, {"error": "This profile is already running", "remediation": "Close its window or press Cancel on the running session."}
+        try:
+            built = planner.plan(profile, self.environ, profile_dir=session.data_dir if profile["network"] != "tor-arti" else None)
+        except (CapabilityError, profiles.ProfileError) as error:
+            session.release()
+            return 409, {"error": str(error), "remediation": "This profile asks for something its backend does not support. Edit the profile or pick another backend."}
         run_id = secrets.token_hex(8)
         env = {**os.environ, **built["env"], **self.extra_env, "FOXEDGE_NO_SPLASH": "1"}
         argv = [sys.executable, "-B", self.launcher, "--json-events", "--no-splash", "--firefox", self.firefox, *built["argv"]]
