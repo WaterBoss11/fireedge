@@ -10,7 +10,7 @@ const tabOf = (over = {}) => ({ id: 7, url: 'https://example.org/a', title: 'A',
 const ctx = (over = {}) => ({ dirty: new Set(), media: new Set(), store: new core.SnapshotStore(), ...over });
 
 function harness(tabs, opts = {}) {
-  const calls = { update: [], storageSet: [], capture: [] };
+  const calls = { update: [], goBack: [], storageSet: [], capture: [] };
   const listeners = {};
   const on = (name) => ({ addListener: (f) => { listeners[name] = f; } });
   const browser = {
@@ -18,15 +18,16 @@ function harness(tabs, opts = {}) {
     tabs: {
       query: async () => tabs.map((t) => ({ ...t })),
       get: async (id) => { const t = tabs.find((x) => x.id === id); if (!t) throw new Error('gone'); return { ...t }; },
-      captureTab: async (id, o) => { calls.capture.push([id, o]); return opts.image === undefined ? IMG : opts.image; },
-      update: async (id, p) => { calls.update.push([id, p]); const t = tabs.find((x) => x.id === id); if (t && p.url) t.url = p.url; },
+      captureTab: async (id, o) => { calls.capture.push([id, o]); if (opts.captureHangs && opts.captureHangs.includes(id)) return new Promise(() => {}); return opts.image === undefined ? IMG : opts.image; },
+      goBack: async (id) => { if (opts.goBackFails) throw new Error('no history'); calls.goBack.push(id); const t = tabs.find((x) => x.id === id); if (t) t.url = t.originalUrl || t.url; },
+      update: async (id, p) => { calls.update.push([id, p]); const t0 = tabs.find((x) => x.id === id); if (t0 && p.url && !t0.originalUrl) t0.originalUrl = t0.url; const t = tabs.find((x) => x.id === id); if (t && p.url) t.url = p.url; },
       onRemoved: on('removed'), onUpdated: on('updated'), onActivated: on('activated'),
     },
     windows: { onRemoved: on('winRemoved') },
     storage: { local: { get: async () => ({}), set: async (v) => { calls.storageSet.push(v); } } },
   };
   let now = 1000;
-  const bg = background.create(browser, core, { now: () => now, setInterval: () => 0 });
+  const bg = background.create(browser, core, { now: () => now, setInterval: () => 0, setTimeout: opts.setTimeout || ((f, ms) => setTimeout(f, ms)), clearTimeout: (t) => clearTimeout(t), captureTimeoutMs: opts.captureTimeoutMs || 5000 });
   return { bg, calls, listeners, browser, advance: (ms) => { now += ms; }, tabs };
 }
 
@@ -109,18 +110,65 @@ test('a failed capture or a non-image result freezes nothing', async () => {
   assert.equal(h2.bg.store.size, 0);
 });
 
-test('wake restores the original url and deletes the snapshot first', async () => {
+test('wake goes back through history and deletes the snapshot first', async () => {
   const h = harness([tabOf({ id: 2 })]);
   await h.bg.freeze(tabOf({ id: 2 }));
   assert.equal(h.bg.store.size, 1);
   let sizeDuringNavigation = -1;
-  const update = h.browser.tabs.update;
-  h.browser.tabs.update = async (id, p) => { sizeDuringNavigation = h.bg.store.size; return update(id, p); };
+  const goBack = h.browser.tabs.goBack;
+  h.browser.tabs.goBack = async (id) => { sizeDuringNavigation = h.bg.store.size; return goBack(id); };
+  const updatesBefore = h.calls.update.length;
   const ok = await h.bg.onMessage({ type: 'wake', tabId: 2 }, { url: 'moz-extension://uuid/frozen.html?tab=2' });
   assert.equal(ok, true);
   assert.equal(sizeDuringNavigation, 0, 'snapshot is gone before navigation starts');
+  assert.deepEqual(h.calls.goBack, [2]);
+  assert.equal(h.calls.update.length, updatesBefore, 'wake must not re-issue the URL with tabs.update (cross-site laundering, B-2)');
   assert.equal(h.tabs[0].url, 'https://example.org/a');
   assert.equal(await h.bg.onMessage({ type: 'wake', tabId: 2 }, { url: 'moz-extension://uuid/frozen.html?tab=2' }), false);
+});
+
+test('regression B-2: if goBack fails the wake reports failure and never falls back to tabs.update(url)', async () => {
+  const h = harness([tabOf({ id: 2 })], { goBackFails: true });
+  await h.bg.freeze(tabOf({ id: 2 }));
+  const updatesBefore = h.calls.update.length;
+  assert.equal(await h.bg.onMessage({ type: 'wake', tabId: 2 }, { url: 'moz-extension://uuid/frozen.html?tab=2' }), false);
+  assert.equal(h.calls.update.length, updatesBefore);
+});
+
+test('regression B-1: the first {status:"loading"} event after a freeze (no url, tab.url still the old page) keeps the snapshot', async () => {
+  const h = harness([tabOf({ id: 2 })]);
+  await h.bg.start();
+  await h.bg.freeze(tabOf({ id: 2 }));
+  assert.equal(h.bg.store.size, 1);
+  h.listeners.updated(2, { status: 'loading' }, { url: 'https://example.org/a' });          // what real Firefox sends first
+  assert.equal(h.bg.store.size, 1, 'status-only event must not purge');
+  h.listeners.updated(2, { url: 'moz-extension://uuid/frozen.html?tab=2' }, { url: 'moz-extension://uuid/frozen.html?tab=2' });
+  assert.equal(h.bg.store.size, 1, 'the frozen page committing is not leaving');
+  h.listeners.updated(2, { url: 'https://other.example/' }, { url: 'https://other.example/' });
+  assert.equal(h.bg.store.size, 0, 'a committed navigation elsewhere still purges');
+});
+
+test('regression B-3: pushState (url change without loading) does not clear the unsaved-input flag; a real load does', async () => {
+  const h = harness([tabOf({ id: 2 })]);
+  await h.bg.start();
+  h.bg.onMessage({ type: 'dirty' }, { url: 'https://example.org/a', tab: { id: 2 } });
+  h.listeners.updated(2, { url: 'https://example.org/a#draft' }, { url: 'https://example.org/a#draft' });
+  assert.equal(h.bg.dirty.has(2), true);
+  h.listeners.updated(2, { status: 'loading' }, { url: 'https://example.org/b' });
+  assert.equal(h.bg.dirty.has(2), false);
+});
+
+test('regression B-4: a hung captureTab does not stop other tabs from freezing, and is not retried while pending', async () => {
+  const h = harness([tabOf({ id: 1 }), tabOf({ id: 2, url: 'https://example.org/b' })], { captureHangs: [1], captureTimeoutMs: 1, setTimeout: (f) => setTimeout(f, 1) });
+  await h.bg.start();
+  h.bg.setIdleMinutes(1);
+  await h.bg.tick();
+  h.advance(61000);
+  await h.bg.tick();
+  assert.deepEqual(h.bg.store.ids(), [2], 'tab 2 froze although tab 1 capture hangs');
+  await h.bg.tick();
+  await h.bg.tick();
+  assert.equal(h.calls.capture.filter((c) => c[0] === 1).length, 1, 'no second capture while the first is still pending');
 });
 
 test('closing a tab, navigating away and closing all purge the snapshot', async () => {
@@ -189,4 +237,79 @@ test('manifest: separate extension, minimal permissions, strict CSP, persistent 
 test('the wallet review package does not contain the freezer', () => {
   const list = fs.readFileSync(path.join(__dirname, '..', 'labs', 'artifact-files.txt'), 'utf8');
   assert.doesNotMatch(list, /tab-freezer/);
+});
+
+const vm = require('node:vm');
+function runContentScript(manifestFrames) {
+  const handlers = {}, sent = [];
+  const sandbox = { addEventListener: (n, f) => { handlers[n] = f; }, browser: { runtime: { sendMessage: (m) => { sent.push(m); return Promise.resolve(); } } } };
+  vm.runInNewContext(fs.readFileSync(path.join(dir, 'content.js'), 'utf8'), sandbox);
+  return { fire: (type, ev) => handlers[type](ev), sent };
+}
+const evt = (target, over = {}) => ({ isTrusted: true, target, composedPath: () => [target], ...over });
+
+test('regression B-3: shadow DOM, contenteditable variants and iframes are reported; untrusted and button inputs are not', () => {
+  const field = (tagName, extra = {}) => ({ tagName, ...extra });
+  const host = field('DIV');
+  const cases = [
+    ['textarea inside a shadow root (target retargeted to host)', { isTrusted: true, target: host, composedPath: () => [field('TEXTAREA'), host] }],
+    ['contenteditable=plaintext-only', evt(field('DIV', { isContentEditable: true }))],
+    ['contenteditable=TRUE', evt(field('DIV', { isContentEditable: true }))],
+    ['plain textarea', evt(field('TEXTAREA'))],
+    ['closed shadow root (composedPath only reaches the host)', evt(host)],
+    ['text input', evt(field('INPUT', { type: 'text' }))],
+  ];
+  for (const [name, e] of cases) { const s = runContentScript(); s.fire('input', e); assert.equal(s.sent.length, 1, name); }
+  for (const [name, e] of [['synthetic event', evt(field('TEXTAREA'), { isTrusted: false })], ['hidden input', evt(field('INPUT', { type: 'hidden' }))], ['submit button', evt(field('INPUT', { type: 'submit' }))]]) {
+    const s = runContentScript(); s.fire('input', e); assert.equal(s.sent.length, 0, name);
+  }
+  const once = runContentScript(); once.fire('input', evt(field('TEXTAREA'))); once.fire('change', evt(field('TEXTAREA')));
+  assert.equal(once.sent.length, 1, 'one fixed message only');
+  assert.equal(JSON.stringify(once.sent[0]), '{"type":"dirty"}');
+});
+
+test('regression B-3: the content script runs in every frame, including about:blank', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+  assert.equal(m.content_scripts[0].all_frames, true);
+  assert.equal(m.content_scripts[0].match_about_blank, true);
+});
+
+test('regression B-7/B-8/B-9: card text is capped, stripped of control and bidi characters, URL credentials removed, SVG favicons refused', () => {
+  const long = 'Session expired, call support. '.repeat(400);
+  assert.ok(core.displayTitle(long).length <= 201);
+  assert.equal(core.displayTitle('a\u202Eb\u0000c\n d'), 'a b c d');
+  assert.equal(core.displayTitle(''), 'Untitled');
+  const shown = core.displayUrl('http://user:hunter2@good.test/a?c');
+  assert.ok(!shown.includes('hunter2') && !shown.includes('user:'), shown);
+  assert.equal(shown, 'http://good.test/a?c');
+  assert.ok(core.displayUrl('https://good.test/' + 'x'.repeat(5000)).length <= 301);
+  assert.equal(core.safeFavicon('data:image/svg+xml;base64,PHN2Zz48c2NyaXB0Lz48L3N2Zz4='), '');
+  assert.equal(core.safeFavicon('data:image/png;base64,AAAA'), 'data:image/png;base64,AAAA');
+});
+
+function runFrozenPage(entry, extra = {}) {
+  const els = {}; const el = (id) => (els[id] = els[id] || { id, hidden: true, textContent: '', listeners: {}, addEventListener(n, f) { this.listeners[n] = f; } });
+  const back = []; const woke = [];
+  const sandbox = {
+    FreezerCore: core, document: { getElementById: el, title: 'Frozen tab' }, history: { back: () => back.push(1) },
+    browser: { tabs: { getCurrent: async () => ({ id: 5 }) }, runtime: { sendMessage: async (m) => { if (m.type === 'wake') { woke.push(m); return extra.wakeResult !== undefined ? extra.wakeResult : true; } return entry; } } },
+  };
+  const done = new Promise((r) => setImmediate(r));
+  vm.runInNewContext(fs.readFileSync(path.join(dir, 'frozen.js'), 'utf8'), sandbox);
+  return { els: els, back, woke, sandbox, ready: () => new Promise((r) => setTimeout(r, 5)) };
+}
+
+test('regression B-5/B-6: with no snapshot the frozen page offers "go back"; with one the tab title stays generic', async () => {
+  const gone = runFrozenPage(null); await gone.ready();
+  assert.equal(gone.els.gone.hidden, false);
+  gone.els.back.listeners.click();
+  assert.equal(gone.back.length, 1);
+  const html = fs.readFileSync(path.join(dir, 'frozen.html'), 'utf8');
+  assert.match(html, /id="back"/);
+  assert.match(html, /freezer-core\.js/);
+  const shown = runFrozenPage({ image: IMG, url: 'http://u:pw@good.test/a', title: 'Secret bank page', favicon: '' }); await shown.ready();
+  assert.equal(shown.sandbox.document.title, 'Frozen tab', 'the page title is never copied into the tab title (session store)');
+  assert.equal(shown.els.url.textContent, 'http://good.test/a');
+  assert.equal(shown.els.title.textContent, 'Secret bank page');
+  assert.ok(!fs.readFileSync(path.join(dir, 'frozen.js'), 'utf8').includes('createElement("link")'), 'no dynamic icon link');
 });

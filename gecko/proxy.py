@@ -23,6 +23,7 @@ KINDS = {"socks5": "SOCKS5 proxy", "tor": "Tor SOCKS5 proxy", "http": "HTTP prox
 LEAK_PREFS = {
     "network.proxy.type": 1,                          # manual only: never system (5), PAC (2), WPAD (4) or none (0)
     "network.proxy.failover_direct": False,           # proxy failure is a hard error, never a direct connection
+    "network.proxy.allow_bypass": False,              # Firefox-internal requests may not retry direct after a proxy failure
     "network.proxy.no_proxies_on": "",                # no host is exempt from the proxy
     "network.proxy.allow_hijacking_localhost": True,  # loopback goes through the proxy too, never a direct bypass
     "network.proxy.autoconfig_url": "",               # no PAC script can reroute traffic
@@ -83,6 +84,27 @@ def validate_port(port) -> int:
     if not _PORT.fullmatch(text) or not 1 <= int(text) <= 65535:
         raise ValueError("Invalid proxy port")
     return int(text)
+
+
+def direct_prefs() -> dict:
+    """System VPN mode: no browser-level proxy (type 0, explicitly NOT 'system'), every other leak pref still enforced."""
+    prefs = dict(LEAK_PREFS)
+    prefs["network.proxy.type"] = 0
+    return prefs
+
+
+def audit_direct(prefs: dict) -> list[str]:
+    """Problems with a System VPN pref set: type must be exactly 0 and every other leak pref must hold."""
+    wanted = direct_prefs()
+    problems = []
+    for name, want in wanted.items():
+        got = prefs.get(name, "<missing>")
+        if got != want or type(got) is not type(want):
+            problems.append(f"{name} is {got!r}, required {want!r}")
+    for name in ENDPOINT_PREFS:
+        if prefs.get(name) not in (None, "", 0, 5):         # 5 is the inert default of socks_version
+            problems.append(f"{name} must not be set in System VPN mode")
+    return problems
 
 
 def proxy_prefs(kind, host, port) -> dict:
@@ -246,16 +268,18 @@ def read_prefs(path: Path) -> dict:
     return {key: value for _, key, value in parse_assignments(Path(path).read_text(encoding="utf-8"))}
 
 
-def audit_files(paths, require_proxy: bool = True) -> list[str]:
+def audit_files(paths, require_proxy: bool = True, direct: bool = False) -> list[str]:
     """Fail on ANY assignment, in any file, with any verb, that weakens an enforced pref. Order and verb
     precedence (user vs default vs lock) are deliberately not modelled: a weak assignment anywhere is a failure."""
     statements = [s for path in paths for s in parse_assignments(Path(path).read_text(encoding="utf-8"))]
     problems, final = [], {}
     for verb, key, value in statements:
         final[key] = value
-        want = LEAK_PREFS.get(key, value)
+        want = (direct_prefs() if direct else LEAK_PREFS).get(key, value)
         if value != want or type(value) is not type(want):
             problems.append(f"{verb} sets {key} to {value!r}, required {want!r}")
+    if direct:
+        return problems + [p for p in audit_direct(final) if p not in problems]
     return problems + [p for p in audit(final, require_proxy) if p not in problems]
 
 

@@ -10,6 +10,8 @@ from pathlib import Path
 import re
 import subprocess
 
+from systools import system_tool
+
 # Principals that would let other local accounts read a file. SYSTEM and Administrators are not listed: they can read it anyway.
 BROAD_PRINCIPALS = ("everyone", "builtin\\users", "authenticated users", "builtin\\guests", "nt authority\\interactive",
                     "nt authority\\network")
@@ -22,7 +24,7 @@ def current_sid(run=subprocess.run) -> str:
     """The literal SID of the user running this process, from `whoami /user /fo csv /nh` (no shell). A bare account name is never
     used for a grant: Windows can resolve it to a same-named computer or group and lock the user out of their own folder."""
     try:
-        done = run(["whoami", "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=30, shell=False)
+        done = run([system_tool("whoami"), "/user", "/fo", "csv", "/nh"], capture_output=True, text=True, timeout=30, shell=False)
     except (OSError, subprocess.SubprocessError) as error:
         raise OSError(f"could not read the current user SID: {type(error).__name__}") from error
     if done.returncode != 0:
@@ -46,7 +48,7 @@ def restrict_to_current_user(path, run=subprocess.run, sid: str | None = None) -
         raise OSError("refusing to grant to something that is not a SID")
     grant = f"*{sid}:" + ("(OI)(CI)F" if path.is_dir() else "F")
     try:
-        done = run(["icacls", str(path), "/inheritance:r", "/grant:r", grant], capture_output=True, text=True, timeout=30, shell=False)
+        done = run([system_tool("icacls"), str(path), "/inheritance:r", "/grant:r", grant], capture_output=True, text=True, timeout=30, shell=False)
     except subprocess.SubprocessError as error:
         raise OSError(f"icacls failed for {path.name}: {type(error).__name__}") from error
     if done.returncode != 0:
@@ -60,7 +62,7 @@ def broad_in_text(icacls_output: str) -> list[str]:
 
 
 def broad_principals(path, run=subprocess.run) -> list[str]:
-    done = run(["icacls", str(path)], capture_output=True, text=True, timeout=30, shell=False)
+    done = run([system_tool("icacls"), str(path)], capture_output=True, text=True, timeout=30, shell=False)
     if done.returncode != 0:
         raise OSError(f"icacls could not read the ACL of {Path(path).name}")
     return broad_in_text(done.stdout)

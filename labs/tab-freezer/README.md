@@ -4,15 +4,19 @@ A separate, tiny WebExtension. It is **not** part of `dist/FireEdge-Wallet-Revie
 
 - After a background tab has been idle (default 3 minutes, 1–240 in the options page) it captures a compressed JPEG with
   `tabs.captureTab()` and navigates that tab to the extension's own `frozen.html`, which shows the picture, the page title, URL and
-  favicon and a "Click anywhere to wake" overlay. Clicking restores the original URL.
+  favicon and a "Click anywhere to wake" overlay. Clicking steps the tab back through history to the original page (it never re-issues
+  the URL, which would make a cross-site navigation look same-origin).
 - Never frozen: the active tab, pinned tabs, tabs that played audio or media, anything that is not `http:`/`https:` (`about:`,
   `moz-extension:`, `file:`, ...), private windows, and tabs where the user typed into a form control (a content script reports one
-  fixed message, no field contents; the flag clears when the tab navigates).
-- **RAM only.** Snapshots live in one `Map` in the background page. They are deleted when the tab wakes, closes or navigates away, and
-  vanish when the browser exits. No `localStorage`, `IndexedDB`, `storage.*` or disk. Only the idle-minutes number is stored.
+  fixed message, no field contents, sent from every frame; the flag clears only when the tab loads a new page, not on `pushState`).
+- **RAM only (the picture).** Snapshots live in one `Map` in the background page. They are deleted when the tab wakes, closes or navigates away, and
+  vanish when the browser exits. No `localStorage`, `IndexedDB`, `storage.*` or disk. Only the idle-minutes number is stored. The frozen tab's own title and icon stay generic. The original page's
+  title and URL remain in Firefox's normal history and session store, exactly as for any open tab, and the screenshot of a sensitive page
+  (banking, webmail) stays in memory until the tab wakes or closes.
 - **Zero network.** No `fetch`/XHR/WebSocket code; the page CSP allows only `'self'` scripts and `data:` images. Favicons are shown
   only when they are `data:` URLs (a remote favicon URL would be a request).
-- Limits: a frozen tab is a fresh navigation on wake, so the page reloads (scroll position and JS state are not kept), and a tab
+- After a browser restart or extension reload the snapshot is gone: the frozen tab offers a "Go back to the original page" button.
+- Limits: a frozen tab is a history navigation on wake, so the page reloads (scroll position and JS state are not kept), and a tab
   that was never audible but is playing muted video is not detected as media.
 
 ## Install

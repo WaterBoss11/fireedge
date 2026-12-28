@@ -9,18 +9,34 @@
   "use strict";
 
   function create(browser, core, options) {
-    const opts = Object.assign({ checkEveryMs: 30000, now: () => Date.now(), setInterval: (f, ms) => setInterval(f, ms) }, options);
+    const opts = Object.assign({ checkEveryMs: 30000, captureTimeoutMs: 5000, now: () => Date.now(), setInterval: (f, ms) => setInterval(f, ms),
+      setTimeout: (f, ms) => setTimeout(f, ms), clearTimeout: (t) => clearTimeout(t) }, options);
     const store = new core.SnapshotStore();
     const dirty = new Set(), media = new Set(), backgroundSince = new Map();
     let idleMs = core.DEFAULT_IDLE_MINUTES * 60000;
     const frozenUrl = (tabId) => browser.runtime.getURL("frozen.html") + "?tab=" + encodeURIComponent(tabId);
 
+    const capturing = new Set();
+    let ticking = false;
+    const withTimeout = (promise, ms) => new Promise((resolve, reject) => {
+      const timer = opts.setTimeout(() => reject(new Error("timeout")), ms);
+      promise.then((v) => { opts.clearTimeout(timer); resolve(v); }, (e) => { opts.clearTimeout(timer); reject(e); });
+    });
+
     function purge(tabId) { store.delete(tabId); dirty.delete(tabId); media.delete(tabId); backgroundSince.delete(tabId); }
 
     async function freeze(tab) {
       if (core.exclusionReason(tab, { dirty, media, store }) !== null) return false;
+      if (capturing.has(tab.id)) return false;                                  // a capture of this tab is still pending (page busy)
       let image;
-      try { image = await browser.tabs.captureTab(tab.id, { format: "jpeg", quality: 55, scale: 0.6 }); } catch (error) { return false; }
+      capturing.add(tab.id);
+      try {
+        // A busy page can leave captureTab pending forever; give up after a few seconds so the other tabs still get frozen.
+        // The pending call may finish later: it is ignored, and the tab stays blocked from a second capture until it does.
+        const pending = browser.tabs.captureTab(tab.id, { format: "jpeg", quality: 55, scale: 0.6 });
+        pending.then(() => capturing.delete(tab.id), () => capturing.delete(tab.id));
+        image = await withTimeout(pending, opts.captureTimeoutMs);
+      } catch (error) { return false; }
       image = core.safeImage(image);
       if (!image) return false;
       const fresh = await browser.tabs.get(tab.id).catch(() => null);          // re-check: it may have been activated while capturing
@@ -31,6 +47,12 @@
     }
 
     async function tick() {
+      if (ticking) return;                                                       // never overlap ticks
+      ticking = true;
+      try { await tickOnce(); } finally { ticking = false; }
+    }
+
+    async function tickOnce() {
       const now = opts.now();
       const tabs = await browser.tabs.query({});
       const live = new Set(tabs.map((t) => t.id));
@@ -45,8 +67,12 @@
     async function wake(tabId) {
       const entry = store.get(tabId);
       purge(tabId);                                                          // the snapshot is gone before navigation starts
-      if (entry) await browser.tabs.update(tabId, { url: entry.url });
-      return Boolean(entry);
+      if (!entry) return false;
+      // Step back through history, never tabs.update(url): re-issuing the URL from the extension would make the load look
+      // same-origin and user-initiated (Sec-Fetch-Site: same-origin, SameSite=Strict cookies sent), laundering a cross-site
+      // navigation the page had made. goBack keeps the original initiator. If it fails the frozen page falls back to showing the URL.
+      try { await browser.tabs.goBack(tabId); } catch (error) { return false; }
+      return true;
     }
 
     function onMessage(message, sender) {
@@ -65,9 +91,11 @@
 
     function onUpdated(tabId, change, tab) {
       if (change.audible === true) media.add(tabId);
-      const leaving = change.url !== undefined || change.status === "loading";
-      if (leaving && store.has(tabId) && !String((change.url !== undefined ? change.url : tab.url) || "").startsWith(frozenUrl(tabId))) purge(tabId);
-      if (leaving && !store.has(tabId)) { dirty.delete(tabId); if (change.status === "loading") media.delete(tabId); }
+      // Only a COMMITTED url change that leaves the frozen page drops the snapshot. Firefox's first event after our own tabs.update is
+      // {status:"loading"} with no url while tab.url is still the OLD page: treating that as "left" destroyed every snapshot.
+      if (change.url !== undefined && store.has(tabId) && !String(change.url).startsWith(frozenUrl(tabId))) purge(tabId);
+      // The unsaved-input flag clears only on a real load, never on history.pushState (an SPA keeps its draft in the same document).
+      if (change.status === "loading" && !store.has(tabId)) { dirty.delete(tabId); media.delete(tabId); }
     }
 
     function onActivated(info) { backgroundSince.delete(info.tabId); }

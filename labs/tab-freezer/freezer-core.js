@@ -43,7 +43,22 @@
 
   /** Only a data: URL favicon is shown: any other favicon URL would be a network request from the frozen page. */
   function safeFavicon(url) {
-    return typeof url === "string" && /^data:image\/(png|x-icon|vnd\.microsoft\.icon|jpeg|gif|webp|svg\+xml)[;,]/i.test(url) ? url : "";
+    return typeof url === "string" && /^data:image\/(png|x-icon|vnd\.microsoft\.icon|jpeg|gif|webp)[;,]/i.test(url) ? url : "";
+  }
+
+  /** Text shown on the frozen card. A page controls its title, so it is capped and stripped of control and bidi characters
+   *  (otherwise a 10 000 character title pushes the real URL off the screen of a page whose address bar shows only our origin). */
+  function displayTitle(title) {
+    const text = String(title == null ? "" : title).replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+    return (text.length > 200 ? text.slice(0, 200) + "\u2026" : text) || "Untitled";
+  }
+
+  /** The URL as text for the card: embedded credentials (http://user:pw@host/) are removed, length is capped. Display only; the real URL is untouched. */
+  function displayUrl(url) {
+    let text = String(url == null ? "" : url);
+    try { const u = new URL(text); u.username = ""; u.password = ""; text = u.href; } catch (error) { /* not parseable: show it as is, capped */ }
+    text = text.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "");
+    return text.length > 300 ? text.slice(0, 300) + "\u2026" : text;
   }
 
   /** Only a real captured image may be shown. */
@@ -51,5 +66,5 @@
     return typeof dataUrl === "string" && /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(dataUrl) ? dataUrl : "";
   }
 
-  return { DEFAULT_IDLE_MINUTES, idleMinutes, exclusionReason, SnapshotStore, safeFavicon, safeImage };
+  return { DEFAULT_IDLE_MINUTES, idleMinutes, exclusionReason, SnapshotStore, safeFavicon, safeImage, displayTitle, displayUrl };
 });

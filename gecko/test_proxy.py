@@ -11,6 +11,7 @@ import proxy
 PINNED = {
     "network.proxy.type": 1,
     "network.proxy.failover_direct": False,
+    "network.proxy.allow_bypass": False,
     "network.proxy.no_proxies_on": "",
     "network.proxy.allow_hijacking_localhost": True,
     "network.proxy.autoconfig_url": "",
@@ -92,6 +93,7 @@ class FailClosed(unittest.TestCase):
         tampers = {
             "network.proxy.type": [0, 2, 4, 5, True, "1"],
             "network.proxy.failover_direct": [True, 1, "false"],
+            "network.proxy.allow_bypass": [True, 1, "false"],
             "network.proxy.no_proxies_on": ["localhost, 127.0.0.1", "*.local", ".onion", " "],
             "network.proxy.allow_hijacking_localhost": [False, 0],
             "network.proxy.autoconfig_url": ["http://pac.example/proxy.pac", "file:///etc/pac"],

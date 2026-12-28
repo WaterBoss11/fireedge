@@ -36,6 +36,7 @@ import time
 import daily_profile
 import opsec_ui
 import proxy
+from systools import which_safe
 
 HERE = Path(__file__).resolve().parent
 DISCLAIMER = ("FoxEdge OPSEC Mode (experimental, unaudited). Ephemeral profile + fail-closed proxy routing. "
@@ -149,14 +150,14 @@ def merge(*layers: dict) -> dict:
 
 
 # System VPN mode: direct (type 0), explicitly not "use the system proxy": a corporate PAC/WPAD can never reroute the browser.
-VPN_PREFS = {"network.proxy.type": 0}
+VPN_PREFS = proxy.direct_prefs()                       # type 0 plus every other leak pref (WebRTC, TRR, HTTP/3, probes, prefetch)
 
 
 def build_prefs(kind: str, host: str, port) -> dict:
     """Every OPSEC session has a proxy. There is no proxy-less mode."""
     if kind == "vpn":                       # System VPN mode: no browser-level proxy at all; the OS routes
         prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, VPN_PREFS)
-        problems = proxy.audit(prefs, require_proxy=False)
+        problems = proxy.audit_direct(prefs)
         if problems:
             raise ValueError("Refusing to start: " + "; ".join(problems))
         return prefs
@@ -223,7 +224,7 @@ def make_profile(prefs: dict) -> Path:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             stream.write(user_js(prefs))
         # Read it back the way Firefox will and audit it, so what runs is what was checked.
-        leaks = proxy.audit_files([folder / "user.js"])
+        leaks = proxy.audit_files([folder / "user.js"], direct=prefs.get("network.proxy.type") == 0)
         if leaks:
             raise ValueError("Written profile fails audit: " + "; ".join(leaks))
     except BaseException:
@@ -241,9 +242,11 @@ def wipe(folder: Path, sleep=time.sleep, rmtree=shutil.rmtree) -> bool:
 
     def fix(function, path, _info):
         try:
-            os.chmod(path, stat.S_IRWXU)              # also clears the read-only attribute on Windows
-            function(path)
-        except OSError:
+            if not os.path.islink(path):
+                os.chmod(path, stat.S_IRWXU)          # also clears the read-only attribute on Windows; never through a link
+            if function in (os.unlink, os.remove, os.rmdir):      # rmtree's os.open/os.scandir failures are retried by the schedule
+                function(path)
+        except Exception:                              # a failed fix must never abort the wipe: the next attempt retries
             pass
     for delay in wipe_schedule(opsec_ui.is_windows()):
         rmtree(folder, onerror=fix)
@@ -310,11 +313,22 @@ def _stop(child, grace: float = 10.0, run=subprocess.run) -> None:
 PROXY_LOST = 71
 
 
+STRIP_ENV_EXACT = frozenset({"SSLKEYLOGFILE", "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "FOXEDGE_PROXY_URI", "MOZ_LOG", "MOZ_LOG_FILE"})
+STRIP_ENV_PREFIXES = ("XRE_", "NSPR_LOG", "FOXEDGE_")
+
+
+def firefox_environment(environ) -> dict:
+    """The parent's environment minus what would write secrets to disk or redirect the profile: TLS key logs, Gecko/NSPR logs,
+    XRE_* profile overrides, preload hooks, and any FoxEdge variable (a proxy login must never reach Firefox)."""
+    return {k: v for k, v in environ.items() if k not in STRIP_ENV_EXACT and not k.startswith(STRIP_ENV_PREFIXES)}
+
+
 def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
     """Run Firefox to exit. `watchdog()` returning True (the proxy died) stops the browser at once."""
     argv = [firefox, "-no-remote", "-profile", str(profile), *extra_args]
-    inherited = {k: v for k, v in os.environ.items() if k != "FOXEDGE_PROXY_URI"}      # a proxy login never reaches Firefox
-    child = popen(argv, env={**inherited, **FIREFOX_ENV}, shell=False)
+    if opsec_ui.is_windows():
+        argv.insert(1, "-wait-for-browser")             # else firefox.exe may be only a launcher that exits while the browser runs on
+    child = popen(argv, env={**firefox_environment(os.environ), **FIREFOX_ENV}, shell=False)
     try:
         try:
             opsec_ui.record_session(profile, child.pid, SESSION_EXTRAS)     # lets --burn / the Burn window find everything
@@ -511,7 +525,7 @@ def registry_to_policies(tree: dict) -> dict:
     """Shape a registry policy tree like policies.json's "policies" object. Firefox's ADMX writes ExtensionSettings and
     3rdparty either as one JSON string value or as sub-keys; both become dicts here."""
     doc = dict(tree)
-    for name in ("ExtensionSettings", "3rdparty"):
+    for name in ("ExtensionSettings", "3rdparty", "Preferences"):
         if isinstance(doc.get(name), str):
             doc[name] = json.loads(doc[name])            # ValueError is reported by the caller as a finding
     return doc
@@ -541,8 +555,55 @@ def registry_findings(registry=None) -> list[str]:
     return found
 
 
+NETWORK_POLICY_KEYS = ("Proxy", "DNSOverHTTPS", "Certificates", "WebsiteFilter", "SecurityDevices", "Authentication",
+                       "NetworkPrediction", "DisableSystemAddonUpdate")
+NETWORK_PREF_PREFIXES = ("network.proxy.", "network.trr.", "media.peerconnection.", "network.http.http3.", "network.dns.",
+                         "network.predictor.", "network.prefetch", "network.captive-portal", "network.connectivity-service",
+                         "network.security.", "security.", "general.config.")
+
+
+def _preferences_findings(label: str, prefs) -> list[str]:
+    """A policy that sets prefs can override user.js (a locked policy pref wins). Refuse any that touches the network path."""
+    if isinstance(prefs, str):
+        try:
+            prefs = json.loads(prefs)
+        except ValueError:
+            return [f"{label}: Preferences policy is not valid JSON; cannot prove it leaves the network prefs alone"]
+    if not isinstance(prefs, dict):
+        return [f"{label}: Preferences policy is not an object"]
+    return [f"{label}: policy sets pref {name}, which can override FoxEdge's proxy and leak settings"
+            for name in prefs if name in proxy.LEAK_PREFS or name in proxy.ENDPOINT_PREFS or str(name).startswith(NETWORK_PREF_PREFIXES)]
+
+
+def autoconfig_findings(firefox: str, extra_dirs=("/etc/firefox/defaults/pref", "/usr/lib/firefox/defaults/pref",
+                                                  "/usr/lib/firefox-esr/defaults/pref")) -> list[str]:
+    """Install-wide autoconfig (general.config.filename in defaults/pref/*.js) runs a .cfg that can lockPref the proxy to
+    'none' no matter what user.js says. A stock Firefox has none; any is a finding."""
+    binary = Path(os.path.realpath(firefox))
+    folders = {binary.parent / "defaults" / "pref", binary.parent.parent / "Resources" / "defaults" / "pref",
+               binary.parent / "browser" / "defaults" / "preferences", *(Path(d) for d in extra_dirs)}
+    found = []
+    for folder in sorted(folders):
+        if not folder.is_dir():
+            continue
+        for js in sorted(folder.glob("*.js")):
+            try:
+                text = js.read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                found.append(f"{js}: unreadable; cannot prove it is not an autoconfig loader")
+                continue
+            if "general.config" in text:
+                found.append(f"{js}: autoconfig (general.config.*) can lock prefs over FoxEdge's proxy settings")
+    return found
+
+
 def _policy_doc_findings(label: str, doc: dict) -> list[str]:
     found = []
+    for key in NETWORK_POLICY_KEYS:
+        if key in doc:
+            found.append(f"{label}: policy {key} can reroute or weaken network traffic")
+    if "Preferences" in doc:
+        found += _preferences_findings(label, doc["Preferences"])
     settings = doc.get("ExtensionSettings", {})
     if not isinstance(settings, dict):
         found.append(f"{label}: ExtensionSettings is not an object")
@@ -583,6 +644,7 @@ def policy_findings(firefox: str, system_paths=None, registry=None) -> list[str]
             continue
         found += _policy_doc_findings(str(path), doc)
     found += registry_findings(registry)                 # Windows: HKLM and HKCU policy keys (no-op elsewhere)
+    found += autoconfig_findings(firefox)
     extras = binary.parent / "distribution" / "extensions", binary.parent.parent / "Resources" / "distribution" / "extensions"
     found += [f"{d}: distribution add-ons present" for d in extras if d.is_dir() and any(d.iterdir())]
     return found
@@ -733,8 +795,15 @@ def emit_lock_cfg(folder: Path, kind: str, host: str, port) -> list[Path]:
     return [cfg, boot]
 
 
+class _QuietParser(argparse.ArgumentParser):
+    def error(self, message):
+        if "://" in message or "@" in message or message.count(":") >= 3:        # may echo a proxy login the user typed
+            message = "invalid arguments (details hidden: they may contain a proxy login)"
+        super().error(message)
+
+
 def main(argv=None) -> int:
-    cli = argparse.ArgumentParser(description=DISCLAIMER)
+    cli = _QuietParser(description=DISCLAIMER)
     cli.add_argument("--firefox", help="path to the Firefox binary (default: firefox on PATH)")
     cli.add_argument("--kind", choices=("tor", "socks5", "http"), default="tor")
     cli.add_argument("--host", default="127.0.0.1")
@@ -778,6 +847,8 @@ def main(argv=None) -> int:
             print(f"\n{len(rows)} rows, {bad} FAIL")
             return 1 if bad else 0
         legacy = (args.port is not None or args.print_prefs or args.emit_lock_cfg) and not (args.network or args.proxy_uri or args.test_proxy)
+        if legacy:
+            os.environ.pop("FOXEDGE_PROXY_URI", None)   # the old --port path never uses it: helpers must not inherit a login
         if not legacy:                                  # no --port: pick the network (flags, picker, or Arti) and start
             import network_mode
             return network_mode.run(args)
@@ -792,7 +863,7 @@ def main(argv=None) -> int:
             for path in emit_lock_cfg(args.emit_lock_cfg, args.kind, args.host, args.port):
                 print("wrote", path)
             return 0
-        firefox = args.firefox or shutil.which("firefox")
+        firefox = args.firefox or which_safe("firefox")
         if not firefox or not os.access(firefox, os.X_OK):
             print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
             return 2

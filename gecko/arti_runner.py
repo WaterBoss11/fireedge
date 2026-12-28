@@ -18,6 +18,7 @@ Arti flags, config keys and readiness behaviour are written from documentation a
 """
 from __future__ import annotations
 import argparse
+import json
 import os
 from pathlib import Path
 import shutil
@@ -30,6 +31,7 @@ import time
 
 import opsec_launcher as opsec
 import proxy
+from systools import which_safe
 
 ARTI_LOST = opsec.PROXY_LOST
 
@@ -48,7 +50,7 @@ class ArtiFailed(ArtiError):
 
 def find_arti(explicit: str | None = None) -> str:
     """An existing executable file, or ArtiNotFound. Never fetches or installs anything."""
-    candidate = explicit or shutil.which("arti")
+    candidate = explicit or which_safe("arti")
     if not candidate:
         raise ArtiNotFound("arti not found on PATH. Install it yourself (this tool never downloads binaries) or pass --arti PATH.")
     path = Path(candidate)
@@ -58,6 +60,41 @@ def find_arti(explicit: str | None = None) -> str:
     if os.name == "nt" and path.suffix.lower() not in {e.lower() for e in os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD").split(";") if e}:
         raise ArtiNotFound(f"arti is not an executable file: {candidate}")
     return str(path.resolve())
+
+
+def toml_string(value) -> str:
+    """A TOML basic string for a path: JSON string syntax is a valid TOML basic string (backslashes and quotes escaped), so a
+    Windows path like C:\\Users\\x never becomes an invalid or injected escape. Control characters are refused."""
+    text = str(value)
+    if any(ord(c) < 32 or ord(c) == 127 for c in text):
+        raise ValueError("a path with control characters cannot go into the arti config")
+    return json.dumps(text)
+
+
+def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False):
+    """Linux: True only if EVERY TCP listener on `port` is a socket held by process `pid` (another local user cannot win the
+    port race and impersonate arti). False = someone else listens, or it cannot be proven. None = this platform cannot be
+    checked (macOS, Windows) or pid is unknown."""
+    if not isinstance(pid, int) or not (force or sys.platform.startswith("linux")):
+        return None
+    inodes = set()
+    for table in ("net/tcp", "net/tcp6"):
+        try:
+            lines = Path(proc, table).read_text().splitlines()[1:]
+        except OSError:
+            continue
+        for line in lines:
+            parts = line.split()
+            if len(parts) > 9 and parts[3] == "0A" and int(parts[1].rsplit(":", 1)[1], 16) == port:
+                inodes.add(parts[9])
+    if not inodes:
+        return False
+    try:
+        held = {os.readlink(Path(proc, str(pid), "fd", fd)) for fd in os.listdir(Path(proc, str(pid), "fd"))
+                if os.path.islink(Path(proc, str(pid), "fd", fd))}
+    except OSError:
+        return False
+    return all(f"socket:[{inode}]" in held for inode in inodes)
 
 
 def free_loopback_port() -> int:
@@ -124,12 +161,13 @@ class Arti:
             config = self.folder / "arti.toml"
             # An integer socks_listen is a loopback-only port in Arti's config; re-checked below by probing the machine's addresses.
             config.write_text(f'[proxy]\nsocks_listen = {self.port}\n\n[storage]\n'
-                              f'cache_dir = "{self.folder / "cache"}"\nstate_dir = "{self.folder / "state"}"\n')
+                              f'cache_dir = {toml_string(self.folder / "cache")}\nstate_dir = {toml_string(self.folder / "state")}\n')
             env = {k: os.environ[k] for k in ("PATH", "SYSTEMROOT", "LANG", "LC_ALL") if k in os.environ}
             env.update(HOME=str(self.folder), XDG_CACHE_HOME=str(self.folder / "cache"), XDG_DATA_HOME=str(self.folder / "data"),
                        XDG_CONFIG_HOME=str(self.folder / "config"), TMPDIR=str(self.folder))
             self.log = open(self.folder / "arti.log", "wb")
-            self.child = self.popen([self.binary, "proxy", "-c", str(config), "-p", str(self.port)], env=env,
+            # The port lives in the 0600 config only: argv is world-readable (/proc/<pid>/cmdline) and would advertise it.
+            self.child = self.popen([self.binary, "proxy", "-c", str(config)], env=env,
                                     stdin=subprocess.DEVNULL, stdout=self.log, stderr=subprocess.STDOUT, shell=False)
         except BaseException:
             self.close()
@@ -158,6 +196,8 @@ class Arti:
             if time.monotonic() > deadline:
                 raise ArtiFailed(f"arti was not ready on 127.0.0.1:{self.port} within {timeout:.0f}s. {self.log_tail()}")
             time.sleep(interval)
+        if listener_owned_by(getattr(self.child, "pid", None), self.port) is False:
+            raise ArtiFailed(f"something other than this arti process is listening on 127.0.0.1:{self.port}; refusing to use it")
         exposed = listens_beyond_loopback(self.port, self.addresses())
         if exposed:
             raise ArtiFailed(f"arti is reachable on non-loopback address(es) {exposed}; refusing to use it")
@@ -226,6 +266,7 @@ def _run(firefox, arti, port, timeout, popen, launch, grace, addresses, burn_win
 
 
 def main(argv=None) -> int:
+    os.environ.pop("FOXEDGE_PROXY_URI", None)           # this entry point never uses a proxy login: children must not inherit one
     cli = argparse.ArgumentParser(description=opsec.DISCLAIMER)
     cli.add_argument("--firefox", help="path to the Firefox binary (default: firefox on PATH)")
     cli.add_argument("--arti", help="path to an arti binary you installed (default: arti on PATH)")
@@ -234,7 +275,7 @@ def main(argv=None) -> int:
     cli.add_argument("--burn-window", action="store_true", help="show an always-on-top Burn & Close window")
     cli.add_argument("--no-splash", action="store_true", help="never show the startup splash (also: CI=true, FOXEDGE_NO_SPLASH=1)")
     args = cli.parse_args(argv)
-    firefox = args.firefox or shutil.which("firefox")
+    firefox = args.firefox or which_safe("firefox")
     if not firefox or not os.access(firefox, os.X_OK):
         print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
         return 2

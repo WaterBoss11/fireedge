@@ -3,8 +3,10 @@ html, body { margin: 0; height: 100%; background: #0B0E14; color: #E6EAF2; font:
 #shot { width: 100%; height: 100%; object-fit: cover; object-position: top; filter: grayscale(0.4) brightness(0.55); }
 #overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; cursor: pointer; background: rgba(11, 14, 20, 0.45); }
 .card { max-width: 560px; padding: 28px 34px; border-radius: 14px; background: rgba(11, 14, 20, 0.88); text-align: center; }
-.card h1 { font-size: 20px; margin: 10px 0 6px; overflow-wrap: anywhere; }
+.card h1 { font-size: 20px; margin: 10px 0 6px; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.card #url { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .card p { margin: 4px 0; color: #7D8799; overflow-wrap: anywhere; }
 .card .wake { margin-top: 18px; color: #FF8A3D; font-weight: 600; }
 #icon { width: 32px; height: 32px; }
 #gone { padding: 40px; text-align: center; }
+#back { margin-top: 12px; padding: 8px 16px; font: inherit; cursor: pointer; }

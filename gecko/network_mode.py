@@ -28,6 +28,7 @@ import time
 import urllib.parse
 
 import proxy
+from systools import system_tool, which_safe
 
 MODES = ("arti", "proxy", "vpn")
 ENV_URI = "FOXEDGE_PROXY_URI"
@@ -59,7 +60,11 @@ def _credentials(user, password):
         return None, None
     if not user or _CTRL.search(user) or _CTRL.search(password or ""):
         raise ValueError("proxy credentials are not valid")
-    if len(user.encode()) > 255 or len((password or "").encode()) > 255:
+    try:
+        too_long = len(user.encode()) > 255 or len((password or "").encode()) > 255
+    except UnicodeEncodeError:                          # e.g. a lone surrogate: never let the error text show the character
+        raise ValueError("proxy credentials are not valid") from None
+    if too_long:
         raise ValueError("proxy credentials are too long (SOCKS5 allows 255 bytes each)")
     return user, password or ""
 
@@ -80,12 +85,16 @@ def parse_proxy(text, default_scheme: str = "socks5") -> ProxySpec:
     if default_scheme not in SCHEMES:
         raise ValueError("unsupported proxy scheme")
     if "://" not in text:
+        if "@" in text and re.match(r"[^:@/]+:[0-9]+:", text):
+            raise ValueError("ambiguous proxy string; write it as scheme://user:pass@host:port")
         if "@" not in text and re.fullmatch(r"[^:\[\]]+:[0-9]+:[^:].*", text):                      # host:port:user:pass
             host, port, rest = text.split(":", 2)
             user, _, password = rest.partition(":")
             if not password:
                 raise ValueError("proxy string is empty or malformed")
             host, port = _host_port(host, port)
+            if "." not in host and ":" not in host and host != "localhost":    # user:1234:real.example:8080 would make "user" the host
+                raise ValueError("ambiguous proxy string; write it as scheme://user:pass@host:port")
             return ProxySpec(SCHEMES[default_scheme], host, port, *_credentials(user, password))
         text = f"{default_scheme}://{text}"
     try:
@@ -138,7 +147,7 @@ def _address_bytes(host: str) -> bytes:
         return (b"\x01" if ip.version == 4 else b"\x04") + ip.packed
     except ValueError:
         raw = host.encode("ascii")
-        if not _NAME.match(host) or len(raw) > 255:
+        if not _NAME.fullmatch(host) or len(raw) > 255:
             raise _Reject(0x08, "address type not supported") from None
         return b"\x03" + bytes([len(raw)]) + raw
 
@@ -263,7 +272,7 @@ class LocalForwarder:
         elif atyp == 3:
             raw = _recv_exact(client, _recv_exact(client, 1)[0])
             host = raw.decode("ascii", "strict")
-            if not _NAME.match(host):
+            if not _NAME.fullmatch(host):
                 client.sendall(bytes([5, 8, 0, 1, 0, 0, 0, 0, 0, 0]))
                 raise ConnectionError("bad name")
         else:
@@ -463,7 +472,7 @@ def tunnels(platform: str, interfaces: list[dict]) -> list[str]:
 
 def collect_interfaces(platform: str, run=subprocess.run) -> list[dict]:
     if platform.startswith("win"):
-        done = run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+        done = run([system_tool("powershell"), "-NoProfile", "-NonInteractive", "-Command",
                     "Get-NetAdapter | Select-Object Name,InterfaceDescription,Status | ConvertTo-Csv -NoTypeInformation"],
                    capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30, shell=False)
         return parse_netadapter_csv(done.stdout) if done.returncode == 0 else []
@@ -622,6 +631,9 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
     elif "@" in uri or uri.count(":") >= 3:
         print("NOTE: a proxy string on the command line is visible to other local users. Prefer --proxy-uri - (read from stdin) "
               f"or the {ENV_URI} variable.", file=sys.stderr)
+    if args.proxy_uri is not None and not (uri or "").strip():
+        print("--proxy-uri was given but is empty; not starting (an empty proxy string never falls back to another mode).", file=sys.stderr)
+        return 2
     mode = args.network or ("proxy" if uri else None)
     vpn_check = not args.no_vpn_check
     if args.test_proxy:
@@ -631,7 +643,7 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
         outcome = tester_for(uri)
         print(("OK: " if outcome["ok"] else "FAIL: ") + outcome["message"])
         return 0 if outcome["ok"] else 1
-    firefox = args.firefox or (firefox_resolver or shutil.which)("firefox")
+    firefox = args.firefox or (firefox_resolver or which_safe)("firefox")
     if not firefox or not os.access(firefox, os.X_OK):
         print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
         return 2
@@ -658,6 +670,9 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
                 return 2
         if mode == "proxy":
             spec = parse_proxy(uri)
+            if spec.has_credentials and spec.scheme != "https" and spec.host not in ("127.0.0.1", "::1", "localhost"):
+                print("WARNING: this proxy login crosses the network unencrypted (only an https:// proxy is encrypted to the proxy).",
+                      file=sys.stderr)
             forwarder = LocalForwarder(spec).start()
             try:
                 print(f"Custom proxy {spec!r} behind a loopback forwarder on 127.0.0.1:{forwarder.port} (fail-closed).", file=sys.stderr)
@@ -665,6 +680,9 @@ def run(args, environ=None, stdin=None, picker=None, vpn_collect=collect_interfa
                                     burn_window=args.burn_window, splash=splash)
             finally:
                 forwarder.close()
+        if uri:
+            print("--proxy-uri cannot be combined with --network vpn (the proxy would be ignored).", file=sys.stderr)
+            return 2
         if vpn_check:
             print("VPN tunnel detected: " + ", ".join(require_vpn(collect=vpn_collect)), file=sys.stderr)
         print("System VPN mode: FoxEdge sets no proxy. If the VPN drops, Firefox is NOT stopped; enable the VPN's kill switch.",

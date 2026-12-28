@@ -42,6 +42,8 @@ import tempfile
 import time
 import zipfile
 
+from systools import system_tool
+
 HERE = Path(__file__).resolve().parent
 TREE = "tree"                  # sentinel "signal": end the whole process tree (Windows)
 WIN_HOST_KEY = r"HKCU\Software\Mozilla\NativeMessagingHosts\foxedge_opsec"
@@ -108,7 +110,7 @@ def kill_tree(pid: int, run=subprocess.run) -> bool:
     processes and arti.exe behind). List-form, no shell. True when taskkill reports success or the process is already gone."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 1:
         raise ValueError("refusing to kill pid %r" % (pid,))
-    result = run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, shell=False, timeout=15)
+    result = run([system_tool("taskkill"), "/PID", str(pid), "/T", "/F"], capture_output=True, shell=False, timeout=15)
     return result.returncode in (0, 128)            # 128: "process not found", i.e. already gone
 
 
@@ -120,7 +122,7 @@ def proc_identity(pid: int) -> str | None:
             stat_line = Path(f"/proc/{int(pid)}/stat").read_text()
             return stat_line.rsplit(")", 1)[1].split()[19]
         if is_windows():
-            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+            out = subprocess.run([system_tool("powershell"), "-NoProfile", "-NonInteractive", "-Command",
                                   "(Get-Process -Id %d).StartTime.ToFileTimeUtc()" % int(pid)],
                                  capture_output=True, text=True, timeout=10, shell=False)
             return out.stdout.strip() or None
@@ -225,8 +227,9 @@ def burn(profile: Path, kill=os.kill, identity=proc_identity, wait: float = 5.0,
         sleep(0.1)
     if os.path.lexists(profile):
         opsec.wipe(profile)
-    if doc.get("arti_dir") and os.path.lexists(doc["arti_dir"]):
-        opsec.wipe(Path(doc["arti_dir"]))
+    arti_dir = doc.get("arti_dir")
+    if isinstance(arti_dir, str) and arti_dir and os.path.lexists(arti_dir):      # a malformed session file must not stop the burn
+        opsec.wipe(Path(arti_dir))
     report["wiped"] = not os.path.lexists(profile)
     return report
 
@@ -383,6 +386,9 @@ def emit_native_host(folder: Path, firefox: str, arti: str | None = None, port: 
     config.chmod(0o600)
     _load_config(config)                                  # refuse to emit what the host would refuse to run
     if is_windows():
+        for part in (sys.executable, str(HERE), str(config)):
+            if any(c in part for c in '&|<>^%!"\r\n'):
+                raise ValueError("a path with cmd.exe metacharacters (& | < > ^ % ! \") cannot go into a .cmd wrapper")
         wrapper = folder / "foxedge-opsec-host.cmd"      # Firefox starts the manifest "path"; a .cmd may launch python
         line = subprocess.list2cmdline([sys.executable, str(HERE / "opsec_ui.py"), "--native-host", "--config", str(config)])
         wrapper.write_text("@echo off\r\n%s\r\n" % line, encoding="utf-8", newline="")
@@ -402,12 +408,12 @@ def register_native_host(manifest: Path, run=subprocess.run) -> bool:
     if manifest.name != f"{HOST_NAME}.json" or not manifest.is_file() or not manifest.is_absolute():
         raise ValueError("register an absolute path to an emitted foxedge_opsec.json")
     json.loads(manifest.read_text(encoding="utf-8"))
-    return run(["reg", "add", WIN_HOST_KEY, "/ve", "/t", "REG_SZ", "/d", str(manifest), "/f"],
+    return run([system_tool("reg"), "add", WIN_HOST_KEY, "/ve", "/t", "REG_SZ", "/d", str(manifest), "/f"],
                capture_output=True, shell=False, timeout=15).returncode == 0
 
 
 def unregister_native_host(run=subprocess.run) -> bool:
-    return run(["reg", "delete", WIN_HOST_KEY, "/f"], capture_output=True, shell=False, timeout=15).returncode in (0, 1)
+    return run([system_tool("reg"), "delete", WIN_HOST_KEY, "/f"], capture_output=True, shell=False, timeout=15).returncode in (0, 1)
 
 
 HOST_DIR_HINT = {"darwin": "~/Library/Application Support/Mozilla/NativeMessagingHosts/", "linux": "~/.mozilla/native-messaging-hosts/"}

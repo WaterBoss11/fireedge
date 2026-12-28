@@ -31,7 +31,7 @@ mode = knob("mode", "ok")
 args = sys.argv[1:]
 cfg = open(args[args.index("-c") + 1]).read()
 port = int(re.search(r"socks_listen = (\\d+)", cfg).group(1))
-assert args[0] == "proxy" and str(port) == args[args.index("-p") + 1]
+assert args[0] == "proxy" and "-p" not in args      # the port lives in the 0600 config only, never in world-readable argv
 open(me + ".log", "w").write(repr({{"args": args, "home": os.environ.get("HOME"), "cfg": cfg}}))
 if mode == "crash-early":
     print("boom: cannot bootstrap"); sys.exit(1)
@@ -233,7 +233,7 @@ class Loopback(Base):
             return 0
         code, _ = self.go(launch=spy)
         self.assertEqual((code, seen["kind"], seen["host"]), (0, "tor", "127.0.0.1"))
-        self.assertEqual(seen["port"], eval(self.alog.read_text())["args"][-1] and int(eval(self.alog.read_text())["args"][-1]))
+        self.assertEqual(seen["port"], int(re.search(r"socks_listen = (\d+)", eval(self.alog.read_text())["cfg"]).group(1)))
         self.assertTrue(callable(seen["watchdog"]))
 
     def test_non_loopback_proxy_host_cannot_be_chosen(self):
