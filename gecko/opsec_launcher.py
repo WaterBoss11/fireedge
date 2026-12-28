@@ -967,7 +967,19 @@ def live_preflight(firefox: str, timeout: float = PREFLIGHT_TIMEOUT, popen=subpr
     except OSError as error:
         reasons.append(f"could not run the leak preflight: {error}")
     finally:
-        shutil.rmtree(scratch, ignore_errors=True)       # every profile the checker made lives inside `scratch`
+        # Every profile the checker made lives inside `scratch`. On Windows Firefox's helper processes, antivirus and the indexer can
+        # keep a handle open for a moment after the checker exits, so retry with the same bounded backoff as wipe().
+        def _fix(function, path, _info):
+            try:
+                os.chmod(path, stat.S_IRWXU)
+                function(path)
+            except OSError:
+                pass
+        for delay in wipe_schedule(opsec_ui.is_windows()):
+            shutil.rmtree(scratch, onerror=_fix)
+            if not os.path.lexists(scratch):
+                break
+            time.sleep(delay)
         if os.path.lexists(scratch):
             reasons.append(f"could not remove {scratch}")
     return reasons

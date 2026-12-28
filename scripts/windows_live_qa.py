@@ -27,6 +27,13 @@ ROWS = []
 LAUNCHER = [sys.executable, "-B", str(REPO / "gecko" / "opsec_launcher.py")]
 
 
+for _stream in (sys.stdout, sys.stderr):                 # evidence may contain any character; never die on the Windows code page
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
+
 def row(status, name, evidence=""):
     ROWS.append((status, name, str(evidence)))
     print(f"[{status}] {name}\n        {str(evidence)[:900]}".rstrip(), flush=True)
@@ -212,17 +219,22 @@ def hostile_diagnosis(args, qa, repeats=5):
         prefs = {**opsec.build_prefs("tor", "127.0.0.1", 9), "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
         (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
         b = None
+        step, started = "start Firefox", time.time()
         try:
             b = fv.Browser(str(args.firefox), profile, port, extra_env={**opsec.FIREFOX_ENV, "TZ": hostile})
+            step = "read prefs (chrome)"
             b.m.call("Marionette:SetContext", {"value": "chrome"})
             pref = b.m.script("return {rfp:Services.prefs.getBoolPref('privacy.resistFingerprinting'),fpp:Services.prefs.getBoolPref('privacy.fingerprintingProtection'),"
                               "tz:Services.appinfo.OS+' '+(Services.env.get('TZ')||'')};")
+            step = "probe about:blank"
             b.m.call("Marionette:SetContext", {"value": "content"})
             blank = page_probe(b)
+            step = "navigate to data: page"
             b.m.call("WebDriver:Navigate", {"url": "data:text/html,<h1>rfp</h1>"})
+            step = "probe navigated page"
             navigated = page_probe(b)
         except Exception as error:  # noqa: BLE001
-            row("FAIL", f"2.hostile TZ run {i + 1}: Firefox probe", repr(error)[:300])
+            row("FAIL", f"2.hostile TZ run {i + 1}: Firefox probe failed at step '{step}' after {time.time() - started:.0f}s", repr(error)[:300])
             continue
         finally:
             if b:

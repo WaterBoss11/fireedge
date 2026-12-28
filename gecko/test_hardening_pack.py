@@ -570,6 +570,20 @@ class Preflight(IsolationBase):
         with mock.patch.object(opsec, "LIVE_VERIFY", self.tmp / "missing.py"):
             self.assertTrue(opsec.live_preflight(str(self.fake)), "a missing checker fails closed")
 
+    def test_scratch_removal_is_retried_when_a_handle_is_briefly_held(self):
+        ok = self._script('print("PASS A")\n')
+        real = shutil.rmtree
+        calls = []
+
+        def flaky(path, *a, **k):
+            calls.append(path)
+            if len(calls) < 3:
+                return                                           # a held handle: the directory is still there
+            return real(path, *a, **k)
+        with mock.patch.object(opsec, "LIVE_VERIFY", ok), mock.patch.object(opsec.shutil, "rmtree", flaky), mock.patch.object(opsec.time, "sleep", lambda s: None):
+            self.assertEqual(opsec.live_preflight(str(self.fake)), [], "a briefly held handle must not fail an otherwise passing preflight")
+        self.assertGreaterEqual(len(calls), 3)
+
     @unittest.skipUnless(os.name == "posix", "process groups")
     def test_a_hung_preflight_is_killed_with_its_children_and_fails(self):
         marker = self.tmp / "child.pid"
