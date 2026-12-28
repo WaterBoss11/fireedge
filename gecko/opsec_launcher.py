@@ -117,7 +117,10 @@ EXTENSION_LEAK = 72
 PROFILE_EXTENSION_LOCATIONS = ("app-profile", "app-temporary", "app-global", "app-system-local", "app-system-share",
                                "app-system-user")
 SESSION_EXTRAS: dict = {}          # arti_runner puts {"arti": pid, "arti_dir": path} here so Burn & Close can stop Arti too
-FIREFOX_ENV = {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1"}
+# MOZ_REMOTE_SETTINGS_DEVTOOLS: since Firefox 153 a release build ignores a user.js `services.settings.server` override (it logs
+# "Ignoring preference override of remote settings server") unless this variable is set. Without it Strict OPSEC still contacted
+# firefox.settings.services.mozilla.com; with it the dummy server URL in privacy.json takes effect and no request is made.
+FIREFOX_ENV = {"MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1", "MOZ_REMOTE_SETTINGS_DEVTOOLS": "1"}
 
 
 def load_privacy() -> dict:

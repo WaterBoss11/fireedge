@@ -10,7 +10,7 @@ Phase B  generates the dead-port Tor proxy prefs with gecko/proxy.py, starts a s
 Phase C  serves a local self-check page from 127.0.0.1 to Firefox twice, as a Daily Driver profile (privacy.json prefs) and as a
          Strict OPSEC profile (gecko/opsec_launcher prefs behind a local canary SOCKS5 proxy that refuses everything except the
          test server). It asserts WebRTC is hidden in OPSEC and no raw IP is exposed in Daily, GPC on, sendBeacon and
-         hyperlink auditing silent, resistFingerprinting effects (UTC, en-US, canvas, 2 cores, no WebGL/devices) in OPSEC, and
+         hyperlink auditing silent, resistFingerprinting effects (UTC, en-US, canvas, spoofed core count, no WebGL/devices) in OPSEC, and
          reports what hardware APIs expose in each mode. A PASS/FAIL/INFO table is printed at the end. --phase c runs only it.
 
 Touches only: temp dirs it creates (fe-live-*), the Firefox processes it starts, and localhost canary sockets.
@@ -97,8 +97,10 @@ class Marionette:
                 return msg[3]
 
     def script(self, source, args=None, is_async=False):
+        # sandbox "default" is explicit on purpose: without it, Firefox 153 runs content scripts with no Xray wrapper, so
+        # window.wrappedJSObject is undefined and the page's own CSP-restricted eval()/inline script can't be observed.
         reply = self.call("WebDriver:ExecuteAsyncScript" if is_async else "WebDriver:ExecuteScript",
-                          {"script": source, "args": args or []})
+                          {"script": source, "args": args or [], "sandbox": "default"})
         return reply.get("value") if isinstance(reply, dict) else reply
 
     def close(self):
@@ -117,8 +119,8 @@ def neterror(message):
 
 
 class Browser:
-    def __init__(self, firefox, profile, port, extra_args=()):
-        env = dict(os.environ, MOZ_CRASHREPORTER_DISABLE="1", MOZ_DISABLE_AUTO_SAFE_MODE="1")
+    def __init__(self, firefox, profile, port, extra_args=(), extra_env=None):
+        env = {**os.environ, "MOZ_CRASHREPORTER_DISABLE": "1", "MOZ_DISABLE_AUTO_SAFE_MODE": "1", **(extra_env or {})}
         self.proc = subprocess.Popen([firefox, "-no-remote", "-profile", str(profile), "-marionette",
                                       "-remote-allow-system-access", "-headless", *extra_args, "about:blank"],
                                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -196,7 +198,10 @@ def phase_a(args, root, repo, xpi):
         check(added.get("value") == ADDON_ID if isinstance(added, dict) else False, "A1 temporary install of the review XPI", str(added))
         info = b.m.script("""const cb=arguments[arguments.length-1];
           const {AddonManager}=ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs");
-          AddonManager.getAddonByID(arguments[0]).then(a=>cb(a?{v:a.version,pb:a.privateBrowsingAllowed,inc:a.incognito??null,perm:a.permissions}:null));""",
+          AddonManager.getAddonByID(arguments[0]).then(a=>{
+            // AddonWrapper has no privateBrowsingAllowed in Firefox 153; the live WebExtensionPolicy is the runtime truth.
+            const p=WebExtensionPolicy.getByID(arguments[0]);
+            cb(a&&p?{v:a.version,pb:p.privateBrowsingAllowed,inc:a.incognito??null,perm:a.permissions}:null)});""",
                           [ADDON_ID], is_async=True)
         check(bool(info) and info["pb"] is False, 'A2 incognito "not_allowed": Firefox reports private browsing NOT allowed', json.dumps(info))
         b.m.call("Marionette:SetContext", {"value": "content"})
@@ -321,9 +326,11 @@ def phase_b(args, root, repo):
         b.quit()
         for server in canaries.values():
             server.shutdown()
-    for name in ("prefs.js", "user.js"):
-        done = subprocess.run([sys.executable, str(repo / "gecko" / "proxy.py"), "audit", str(profile / name)], capture_output=True, text=True)
-        check(done.returncode == 0, f"B9 proxy.py audit {name} of the closed profile (exit 0)", (done.stdout + done.stderr).strip().splitlines()[0] if done.returncode else "")
+    # Firefox omits a pref from prefs.js when it equals the built-in default (no_proxies_on is "" by default in 153), so
+    # prefs.js alone looks incomplete. Audit the files Firefox reads together, as `proxy.py audit` documents, and user.js alone.
+    for label, names in (("prefs.js + user.js", ("prefs.js", "user.js")), ("user.js", ("user.js",))):
+        done = subprocess.run([sys.executable, str(repo / "gecko" / "proxy.py"), "audit", *[str(profile / n) for n in names]], capture_output=True, text=True)
+        check(done.returncode == 0, f"B9 proxy.py audit {label} of the closed profile (exit 0)", (done.stdout + done.stderr).strip().splitlines()[0] if done.returncode else "")
     print("INFO  Not covered: QUIC/HTTP-3 on the wire, OCSP, Safe Browsing, Remote Settings, update pings (inspect with a packet capture).")
 
 
@@ -573,7 +580,8 @@ def evaluate_c(mode, report, hits, effective, socks=None):
         assert_(fp.get("lang") == "en-US", "privacy.resistFingerprinting: en-US locale", label["lang"])
         assert_(bool(canvas) and canvas.get("exact") is False,
                 "canvas readout is blocked or randomized", label["canvas"] + (" (blank)" if canvas.get("blank") else " (noise)"))
-        assert_(hw.get("cores") == 2, "navigator.hardwareConcurrency is the spoofed value 2", f"cores={hw.get('cores')}")
+        # Observed on Firefox 153 ESR with CPU affinity of 1, 2, 3 and 4 cores: always 4 (older releases reported 2).
+        assert_(hw.get("cores") == 4, "navigator.hardwareConcurrency is the spoofed value 4 (Firefox 153; older releases: 2)", f"cores={hw.get('cores')}")
         assert_(hw.get("memory") is None, "navigator.deviceMemory is not exposed", f"memory={hw.get('memory')!r}")
         gl = hw.get("webgl") or {}
         assert_(isinstance(gl, dict) and gl.get("available") is False, "WebGL is unavailable (no renderer string)", json.dumps(gl))
@@ -628,7 +636,8 @@ def phase_c(args, root, repo):
             prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
             (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
             try:
-                b = Browser(args.firefox, profile, port)
+                # The same environment the real OPSEC launcher gives Firefox (see opsec_launcher.FIREFOX_ENV).
+                b = Browser(args.firefox, profile, port, extra_env=opsec.FIREFOX_ENV if mode == "opsec" else None)
             except (MarionetteError, OSError) as error:
                 record("FAIL", f"[{mode}] Firefox started with the {mode} prefs", str(error))
                 continue

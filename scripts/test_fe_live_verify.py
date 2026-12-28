@@ -93,7 +93,7 @@ HARDENED = {
     "fp": {"tz": "UTC", "offset": 0, "lang": "en-US", "langs": ["en-US", "en"], "platform": "Win32", "ua": "Mozilla/5.0 (fake)",
            "screen": [1000, 900, 1000, 900], "dpr": 1, "timerMs": 100.0,
            "canvas": {"exact": False, "blank": True, "stable": True, "urlStable": True}},
-    "hw": {"cores": 2, "memory": None, "webgl": {"available": False}, "devices": {"available": False}},
+    "hw": {"cores": 4, "memory": None, "webgl": {"available": False}, "devices": {"available": False}},
 }
 DAILY = copy.deepcopy(HARDENED)
 DAILY.update(rtc={"rtc": "function", "webkit": "undefined", "dataChannel": "function"},
