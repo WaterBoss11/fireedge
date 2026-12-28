@@ -94,27 +94,34 @@ jobs:
           command -v arti >/dev/null || cargo install --locked arti
           { arti --version; arti help proxy; } 2>&1 | tee "$LOG_DIR/arti-cli.log"
           # Flags gecko/arti_runner.py relies on: `arti proxy -c <config> -p <port>`
-          for flag in '-c, --config' '-p, --socks-port'; do grep -q -- "$flag" "$LOG_DIR/arti-cli.log" || echo "::warning::arti help proxy has no '$flag' line; check gecko/arti_runner.py"; done
+          for flag in '-c, --config' '-p <PORT>'; do grep -q -- "$flag" "$LOG_DIR/arti-cli.log" || echo "::warning::arti help proxy has no '$flag' line; check gecko/arti_runner.py"; done
       - name: OPSEC launcher smoke test with real Arti (bounded)
         if: ${{ inputs.run_arti_smoke }}
         run: |
-          set -uo pipefail
+          set +e   # the shell is `bash -e`; every status below is checked by hand
           out="$LOG_DIR/arti-smoke.log"; : > "$out"
-          before="$(ls -d /tmp/foxedge-opsec-* 2>/dev/null | wc -l)"
+          trap 'echo "--- arti_runner output ---"; cat "$out"' EXIT
+          count() { find /tmp -maxdepth 1 -name 'foxedge-opsec-*' 2>/dev/null | wc -l; }
+          before="$(count)"
           # Run the real runner (it starts arti, then Firefox), then kill arti and expect exit 71 (proxy lost) and a wiped profile.
           xvfb-run -a python3 gecko/arti_runner.py --firefox "$(which firefox-esr)" --arti "$(which arti)" >>"$out" 2>&1 &
           runner=$!
-          for _ in $(seq 1 150); do grep -q "arti ready" "$out" && pgrep -x firefox-esr >/dev/null && break; sleep 1; done
-          grep -q "arti ready" "$out" || { echo "FAIL: arti never became ready"; tail -n 30 "$out"; kill "$runner" 2>/dev/null; exit 1; }
+          for _ in $(seq 1 150); do
+            grep -q "arti ready" "$out" && pgrep -x firefox-esr >/dev/null && break
+            kill -0 "$runner" 2>/dev/null || break
+            sleep 1
+          done
+          if ! grep -q "arti ready" "$out"; then echo "FAIL: arti never became ready"; kill "$runner" 2>/dev/null; exit 1; fi
+          pgrep -x firefox-esr >/dev/null || { echo "FAIL: Firefox did not start"; exit 1; }
           sleep 5
-          pkill -KILL -x arti || true
-          wait_ok=0; for _ in $(seq 1 60); do kill -0 "$runner" 2>/dev/null || { wait_ok=1; break; }; sleep 1; done
-          [ "$wait_ok" = 1 ] || { echo "FAIL: runner still alive 60 s after arti died"; kill -KILL "$runner"; pkill -KILL -x firefox-esr; exit 1; }
+          pkill -KILL -x arti
+          gone=0; for _ in $(seq 1 60); do kill -0 "$runner" 2>/dev/null || { gone=1; break; }; sleep 1; done
+          if [ "$gone" != 1 ]; then echo "FAIL: runner still alive 60 s after arti died"; kill -KILL "$runner"; pkill -KILL -x firefox-esr; exit 1; fi
           wait "$runner"; code=$?
-          after="$(ls -d /tmp/foxedge-opsec-* 2>/dev/null | wc -l)"
+          after="$(count)"
           echo "runner exit code: $code (expected 71); leftover profiles: $((after - before)) (expected 0)" | tee -a "$out"
           pgrep -x firefox-esr >/dev/null && { echo "FAIL: Firefox still running"; exit 1; }
-          [ "$code" = 71 ] && [ "$after" = "$before" ] && echo "PASS: killing arti stopped Firefox with 71 and wiped the profile"
+          if [ "$code" = 71 ] && [ "$after" = "$before" ]; then echo "PASS: killing arti stopped Firefox with 71 and wiped the profile"; else echo "FAIL: expected exit 71 and no leftover profile"; exit 1; fi
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
