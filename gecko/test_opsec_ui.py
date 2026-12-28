@@ -241,6 +241,8 @@ class BurnAndClose(Env):
             def poll(self):
                 return None if not self.stopped else 0
 
+            pid = 4321                                  # Windows ends the window as a process tree, by pid
+
             def terminate(self):
                 self.stopped = True
                 self.profile_existed_at_stop = os.path.lexists(started[0][-1])
@@ -252,7 +254,10 @@ class BurnAndClose(Env):
         def ui_popen(argv, **k):
             holder.append(UI(argv))
             return holder[0]
-        with contextlib.redirect_stderr(io.StringIO()):
+        def tree_stop(pid, run=None):                   # the Windows path: `taskkill /T /F` instead of terminate(); same ordering rule
+            holder[0].terminate()
+            return True
+        with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.object(ui, "kill_tree", tree_stop):
             code = opsec.launch(str(fake), "tor", "127.0.0.1", 9050, burn_window=True, ui_popen=ui_popen)
         self.assertEqual(code, 0)
         self.assertEqual(started[0][1:3], [str(HERE / "opsec_ui.py"), "--burn-window"])
