@@ -52,7 +52,7 @@ def validate(doc) -> dict:
     ref = p["proxy_ref"]
     _need(ref is None or (isinstance(ref, str) and PROXY_REF_RE.fullmatch(ref)),
           "proxy_ref must be null, env:NAME or keychain:LABEL (a URL, host:port or password is never stored)")
-    _need(p["tz"] is None or (isinstance(p["tz"], str) and re.fullmatch(r"[A-Za-z0-9_+./-]{1,64}", p["tz"]) and ".." not in p["tz"]),
+    _need(p["tz"] is None or (isinstance(p["tz"], str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_+./-]{0,63}", p["tz"]) and ".." not in p["tz"]),
           "tz must be null or an IANA/POSIX zone string")
     for key in ("ubo_enabled", "wallet_enabled"):
         _need(type(p[key]) is bool, f"{key} must be true or false")

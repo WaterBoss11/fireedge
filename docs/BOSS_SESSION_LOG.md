@@ -120,3 +120,10 @@ Phase 1 starts from this commit with a clean tree.
 - A real bug found by cross-compiling: `socket2` names the Windows option `set_exclusive_address`, not `set_exclusive_addr_use`; Linux would never have shown it.
 - Not done (honest): the Rust CLI does not launch anything (exit 5 after printing the plan); `--preflight` is launcher-side checks only; manifest/permission checks of the pin stay in Python; macOS listener ownership returns `Unknown`; nothing Windows/macOS has *run* yet: `boss-rs CI` and the extended `windows-live-verify.yml` are written but not dispatched (that is Phase 7).
 - Benchmarks: two harness mistakes were caught and fixed before publishing (timeout polling quantised samples to 64.0 ms; `-B` recompiled Python on every run). Final numbers in `docs/BOSS_BENCHMARKS.md`.
+
+## Phase 6: adversarial pentest v2
+
+- Files: `docs/PENTEST_V2_BOSS.md`, `gecko/arti_runner.py` (`descendants_from_table`, `_windows_creation_time`), `gecko/test_pentest_v2.py` (12), `profiles/schema.py`, `backends/plan.py`, `gecko/opsec_launcher.py` (`..` refusal), `boss-rs/crates/foxedge-cli` (`rustix` NOFOLLOW, `create_new`), `foxedge-core` (`profile.rs`, `plan.rs`), `scripts/test_boss_parity.py` (21), `wallet-v2/packages/core/{src/vault.mjs,test/security.test.mjs}`, `ui/verify/{xss_probe.cjs,xss_server.py}`.
+- Fixed: P1 Windows PID-reuse ordering (Medium), P5 hard-coded O_NOFOLLOW (Medium), P3 tz argument injection and `--opt=value` plan form (Low/Medium), P4 `..` in `--profile-dir` (Low), P5-1 vault document validation (Low/Medium). Each has a named regression test (see the report).
+- Gates: gecko 505 OK (8 skipped); ui 18 OK; parity 21 OK; xss probe 12/12; wallet-v2 36 pass; `cargo fmt/clippy -D warnings/test` clean; windows-gnu clippy clean (compile only); `cargo audit` 0 vulnerabilities; `npm audit --omit=dev` 0. XPI sha256 `255b3e90...60e1d`; `v1.4.2` = `fe435489...`.
+- Open: see "Low / Accepted / Human-gated" in the report. Next: Phase 7 (signing pack, README, final gate, CI).

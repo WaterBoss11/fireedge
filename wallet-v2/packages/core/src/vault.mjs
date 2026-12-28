@@ -39,8 +39,10 @@ export async function createVault(password, { kdf = KDF_DEFAULT } = {}) {
 }
 
 export async function openVault(serialised, password) {
-  const doc = typeof serialised === 'string' ? JSON.parse(serialised) : serialised;
-  if (!doc || doc.v !== 1 || typeof doc.id !== 'string' || typeof doc.records !== 'object') throw new VaultError('malformed vault');
+  let doc;
+  try { doc = typeof serialised === 'string' ? JSON.parse(serialised) : serialised; } catch { throw new VaultError('malformed vault'); }
+  const plain = (o) => o !== null && typeof o === 'object' && !Array.isArray(o);
+  if (!plain(doc) || doc.v !== 1 || typeof doc.id !== 'string' || !plain(doc.records) || (doc.canary !== undefined && !plain(doc.canary))) throw new VaultError('malformed vault');
   checkKdf(doc.kdf);
   const salt = unb64(doc.salt);
   if (salt.length !== 16) throw new VaultError('malformed vault');

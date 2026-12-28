@@ -256,7 +256,7 @@ fn preflight(cli: &Cli) -> ExitCode {
                 .collect::<Vec<_>>()
                 .join("\n")
                 + "\n";
-        match store::write_private(path, body.as_bytes()) {
+        match store::write_private(path, body.as_bytes(), false) {
             Ok(()) => eprintln!("(also written to {})", path.display()),
             Err(e) => eprintln!("WARNING: could not write {}: {e}", path.display()),
         }

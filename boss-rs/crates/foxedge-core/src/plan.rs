@@ -132,7 +132,7 @@ pub fn plan(
         }
         env_names.push("FOXEDGE_PROXY_URI".to_string());
         if let Some(t) = tz {
-            argv.extend(["--tz".into(), t.into()]);
+            argv.push(format!("--tz={t}")); // --opt=value: a value can never be read as another option
         }
     }
     if profile["ubo_enabled"].as_bool() == Some(true) {
@@ -142,7 +142,7 @@ pub fn plan(
         argv.push("--without-ubo".into());
     }
     if let Some(dir) = profile_dir {
-        argv.extend(["--profile-dir".into(), dir.into()]);
+        argv.push(format!("--profile-dir={dir}"));
         if profile["mode"] == "persistent_opt_in" {
             argv.push("--persist".into());
             notes.push(
@@ -161,4 +161,34 @@ pub fn plan(
         env_names,
         notes,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn values_are_joined_to_their_option() {
+        let profile = json!({"schema_version": 1, "id": "p", "name": "P", "icon": "flame", "accent_token": "amber", "mode": "persistent_opt_in",
+            "backend": "firefox-esr", "network": "custom-proxy", "proxy_ref": "env:P", "tz": "America/New_York", "ubo_enabled": false,
+            "wallet_enabled": false, "created_at": "2026-12-01T00:00:00Z", "last_launched_at": null});
+        let env = BTreeMap::from([("P".to_string(), "socks5://127.0.0.1:1".to_string())]);
+        let p = plan(&profile, &env, Some("/data/p")).unwrap();
+        assert_eq!(
+            p.argv,
+            [
+                "--network",
+                "proxy",
+                "--tz=America/New_York",
+                "--without-ubo",
+                "--profile-dir=/data/p",
+                "--persist"
+            ]
+        );
+        assert!(
+            plan(&profile, &BTreeMap::new(), None).is_err(),
+            "a missing proxy variable is refused, never defaulted"
+        );
+    }
 }

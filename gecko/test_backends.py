@@ -70,7 +70,7 @@ class Matrix(unittest.TestCase):
 class Plans(unittest.TestCase):
     def test_firefox_custom_proxy_plan_keeps_the_login_out_of_argv(self):
         got = planner.plan(prof(ubo_enabled=True, tz="America/New_York"), {"FOXEDGE_PROXY_URI": "socks5://user:SECRET@h:1080"})
-        self.assertEqual(got["argv"], ["--network", "proxy", "--tz", "America/New_York", "--with-ubo"])
+        self.assertEqual(got["argv"], ["--network", "proxy", "--tz=America/New_York", "--with-ubo"])
         self.assertNotIn("SECRET", " ".join(got["argv"]))
         self.assertEqual(got["env"], {"FOXEDGE_PROXY_URI": "socks5://user:SECRET@h:1080"})
 

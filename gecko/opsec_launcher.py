@@ -248,6 +248,8 @@ def adopt_profile_dir(path, persist: bool) -> Path:
     folder = Path(path)
     if not folder.is_absolute():
         raise ValueError("--profile-dir must be an absolute path")
+    if ".." in folder.parts:
+        raise ValueError("--profile-dir must not contain '..'")
     if os.path.lexists(folder):
         meta = folder.lstat()
         if not stat.S_ISDIR(meta.st_mode) or (hasattr(os, "getuid") and meta.st_uid != os.getuid()):

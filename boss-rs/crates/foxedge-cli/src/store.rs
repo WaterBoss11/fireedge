@@ -106,7 +106,7 @@ impl Store {
         }
         fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
         let tmp = dir.join(format!("profile.json.{}.tmp", std::process::id()));
-        write_private(&tmp, (to_python_json(&clean) + "\n").as_bytes())
+        write_private(&tmp, (to_python_json(&clean) + "\n").as_bytes(), true)
             .map_err(|e| e.to_string())?;
         fs::rename(&tmp, &target).map_err(|e| e.to_string())
     }
@@ -117,13 +117,33 @@ fn to_python_json(v: &Value) -> String {
     serde_json::to_string_pretty(v).unwrap_or_default()
 }
 
-pub fn write_private(path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Write a 0600 file without ever following a symlink at `path` (O_NOFOLLOW from the platform's own constant, not a hard-coded number).
+/// `exclusive` = create-only (O_EXCL): used for temp files so a pre-planted file or link at the name is an error, never a write-through.
+pub fn write_private(path: &Path, data: &[u8], exclusive: bool) -> std::io::Result<()> {
     let mut opts = fs::OpenOptions::new();
-    opts.write(true).create(true).truncate(true);
+    opts.write(true);
+    if exclusive {
+        opts.create_new(true);
+    } else {
+        opts.create(true).truncate(true);
+    }
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
-        opts.mode(0o600).custom_flags(0x20000); // O_NOFOLLOW (Linux value); other Unix ignore it here
+        opts.mode(0o600)
+            .custom_flags(rustix::fs::OFlags::NOFOLLOW.bits() as i32);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        opts.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT: open the link itself, never its target
+    }
+    let meta_before = fs::symlink_metadata(path).ok();
+    if meta_before
+        .as_ref()
+        .is_some_and(foxedge_sweep::is_link_like)
+    {
+        return Err(std::io::Error::other("refusing to write through a link"));
     }
     let mut f = opts.open(path)?;
     f.write_all(data)
@@ -205,5 +225,47 @@ pub fn run(cmd: &ProfileCmd, data_dir: Option<PathBuf>) -> ExitCode {
                 Ok(json!({"deleted": id}))
             })())
         }
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn write_private_never_writes_through_a_symlink() {
+        let dir = tempfile_dir();
+        let victim = dir.join("victim.txt");
+        fs::write(&victim, "precious").unwrap();
+        let link = dir.join("log");
+        std::os::unix::fs::symlink(&victim, &link).unwrap();
+        assert!(write_private(&link, b"overwritten", false).is_err());
+        assert!(
+            write_private(&link, b"overwritten", true).is_err(),
+            "exclusive create refuses an existing name too"
+        );
+        assert_eq!(fs::read_to_string(&victim).unwrap(), "precious");
+        let fresh = dir.join("fresh");
+        write_private(&fresh, b"ok", true).unwrap();
+        assert_eq!(fs::read_to_string(&fresh).unwrap(), "ok");
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            fs::metadata(&fresh).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+
+    fn tempfile_dir() -> PathBuf {
+        let p = std::env::temp_dir().join(
+            format!(
+                "foxedge-store-test-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            )
+            .replace(['(', ')', ' '], ""),
+        );
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
     }
 }

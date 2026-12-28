@@ -117,10 +117,54 @@ def _windows_listener_pids(port: int):
     return pids
 
 
+def descendants_from_table(root_pid: int, table: dict) -> set:
+    """Pids of every process descended from `root_pid`, from {pid: (parent_pid, creation_time_or_None)}. A child counts ONLY if it was created at or
+    after the parent it names: Windows never re-parents an orphan, so a process started long ago keeps a stale parent pid, and once that pid is
+    recycled for our arti the old process would look like our child. A process whose creation time is unreadable is never trusted (fail closed)."""
+    root = table.get(root_pid)
+    if root is None or root[1] is None:
+        return set()
+    found, frontier = set(), {root_pid}
+    while frontier:
+        step = set()
+        for pid, (ppid, created) in table.items():
+            if pid == root_pid or pid in found or ppid not in frontier:
+                continue
+            parent_created = table[ppid][1]
+            if created is None or parent_created is None or created < parent_created:
+                continue
+            step.add(pid)
+        found |= step
+        frontier = step
+    return found
+
+
+def _windows_creation_time(pid: int):
+    """Process creation FILETIME (100 ns ticks since 1601) or None when the process cannot be opened or read."""
+    import ctypes
+    from ctypes import wintypes
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.GetProcessTimes.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME),
+                                         ctypes.POINTER(wintypes.FILETIME), ctypes.POINTER(wintypes.FILETIME))
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))                # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        created, exited, kernel, user = (wintypes.FILETIME() for _ in range(4))
+        if not kernel32.GetProcessTimes(handle, ctypes.byref(created), ctypes.byref(exited), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        return (created.dwHighDateTime << 32) | created.dwLowDateTime
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _windows_descendants(root_pid: int) -> set:
-    """Pids of every process started (directly or not) by `root_pid`, from a ToolHelp32 snapshot. Windows launchers and shims
-    (a .cmd/.py wrapper, an app-execution alias) make the process that really binds the port a CHILD of the one we spawned.
-    A process that is not in this tree is still refused. Returns set() if the snapshot cannot be taken (then only root_pid counts)."""
+    """Pids of every process started (directly or not) by `root_pid`, from a ToolHelp32 snapshot, ordered by creation time (see
+    descendants_from_table). Windows launchers and shims (a .cmd/.py wrapper, an app-execution alias) make the process that really binds the
+    port a CHILD of the one we spawned. A process that is not in this tree is still refused. Returns set() if the snapshot cannot be taken."""
     if sys.platform != "win32":
         return set()
     import ctypes
@@ -149,11 +193,7 @@ def _windows_descendants(root_pid: int) -> set:
             ok = kernel32.Process32NextW(snapshot, ctypes.byref(entry))
     finally:
         kernel32.CloseHandle(snapshot)
-    found, frontier = set(), {root_pid}
-    while frontier:
-        frontier = {child for child, parent in parents.items() if parent in frontier and child not in found and child != root_pid}
-        found |= frontier
-    return found
+    return descendants_from_table(root_pid, {pid: (ppid, _windows_creation_time(pid)) for pid, ppid in parents.items()})
 
 
 def listener_owned_by(pid, port: int, proc: str = "/proc", force: bool = False, windows_listeners=None, windows_descendants=None):

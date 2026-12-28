@@ -123,7 +123,7 @@ pub fn validate(doc: &Value) -> Result<Value, String> {
     need(
         p["tz"].is_null()
             || p["tz"].as_str().is_some_and(|t| {
-                re(&TZ, r"^[A-Za-z0-9_+./-]{1,64}$").is_match(t) && !t.contains("..")
+                re(&TZ, r"^[A-Za-z][A-Za-z0-9_+./-]{0,63}$").is_match(t) && !t.contains("..")
             }),
         "tz must be null or an IANA/POSIX zone string",
     )?;
@@ -201,6 +201,9 @@ mod tests {
             ("ubo_enabled", json!(1)),
             ("schema_version", json!(true)),
             ("tz", json!("../x")),
+            ("tz", json!("-h")),
+            ("tz", json!("--proxy-uri")),
+            ("tz", json!("+5")),
             ("mode", json!("always")),
         ] {
             let mut d = base();

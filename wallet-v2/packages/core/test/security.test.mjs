@@ -198,3 +198,17 @@ test('intent: btc output and fee projections', () => {
   const i = decodeIntent('btc', 'testnet4', psbt); assert.equal(i.title, 'Send 0.0009 tBTC (including change)'); assert.ok(i.risks.some((r) => r.code === 'NEW_RECIPIENT'));
   assert.ok(decodeIntent('btc', 'testnet4', { ...psbt, feeSats: 20000n }).risks.some((r) => r.code === 'FEE_DOMINATES'));
 });
+
+// ---- Pentest v2 (docs/PENTEST_V2_BOSS.md, finding P5-1): every malformed vault document fails with VaultError, never a TypeError/SyntaxError
+test('pentest P5-1: malformed vault documents always fail with VaultError', async () => {
+  const good = (await createVault(PW, { kdf: KDF })).toJSON();
+  const bad = { 'records null': { ...good, records: null }, 'records array': { ...good, records: [] }, 'records string': { ...good, records: 'x' }, 'canary array': { ...good, canary: [] },
+    'kdf null': { ...good, kdf: null }, 'salt number': { ...good, salt: 5 }, 'id number': { ...good, id: 5 }, 'version 2': { ...good, v: 2 } };
+  for (const [name, doc] of Object.entries(bad)) {
+    for (const input of [doc, JSON.stringify(doc)]) await assert.rejects(openVault(input, PW), (e) => e instanceof VaultError, name);
+  }
+  for (const raw of ['not json', '', '[]', 'null', '"x"', '{}', '{"v":1']) await assert.rejects(openVault(raw, PW), (e) => e instanceof VaultError, JSON.stringify(raw));
+  await assert.rejects(openVault(undefined, PW), (e) => e instanceof VaultError);
+  const reopened = await openVault(JSON.stringify(good), PW);     // the good document still opens
+  assert.equal(reopened.locked, false);
+});

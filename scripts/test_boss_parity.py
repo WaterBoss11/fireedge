@@ -148,7 +148,7 @@ def profile_cases():
             ("proxy without ref", mk(proxy_ref=None)), ("ref is a URL", mk(proxy_ref="socks5://u:p@h:1")), ("keychain ref", mk(proxy_ref="keychain:My Proxy")),
             ("wallet ok", mk(id="wallet-vault", wallet_enabled=True, ubo_enabled=False, mode="persistent_opt_in")),
             ("wallet with ubo", mk(wallet_enabled=True)), ("wallet on chrome", mk(wallet_enabled=True, ubo_enabled=False, backend="chrome")),
-            ("with tz", mk(tz="America/New_York")), ("bad tz", mk(tz="../x")), ("id traversal", mk(id="../x")), ("id upper", mk(id="Abc")), ("id reserved", mk(id="con")),
+            ("with tz", mk(tz="America/New_York")), ("bad tz", mk(tz="../x")), ("tz leading dash", mk(tz="-h")), ("tz long option", mk(tz="--proxy-uri")), ("tz leading plus", mk(tz="+5")), ("id traversal", mk(id="../x")), ("id upper", mk(id="Abc")), ("id reserved", mk(id="con")),
             ("id too long", mk(id="a" * 41)), ("name slash", mk(name="a/b")), ("name dots", mk(name="a..b")), ("name leading dot", mk(name=".hidden")),
             ("name windows reserved", mk(name="COM1")), ("name trailing space", mk(name="x ")), ("name control", mk(name="a\x01b")), ("name empty", mk(name="")),
             ("name 41 chars", mk(name="n" * 41)), ("bad icon", mk(icon="skull")), ("bad accent", mk(accent_token="#ff0000")), ("bad mode", mk(mode="always")),
@@ -423,6 +423,25 @@ class Parity(unittest.TestCase):
                 code = run("--preflight", "--network", "vpn", "--firefox", fake, "--preflight-log", ok_log, cwd=cwd).returncode if runner == "rust" else \
                     self._preflight_python(cwd, network="vpn", firefox=str(fake), log=str(ok_log))
                 self.assertEqual((code, ok_log.exists()), (0, False), f"{runner}: a passing preflight must not create the log")
+
+    @unittest.skipUnless(hasattr(os, "symlink") and os.name == "posix", "needs POSIX symlinks")
+    def test_preflight_log_never_writes_through_a_symlink_in_either_implementation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / "firefox"
+            fake.write_text("#!/bin/sh\nexit 0\n")
+            fake.chmod(0o755)
+            for impl in ("python", "rust"):
+                victim = Path(tmp) / f"{impl}-victim.txt"
+                victim.write_text("precious")
+                link = Path(tmp) / f"{impl}.log"
+                os.symlink(victim, link)
+                cwd = Path(tempfile.mkdtemp(dir=tmp))
+                if impl == "python":
+                    code = self._preflight_python(cwd, network="proxy", firefox=str(fake), tz="Nope/Zone", log=str(link))
+                else:
+                    code = run("--preflight", "--network", "proxy", "--firefox", fake, "--tz", "Nope/Zone", "--preflight-log", link, cwd=cwd).returncode
+                self.assertEqual(code, 3, impl)
+                self.assertEqual(victim.read_text(), "precious", f"{impl}: wrote through the symlink")
 
     # ---------------------------------------------------------------- wipe / sweep
     def _make_profile(self, base: Path, name: str, marker: str, canary: Path | None):

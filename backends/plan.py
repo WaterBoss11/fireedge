@@ -26,14 +26,14 @@ def plan(profile: dict, environ=None, experimental: bool = False, profile_dir=No
     if profile["network"] == "custom-proxy":
         env["FOXEDGE_PROXY_URI"] = resolve_proxy_ref(profile["proxy_ref"], environ)       # the launcher reads it from the environment, never argv
         if profile["tz"]:
-            argv += ["--tz", profile["tz"]]
+            argv.append("--tz=" + profile["tz"])             # --opt=value: a value can never be read as another option
     if profile["ubo_enabled"]:
         argv.append("--with-ubo")
         notes.append("uBO needs the pinned XPI staged in THIS install (scripts/fetch_pinned_ubo.py); the Wallet Vault install must not have it")
     else:
         argv.append("--without-ubo")
     if profile_dir is not None:
-        argv += ["--profile-dir", str(profile_dir)]
+        argv.append("--profile-dir=" + str(profile_dir))
         if profile["mode"] == "persistent_opt_in":
             argv.append("--persist")
             notes.append("persistent_opt_in: this profile's data stays on disk after a clean exit")

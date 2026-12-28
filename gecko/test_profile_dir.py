@@ -71,7 +71,7 @@ class PersistVsEphemeral(unittest.TestCase):
         self.store.update("wallet-vault", mode="persistent_opt_in")
         s = self.store.acquire("wallet-vault")
         got = planner.plan(self.store.get("wallet-vault"), {"FOXEDGE_PROXY_URI": "socks5://h:1"}, profile_dir=s.data_dir)
-        self.assertEqual(got["argv"][got["argv"].index("--profile-dir") + 1], str(s.data_dir)); self.assertIn("--persist", got["argv"])
+        self.assertIn("--profile-dir=" + str(s.data_dir), got["argv"]); self.assertIn("--persist", got["argv"])
         s.release()
         s2 = self.store.acquire("disposable-browsing")
         eph = planner.plan(self.store.get("disposable-browsing"), {"FOXEDGE_PROXY_URI": "socks5://h:1"}, profile_dir=s2.data_dir)
