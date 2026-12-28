@@ -183,7 +183,7 @@ def probe(args, qa, name, prefs, env_tz):
     profile.mkdir(exist_ok=True)
     prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
     (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
-    env = {**opsec.FIREFOX_ENV, "TZ": env_tz}
+    env = {**opsec.FIREFOX_ENV, "TZ": env_tz}              # env_tz None removes any inherited TZ, exactly as the launcher does
     b = fv.Browser(str(args.firefox), profile, port, extra_env=env)
     try:
         b.m.call("Marionette:SetContext", {"value": "content"})
@@ -203,7 +203,7 @@ def section2(args, qa):
             date_ok = got["offset"] == want["now"] and got["jan"] == want["jan"] and got["jul"] == want["jul"]
             icu_ok = got["offset"] == got["icuNow"] and got["jan"] == got["icuJan"] and got["jul"] == got["icuJul"]
             evidence = f"TZ passed={posix} caveat={caveat!r} got={json.dumps(got)} real={want}"
-            row("PASS" if date_ok and icu_ok else ("FAIL" if us else "WARN"),
+            row("PASS" if date_ok and icu_ok else "FAIL",
                 f"2.{'US' if us else 'non-US'} {zone}: getTimezoneOffset == real zone offset and == Intl/ICU offset", evidence)
             if not icu_ok:
                 row("WARN", f"2.{zone} C-runtime vs ICU mismatch", f"Date offsets {got['offset']}/{got['jan']}/{got['jul']} vs ICU {got['icuNow']}/{got['icuJan']}/{got['icuJul']}")
@@ -217,6 +217,21 @@ def section2(args, qa):
         row("INFO", "2.Tor/Arti Intl zone name (Firefox's own RFP value)", got["zone"])
     except Exception as error:  # noqa: BLE001
         row("FAIL", "2.Tor/Arti probe", repr(error)[:300])
+    # Real-flow UTC lock: the launcher strips TZ, so Firefox sees only the SYSTEM timezone. Set it to US Eastern (CI VM, restored after)
+    # and check that Tor/Arti prefs and Custom Proxy WITHOUT --tz still report UTC+0.
+    if WIN:
+        original = run(["tzutil", "/g"])[1].strip()
+        try:
+            run(["tzutil", "/s", "Eastern Standard Time"])
+            row("INFO", "2.system timezone set for the real-flow UTC test", run(["tzutil", "/g"])[1].strip())
+            for name, prefs in (("tor", opsec.build_prefs("tor", "127.0.0.1", 9)), ("custom-no-tz", opsec.build_prefs("socks5", "127.0.0.1", 9))):
+                got = probe(args, qa, "sys-" + name, prefs, None)
+                ok = got["offset"] == 0 and got["jan"] == 0 and got["jul"] == 0
+                row("PASS" if ok else "FAIL", f"2.{name}: TZ stripped, system tz = US Eastern -> page still sees UTC+0 (RFP)", json.dumps(got))
+        except Exception as error:  # noqa: BLE001
+            row("FAIL", "2.system-timezone UTC test", repr(error)[:300])
+        finally:
+            run(["tzutil", "/s", original])
     # launcher-level: the REAL launcher's CLI + environment hand-off, with a stand-in firefox
     dump = qa / "dump-tz"
     ff = fake_firefox(qa, dump)
