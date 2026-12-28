@@ -14,6 +14,10 @@ UBO, SB = "uBlock0@raymondhill.net", "sponsorBlocker@ajay.app"
 UBO_FILE = json.loads((HERE / "ublock-managed-storage.json").read_text())
 
 
+# Our own packages (built from this repo by scripts/bundle_*.py). Anything else with an .xpi name is third-party and refused.
+FIRST_PARTY_XPI = ("fireedge-wallet-review.xpi", "fireedge-tab-freezer.xpi")
+
+
 class PolicyHasNoExtensions(unittest.TestCase):
     """One signed binary serves Daily Driver and OPSEC: the install-wide policy may not install or configure add-ons."""
     def test_no_extension_keys(self):
@@ -27,7 +31,7 @@ class PolicyHasNoExtensions(unittest.TestCase):
     def test_no_vendored_or_unsigned_third_party_code(self):
         root = HERE.parent
         names = [p.name.lower() for p in root.rglob("*") if ".git" not in p.parts and "node_modules" not in p.parts]
-        self.assertEqual([n for n in names if n.endswith(".xpi") and n != "fireedge-wallet-review.xpi"], [])
+        self.assertEqual([n for n in names if n.endswith(".xpi") and n not in FIRST_PARTY_XPI], [])
         self.assertEqual([n for n in names if ("ublock" in n or "sponsorblock" in n) and n not in
                           ("sponsorblock-settings.json", "ublock-managed-storage.json")], [])
         self.assertNotIn("file:", (HERE / "policies.json").read_text())
