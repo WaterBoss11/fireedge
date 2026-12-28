@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import re
 import signal
+import socket
 import subprocess
 import sys
 import tempfile
@@ -194,17 +195,34 @@ class Loopback(Base):
         self.assertIn("cache_dir", data["cfg"])
         self.assertTrue(data["cfg"].count(str(self.root)) >= 2)
 
+    @staticmethod
+    def lan_stand_in():
+        """An address a 0.0.0.0 listener answers on but a 127.0.0.1 listener does not. Linux and Windows route all of 127/8, so
+        127.0.0.2 works; macOS only has 127.0.0.1 on lo0, so use the machine's real non-loopback address there."""
+        try:
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.2", 0))
+            return "127.0.0.2"
+        except OSError:
+            real = ar.non_loopback_addresses()
+            return real[0] if real else None
+
     def test_wildcard_listener_is_refused(self):
         self.arti_mode("wildcard")
-        # 127.0.0.2 stands in for a LAN address: a 0.0.0.0 listener answers on it, a 127.0.0.1 listener does not.
-        result, _ = self.go(addresses=lambda: ["127.0.0.2"])
+        stand_in = self.lan_stand_in()
+        if stand_in is None:
+            self.skipTest("no non-loopback IPv4 address on this machine to probe")
+        result, _ = self.go(addresses=lambda: [stand_in])
         self.assertIsInstance(result, ar.ArtiFailed)
         self.assertIn("non-loopback", str(result))
         self.assertFalse(self.flog.exists())
         self.assertEqual(self.leftovers(), [])
 
     def test_loopback_listener_passes_the_same_probe(self):
-        code, _ = self.go(addresses=lambda: ["127.0.0.2"])
+        stand_in = self.lan_stand_in()
+        if stand_in is None:
+            self.skipTest("no non-loopback IPv4 address on this machine to probe")
+        code, _ = self.go(addresses=lambda: [stand_in])
         self.assertEqual(code, 0)
 
     def test_browser_is_pointed_at_the_arti_port_and_nowhere_else(self):
