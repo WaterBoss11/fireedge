@@ -112,6 +112,8 @@ START_FILES = ("index.html", "style.css", "app.js", "address.js", "manrope.woff2
 # Add-ons that phone home to third parties. The Daily Driver provisions them into ITS OWN profile (gecko/daily_profile.py);
 # OPSEC Mode must never see them, so any install-wide policy that would install one is a launch blocker.
 # FoxEdge's own add-ons: a bare {"installation_mode": "allowed"|"blocked"} for these installs nothing and is what distribution/policies.json holds.
+LOCKDOWN_DEFAULT = {"installation_mode": "blocked"}
+LOCKDOWN_ALLOW = {"installation_mode": "allowed"}
 FOXEDGE_EXTENSION_IDS = ("fireedge-wallet-labs@fireedge.invalid", "tab-freezer@fireedge.invalid")
 BLOCKED_EXTENSION_IDS = ("sponsorBlocker@ajay.app", "sponsorBlockerBETA@ajay.app", "uBlock0@raymondhill.net",
                          "fireedge-wallet-labs@fireedge.invalid", "foxedge-opsec-button@fireedge.invalid")
@@ -703,11 +705,18 @@ def _policy_doc_findings(label: str, doc: dict) -> list[str]:
     for ext_id, entry in settings.items():
         wants = isinstance(entry, dict) and (entry.get("install_url") or
                                              entry.get("installation_mode") in ("force_installed", "normal_installed"))
-        # {"installation_mode": "allowed"|"blocked"} only permits or forbids; it installs nothing, so it is accepted for FoxEdge's own
-        # add-on ids (the extension lockdown in distribution/policies.json). Any entry for a third-party id on the list stays refused.
-        inert = ext_id in FOXEDGE_EXTENSION_IDS and isinstance(entry, dict) and entry.get("installation_mode") in ("allowed", "blocked") \
-            and set(entry) <= {"installation_mode", "blocked_install_message"}
-        if wants or (ext_id in BLOCKED_EXTENSION_IDS and not inert):
+        # The extension lockdown in distribution/policies.json is accepted ONLY in exactly this shape: "*" is {"installation_mode": "blocked"}
+        # and each FoxEdge id is {"installation_mode": "allowed"}. Any extra key (install_url, updates_disabled, install_sources,
+        # runtime_allowed_hosts, allowed_permissions, ...), a force/normal install, an empty dict or a non-dict is refused.
+        if ext_id == "*":
+            if entry != LOCKDOWN_DEFAULT:
+                found.append(f"{label}: ExtensionSettings \"*\" must be exactly {LOCKDOWN_DEFAULT}")
+            continue
+        if ext_id in FOXEDGE_EXTENSION_IDS:
+            if entry != LOCKDOWN_ALLOW:
+                found.append(f"{label}: policy entry for {ext_id} must be exactly {LOCKDOWN_ALLOW}")
+            continue
+        if wants or ext_id in BLOCKED_EXTENSION_IDS:
             found.append(f"{label}: policy installs or manages extension {ext_id}")
     if doc.get("Extensions", {}).get("Install") if isinstance(doc.get("Extensions"), dict) else False:
         found.append(f"{label}: legacy Extensions.Install policy")
@@ -986,6 +995,10 @@ def write_preflight_log(path, reasons: list[str]) -> None:
 
 def run_preflight(args, fast=None, live=None) -> int:
     """0 = every check passed (the caller then launches normally); PREFLIGHT_EXIT = aborted, nothing is left on disk, reason logged."""
+    if not args.network:
+        print("--preflight/--verify needs an explicit --network arti|proxy|vpn: it checks the stack you name and will not guess one.",
+              file=sys.stderr)
+        return 2
     firefox = args.firefox or which_safe("firefox")
     if not firefox or not os.access(firefox, os.X_OK):
         print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
@@ -998,11 +1011,15 @@ def run_preflight(args, fast=None, live=None) -> int:
     if not reasons:
         reasons += (live or live_preflight)(firefox)
     if reasons:
-        try:
-            write_preflight_log(args.preflight_log, reasons)
-        except OSError as error:
-            print(f"WARNING: could not write {args.preflight_log}: {error}", file=sys.stderr)
-        print("Preflight FAILED, not starting: " + "; ".join(reasons[:3]) + f" (details: {args.preflight_log})", file=sys.stderr)
+        print("Preflight FAILED, browsing was not started:", file=sys.stderr)
+        for reason in reasons:
+            print(f"  - {reason}", file=sys.stderr)
+        if args.preflight_log:
+            try:
+                write_preflight_log(args.preflight_log, reasons)
+                print(f"(also written to {args.preflight_log})", file=sys.stderr)
+            except OSError as error:
+                print(f"WARNING: could not write {args.preflight_log}: {error}", file=sys.stderr)
         return PREFLIGHT_EXIT
     print("Preflight passed (loopback checks only; nothing left the machine).", file=sys.stderr)
     return 0
@@ -1042,8 +1059,8 @@ def main(argv=None) -> int:
     cli.add_argument("--preflight", "--verify", dest="preflight", action="store_true",
                      help="before opening the browser, run the real-Firefox leak checks (scripts/fe_live_verify.py, local canaries only, no third-party "
                      "requests); on any failure wipe everything, log the reason locally and exit 3")
-    cli.add_argument("--preflight-log", metavar="FILE", default="foxedge-preflight.log",
-                     help="where --preflight writes its failure reason (default: ./foxedge-preflight.log, mode 0600)")
+    cli.add_argument("--preflight-log", metavar="FILE", default=None,
+                     help="also write the --preflight failure reason to FILE (mode 0600). Default: stderr only, no file is created")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)

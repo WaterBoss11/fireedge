@@ -694,10 +694,18 @@ class PageServer(http.server.ThreadingHTTPServer):
 
         class Handler(http.server.BaseHTTPRequestHandler):
             def do_GET(self):
-                server.hits.append((self.path, self.headers.get("Sec-Fetch-Site")))
-                body = f"<!doctype html><title>page {self.path}</title><h1 id=h>page {self.path}</h1><textarea id=t></textarea>".encode()
+                server.hits.append((self.path, self.headers.get("Sec-Fetch-Site"), self.headers.get("Cookie") or ""))
+                extra = ""
+                if self.path == "/x":          # served on the other "site" (localhost): script-navigates the tab to /a, cross-site
+                    extra = f"<script>location='http://127.0.0.1:{server.port}/a'</script>"
+                # /a: no-store + an unload listener keep it out of the back/forward cache, so a wake MUST hit the server again
+                extra += "<script>addEventListener('unload',function(){})</script>"
+                body = (f"<!doctype html><title>page {self.path}</title><h1 id=h>page {self.path}</h1><textarea id=t></textarea>" + extra).encode()
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Cache-Control", "no-store")
+                if self.path == "/seed":
+                    self.send_header("Set-Cookie", "fe_strict=1; SameSite=Strict; Path=/")
                 self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
                 self.wfile.write(body)
@@ -742,7 +750,12 @@ def phase_d(args, root, repo):
         b.m.call("Marionette:SetContext", {"value": "content"})
         first = b.m.call("WebDriver:GetWindowHandles")
         original = f"http://127.0.0.1:{pages.port}/a"
-        b.m.call("WebDriver:Navigate", {"url": original})
+        b.m.call("WebDriver:Navigate", {"url": f"http://127.0.0.1:{pages.port}/seed"})        # plants the SameSite=Strict cookie
+        b.m.call("WebDriver:Navigate", {"url": f"http://localhost:{pages.port}/x"})          # cross-site page that script-navigates to /a
+        for _ in range(40):
+            if original in tab_urls(b):
+                break
+            time.sleep(0.25)
         handle_a = (first if isinstance(first, list) else first.get("value"))[0]
         handle_b = b.m.call("WebDriver:NewWindow", {"type": "tab", "focus": True})
         handle_b = handle_b.get("handle") if isinstance(handle_b, dict) else handle_b
@@ -779,7 +792,11 @@ def phase_d(args, root, repo):
             check(woke, "D5 clicking the frozen tab wakes it back to the original page", json.dumps(tab_urls(b)))
             time.sleep(1)
             site = [h for h in pages.hits[before:] if h[0] == "/a"]
-            check(all(h[1] != "same-origin" for h in site), "D6 wake does not re-issue the URL as a same-origin navigation", json.dumps(site))
+            wake_requests = len(site)
+            leaked = [h for h in site if "fe_strict" in h[2] or h[1] == "same-origin"]
+            check(wake_requests >= 1 and not leaked,
+                  f"D6 wake_request_count={wake_requests} (>=1 required; no-store + unload page): the SameSite=Strict cookie is NOT sent and the "
+                  "navigation is not same-origin", json.dumps(site))
     except (MarionetteError, OSError, KeyError, TypeError, ValueError) as error:
         record("FAIL", "D tab freezer phase", f"{type(error).__name__}: {str(error)[:160]}")
     finally:

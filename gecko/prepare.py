@@ -157,7 +157,9 @@ def prepare(source: Path, repo: Path = REPO):
     ext.mkdir()
     (ext / "extension").mkdir()
     for name, content in newtab.items():
-        (ext / "extension" / name).write_bytes(content)
+        target_file = ext / "extension" / name
+        target_file.parent.mkdir(parents=True, exist_ok=True)          # names like tools/metadata_scrubber.html live in a subfolder
+        target_file.write_bytes(content)
     write(ext / "moz.build", 'JAR_MANIFESTS += ["jar.mn"]\n')
     write(ext / "jar.mn", "browser.jar:\n    builtin-addons/foxedge-newtab/ (extension/**)\n")
     write(source / "browser/themes/shared/browser-shared.css",

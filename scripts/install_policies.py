@@ -16,7 +16,8 @@ PROFILE_MARKERS = ("prefs.js", "user.js", "places.sqlite", "extensions.json")
 
 
 def distribution_dir(firefox: Path, platform: str = sys.platform) -> Path:
-    """<install>/distribution next to the binary (Contents/Resources/distribution on macOS)."""
+    """Mozilla's install-wide policy folder: Windows `<install dir>\\distribution` (next to firefox.exe), Linux `<install>/distribution`
+    (next to the firefox binary), macOS `Firefox.app/Contents/Resources/distribution` (the binary is Contents/MacOS/firefox)."""
     binary = Path(os.path.realpath(firefox))
     if platform == "darwin":
         return binary.parent.parent / "Resources" / "distribution"
@@ -30,7 +31,20 @@ def refuse_profile(folder: Path) -> None:
             raise SystemExit(f"{path} looks like a Firefox profile; this policy belongs in the install's distribution/ folder only")
 
 
-def install(firefox: Path, apply: bool, block_about_addons: bool, platform: str = sys.platform, force_macos: bool = False) -> Path:
+WARNING = """\
+================================================================================================
+WARNING: this policy is INSTALL-WIDE. It BLOCKS every browser extension except the FoxEdge
+wallet and tab freezer, including uBlock Origin and SponsorBlock (and the OPSEC button).
+Install it ONLY into a dedicated FoxEdge Firefox ESR install, never into a Firefox you use
+with the Daily Driver add-ons or for anything else.
+================================================================================================"""
+
+
+def install(firefox: Path, apply: bool, block_about_addons: bool, platform: str = sys.platform, force_macos: bool = False,
+            confirmed: bool = False) -> Path:
+    print(WARNING, file=sys.stderr)
+    if apply and not confirmed:
+        raise SystemExit("refusing to write: add --yes-block-third-party-extensions to confirm this is a dedicated FoxEdge ESR install")
     if not Path(firefox).is_file():
         raise SystemExit(f"Firefox binary not found: {firefox}")
     if platform == "darwin" and apply and not force_macos:
@@ -55,9 +69,11 @@ def main(argv=None) -> int:
     cli.add_argument("--firefox", required=True, type=Path, help="path to the Firefox binary of the install")
     cli.add_argument("--apply", action="store_true", help="write the file (default is a dry run)")
     cli.add_argument("--block-about-addons", action="store_true", help="also set BlockAboutAddons (off by default so local ESR debugging works)")
+    cli.add_argument("--yes-block-third-party-extensions", action="store_true",
+                     help="required with --apply: confirms this is a dedicated FoxEdge ESR install (uBlock Origin / SponsorBlock will be blocked)")
     cli.add_argument("--force-macos", action="store_true")
     args = cli.parse_args(argv)
-    install(args.firefox, args.apply, args.block_about_addons, force_macos=args.force_macos)
+    install(args.firefox, args.apply, args.block_about_addons, force_macos=args.force_macos, confirmed=args.yes_block_third_party_extensions)
     return 0
 
 

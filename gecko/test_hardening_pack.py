@@ -41,7 +41,7 @@ class Lockdown(IsolationBase):
         settings = doc["policies"]["ExtensionSettings"]
         self.assertEqual(set(settings), {"*", lockdown.WALLET_ID, lockdown.freezer_id()})
         self.assertEqual(settings["*"]["installation_mode"], "blocked")
-        self.assertEqual(set(settings["*"]), {"installation_mode", "blocked_install_message"})
+        self.assertEqual(settings["*"], {"installation_mode": "blocked"})
         for ext_id in (lockdown.WALLET_ID, lockdown.freezer_id()):
             self.assertEqual(settings[ext_id], {"installation_mode": "allowed"}, "allowed only: no install_url, nothing is installed")
         text = self.FILE.read_text()
@@ -115,6 +115,39 @@ class Lockdown(IsolationBase):
         self.policy(json.dumps({"policies": {"ExtensionSettings": {"uBlock0@raymondhill.net": {"installation_mode": "blocked"}}}}))
         self.assertTrue(opsec.policy_findings(str(self.fake), system_paths=()), "third-party ids stay refused even when only blocked/allowed")
 
+    def test_strict_values_tampered_foxedge_entries_and_star_are_refused(self):
+        base = json.loads(self.FILE.read_text())["policies"]["ExtensionSettings"]
+        W, F = lockdown.WALLET_ID, lockdown.freezer_id()
+        tampers = {
+            "wallet install_url": {W: {"installation_mode": "allowed", "install_url": "https://x.invalid/w.xpi"}},
+            "freezer force_installed": {F: {"installation_mode": "force_installed", "install_url": "https://x.invalid/f.xpi"}},
+            "freezer normal_installed": {F: {"installation_mode": "normal_installed"}},
+            "wallet empty dict": {W: {}},
+            "freezer not a dict": {F: "allowed"},
+            "freezer blocked": {F: {"installation_mode": "blocked"}},
+            "wallet updates_disabled": {W: {"installation_mode": "allowed", "updates_disabled": True}},
+            "wallet runtime_allowed_hosts": {W: {"installation_mode": "allowed", "runtime_allowed_hosts": ["*://*/*"]}},
+            "wallet runtime_blocked_hosts": {W: {"installation_mode": "allowed", "runtime_blocked_hosts": []}},
+            "freezer allowed_permissions": {F: {"installation_mode": "allowed", "allowed_permissions": ["tabs"]}},
+            "freezer blocked_install_message": {F: {"installation_mode": "allowed", "blocked_install_message": "x"}},
+            "star install_sources": {"*": {"installation_mode": "blocked", "install_sources": ["https://x.invalid/*"]}},
+            "star allowed": {"*": {"installation_mode": "allowed"}},
+            "star message": {"*": {"installation_mode": "blocked", "blocked_install_message": "x"}},
+            "star empty": {"*": {}},
+            "star force_installed": {"*": {"installation_mode": "force_installed", "install_url": "https://x.invalid/a.xpi"}},
+        }
+        for name, change in tampers.items():
+            with self.subTest(tamper=name):
+                doc = {"policies": {"ExtensionSettings": {**base, **change}}}
+                self.policy(json.dumps(doc))
+                found = opsec.policy_findings(str(self.fake), system_paths=())
+                self.assertTrue(found, name)
+                result, _ = self.launch()
+                self.assertIsInstance(result, ValueError, name)
+                self.assertFalse(self.log.exists(), "Firefox must not start")
+        self.policy(json.dumps({"policies": {"ExtensionSettings": base}}))
+        self.assertEqual(opsec.policy_findings(str(self.fake), system_paths=()), [], "the exact shipped shape is still accepted")
+
     def test_installer_is_dry_run_by_default_targets_the_install_and_never_a_profile(self):
         with tempfile.TemporaryDirectory() as d:
             ff = Path(d) / "firefox-install" / "firefox"
@@ -125,26 +158,54 @@ class Lockdown(IsolationBase):
             self.assertEqual(target, Path(os.path.realpath(ff)).parent / "distribution" / "policies.json")
             self.assertFalse(target.exists(), "dry run writes nothing")
             with contextlib.redirect_stdout(io.StringIO()):
-                install_policies.install(ff, apply=True, block_about_addons=True, platform="linux")
+                install_policies.install(ff, apply=True, block_about_addons=True, platform="linux", confirmed=True)
             self.assertEqual(json.loads(target.read_text()), lockdown.build_policy(block_about_addons=True))
             mac = Path(d) / "Firefox.app" / "Contents" / "MacOS" / "firefox"
             mac.parent.mkdir(parents=True)
             mac.write_text("x")
             self.assertEqual(install_policies.distribution_dir(mac, "darwin"), Path(os.path.realpath(mac)).parent.parent / "Resources" / "distribution")
             with self.assertRaises(SystemExit):
-                install_policies.install(mac, apply=True, block_about_addons=False, platform="darwin")
+                install_policies.install(mac, apply=True, block_about_addons=False, platform="darwin", confirmed=True)
             prof = Path(d) / "profile" / "bin"
             prof.mkdir(parents=True)
             (prof.parent / "prefs.js").write_text("x")
             ff2 = prof / "firefox"
             ff2.write_text("x")
             with self.assertRaises(SystemExit):
-                install_policies.install(ff2, apply=True, block_about_addons=False, platform="linux")
+                install_policies.install(ff2, apply=True, block_about_addons=False, platform="linux", confirmed=True)
             opsec_like = Path(d) / "foxedge-opsec-abc" / "bin"
             opsec_like.mkdir(parents=True)
             (opsec_like / "firefox").write_text("x")
             with self.assertRaises(SystemExit):
-                install_policies.install(opsec_like / "firefox", apply=True, block_about_addons=False, platform="linux")
+                install_policies.install(opsec_like / "firefox", apply=True, block_about_addons=False, platform="linux", confirmed=True)
+
+    def test_installer_platform_paths_warning_and_confirmation(self):
+        with tempfile.TemporaryDirectory() as d:
+            win = Path(d) / "Mozilla Firefox" / "firefox.exe"
+            win.parent.mkdir()
+            win.write_text("x")
+            real = Path(os.path.realpath(win))
+            self.assertEqual(install_policies.distribution_dir(win, "win32"), real.parent / "distribution", "Windows: alongside firefox.exe")
+            self.assertEqual(install_policies.distribution_dir(win, "linux"), real.parent / "distribution", "Linux: <install>/distribution")
+            mac = Path(d) / "Firefox.app" / "Contents" / "MacOS" / "firefox"
+            mac.parent.mkdir(parents=True)
+            mac.write_text("x")
+            self.assertEqual(install_policies.distribution_dir(mac, "darwin").parts[-4:], ("Firefox.app", "Contents", "Resources", "distribution"))
+            err = io.StringIO()
+            with contextlib.redirect_stderr(err), contextlib.redirect_stdout(io.StringIO()):
+                install_policies.install(win, apply=False, block_about_addons=False, platform="win32")
+            self.assertIn("uBlock Origin", err.getvalue())
+            self.assertIn("dedicated FoxEdge Firefox ESR install", err.getvalue())
+            self.assertFalse((real.parent / "distribution").exists(), "a dry run writes nothing")
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as caught:
+                install_policies.install(win, apply=True, block_about_addons=False, platform="win32")      # no confirmation flag
+            self.assertIn("--yes-block-third-party-extensions", str(caught.exception))
+            self.assertFalse((real.parent / "distribution").exists())
+            with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+                install_policies.install(win, apply=True, block_about_addons=False, platform="win32", confirmed=True)
+            self.assertTrue((real.parent / "distribution" / "policies.json").is_file())
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                install_policies.main(["--firefox", str(win), "--apply"])                                # CLI also needs the confirmation flag
 
     def test_the_daily_driver_policy_file_is_untouched_and_still_extension_free(self):
         doc = json.loads((HERE / "policies.json").read_text())["policies"]
@@ -312,7 +373,7 @@ class Preflight(IsolationBase):
         a.firefox = str(self.fake)
         a.tz = None
         a.preflight_log = str(self.tmp / "pre.log")
-        a.network = a.network if hasattr(a, "network") else None
+        a.network = a.network if getattr(a, "network", None) else "arti"
         return a
 
     def test_failure_aborts_with_exit_3_logs_locally_and_launches_nothing(self):
@@ -328,6 +389,43 @@ class Preflight(IsolationBase):
         if os.name == "posix":
             self.assertEqual(stat.S_IMODE(log.stat().st_mode), 0o600)
         self.assertFalse(self.log.exists(), "the fake Firefox was never started by the launcher")
+
+    def test_no_log_file_is_created_in_cwd_and_the_reason_goes_to_stderr(self):
+        cwd = Path(tempfile.mkdtemp())
+        a = self.args("--network", "arti")
+        a.preflight_log = None
+        old = os.getcwd()
+        os.chdir(cwd)
+        try:
+            with contextlib.redirect_stderr(io.StringIO()) as err:
+                code = opsec.run_preflight(a, fast=lambda args: [], live=lambda ff: ["FAIL B3 dead proxy leaked"])
+        finally:
+            os.chdir(old)
+        self.assertEqual(code, 3)
+        self.assertEqual(list(cwd.iterdir()), [], "nothing is written to the working directory")
+        self.assertIn("B3 dead proxy leaked", err.getvalue())
+        self.assertNotIn("foxedge-preflight.log", (HERE / "opsec_launcher.py").read_text().replace("never", ""))
+
+    def test_explicit_preflight_log_writes_exactly_that_path(self):
+        target = self.tmp / "sub-ok.log"
+        a = self.args("--network", "arti")
+        a.preflight_log = str(target)
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            opsec.run_preflight(a, fast=lambda args: ["user.js integrity"], live=lambda ff: [])
+        self.assertIn("user.js integrity", target.read_text())
+        self.assertIn(str(target), err.getvalue())
+
+    def test_preflight_without_an_explicit_network_exits_nonzero_and_tests_nothing(self):
+        a = self.args("--network", "arti")
+        a.network = None
+        called = []
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            code = opsec.run_preflight(a, fast=lambda x: called.append(1) or [], live=lambda f: called.append(2) or [])
+        self.assertEqual((code, called), (2, []))
+        self.assertIn("explicit --network", err.getvalue())
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(opsec.main(["--preflight", "--firefox", str(self.fake)]), 2)
+            self.assertEqual(opsec.main(["--verify", "--proxy-uri", "socks5://127.0.0.1:1", "--firefox", str(self.fake)]), 2)
 
     def test_a_fast_failure_skips_the_live_run_and_is_logged(self):
         called = []

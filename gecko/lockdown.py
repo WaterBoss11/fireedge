@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parent.parent
 FREEZER_MANIFEST = ROOT / "labs" / "tab-freezer" / "manifest.json"
 WALLET_XPI = ROOT / "dist" / "FireEdge-Wallet-Review.xpi"
 WALLET_ID = "fireedge-wallet-labs@fireedge.invalid"        # checked against the XPI's manifest.json by the tests and by `check_ids`
-BLOCK_MESSAGE = "Only the FoxEdge wallet and tab freezer may be installed in this Firefox."
 
 
 def manifest_id(manifest: dict) -> str:
@@ -47,7 +46,7 @@ def check_ids(xpi: Path = WALLET_XPI) -> tuple[str, str]:
 
 def build_policy(block_about_addons: bool = False, xpi: Path = WALLET_XPI) -> dict:
     wallet, freezer = check_ids(xpi)
-    settings = {"*": {"installation_mode": "blocked", "blocked_install_message": BLOCK_MESSAGE},
+    settings = {"*": {"installation_mode": "blocked"},
                 wallet: {"installation_mode": "allowed"},
                 freezer: {"installation_mode": "allowed"}}
     policies: dict = {"ExtensionSettings": settings}
