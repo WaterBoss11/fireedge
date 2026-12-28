@@ -132,10 +132,10 @@ class ChromiumPolicies(unittest.TestCase):
             self.assertNotIn("ExtensionInstallForcelist", chromium.generate(prof(backend=name), self.PROXY, experimental=True)["policy"])
 
     def test_warnings_are_honest_about_mv2_lite_and_experimental(self):
-        for name, needle in (("chrome", "Chrome 138/139"), ("edge", "MC1467356")):
+        for name, needle in (("chrome", "Chrome 138 (2025-07-24)"), ("edge", "MC1467356")):
             out = chromium.generate(prof(backend=name, ubo_enabled=True), self.PROXY, experimental=True)
             text = " ".join(out["warnings"])
-            for must in (needle, "uBlock Origin Lite", "EXPERIMENTAL", "not re-verified"):
+            for must in (needle, "uBlock Origin Lite", "EXPERIMENTAL", "not re-verified", "not been validated inside a running"):
                 self.assertIn(must, text)
             self.assertNotIn("anonymous", text.lower())
             self.assertNotIn("untraceable", text.lower())
