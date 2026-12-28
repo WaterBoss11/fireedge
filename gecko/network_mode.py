@@ -382,6 +382,10 @@ class LocalForwarder:
 def _close(sock):
     if sock is not None:
         try:
+            sock.shutdown(socket.SHUT_RDWR)     # close() alone does not cut a connection another thread is blocked reading: the tunnel would outlive us
+        except OSError:
+            pass
+        try:
             sock.close()
         except OSError:
             pass
