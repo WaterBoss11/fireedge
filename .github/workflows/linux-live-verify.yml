@@ -78,7 +78,8 @@ jobs:
           python3 -B scripts/test_make_release_manifest.py 2>&1 | tee "$LOG_DIR/unittest-manifest.log"
           grep -i "skipped" "$LOG_DIR/unittest-gecko.log" || true
           # The startup splash really drawn by tkinter under Xvfb (CI=true makes the launcher itself skip it; this runs the helper directly).
-          CI= xvfb-run -a python3 -B -m unittest discover -s gecko -p test_splash.py -v 2>&1 | tee "$LOG_DIR/unittest-splash.log" | tail -n 25
+          CI= xvfb-run -a python3 -B -m unittest discover -s gecko -p "test_[sn]*.py" -k RealWindow -k RealPicker -v 2>&1 | tee "$LOG_DIR/unittest-splash.log" | tail -n 25
+          grep -q "test_default_is_arti_and_launch_returns_the_choice.*ok" "$LOG_DIR/unittest-splash.log" || echo "::warning::the real network picker test did not run (tkinter missing?)"
           grep -q "test_child_draws_and_exits_when_its_pipe_closes.*ok" "$LOG_DIR/unittest-splash.log" || echo "::warning::the real splash render test did not run (tkinter missing?)"
       - name: Cache cargo
         if: ${{ inputs.run_arti_smoke }}

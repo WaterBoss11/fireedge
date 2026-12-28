@@ -148,8 +148,18 @@ def merge(*layers: dict) -> dict:
     return out
 
 
+# System VPN mode: direct (type 0), explicitly not "use the system proxy": a corporate PAC/WPAD can never reroute the browser.
+VPN_PREFS = {"network.proxy.type": 0}
+
+
 def build_prefs(kind: str, host: str, port) -> dict:
     """Every OPSEC session has a proxy. There is no proxy-less mode."""
+    if kind == "vpn":                       # System VPN mode: no browser-level proxy at all; the OS routes
+        prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, VPN_PREFS)
+        problems = proxy.audit(prefs, require_proxy=False)
+        if problems:
+            raise ValueError("Refusing to start: " + "; ".join(problems))
+        return prefs
     prefs = merge(daily_layer(), OPSEC_PREFS, OPSEC_OVERRIDES, proxy.proxy_prefs(kind, host, port))
     problems = proxy.audit(prefs)
     if problems:
@@ -303,7 +313,8 @@ PROXY_LOST = 71
 def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Popen, watchdog=None) -> int:
     """Run Firefox to exit. `watchdog()` returning True (the proxy died) stops the browser at once."""
     argv = [firefox, "-no-remote", "-profile", str(profile), *extra_args]
-    child = popen(argv, env={**os.environ, **FIREFOX_ENV}, shell=False)
+    inherited = {k: v for k, v in os.environ.items() if k != "FOXEDGE_PROXY_URI"}      # a proxy login never reaches Firefox
+    child = popen(argv, env={**inherited, **FIREFOX_ENV}, shell=False)
     try:
         try:
             opsec_ui.record_session(profile, child.pid, SESSION_EXTRAS)     # lets --burn / the Burn window find everything
@@ -399,11 +410,12 @@ class Splash:
                 pass
 
 
-def make_splash(no_splash: bool = False, environ=None, platform: str | None = None, tk_available=None, popen=subprocess.Popen):
+def make_splash(no_splash: bool = False, environ=None, platform: str | None = None, tk_available=None, popen=subprocess.Popen,
+                text: str = SPLASH_STAGES[0]):
     """A started Splash, or None when it must be skipped (see splash_skip_reason)."""
     if splash_skip_reason(no_splash, environ, platform, tk_available) is not None:
         return None
-    splash = Splash(popen).start()
+    splash = Splash(popen).start(text)
     return splash if splash.child is not None else None
 
 
@@ -735,6 +747,13 @@ def main(argv=None) -> int:
     cli.add_argument("--burn-window", action="store_true", help="show an always-on-top Burn & Close window while OPSEC runs")
     cli.add_argument("--no-splash", action="store_true", help="never show the startup splash (also: CI=true, FOXEDGE_NO_SPLASH=1)")
     cli.add_argument("--splash-child", action="store_true", help=argparse.SUPPRESS)
+    cli.add_argument("--network", choices=("arti", "proxy", "vpn"),
+                     help="how FoxEdge reaches the internet: arti (Tor, default), proxy (custom proxy via a loopback forwarder), vpn (system VPN)")
+    cli.add_argument("--proxy-uri", metavar="URI", help="socks5://[user:pass@]host:port, http(s)://..., or host:port:user:pass. "
+                     "'-' reads it from stdin; FOXEDGE_PROXY_URI also works. Kept in memory only.")
+    cli.add_argument("--no-vpn-check", action="store_true", help="with --network vpn: do not require an active VPN tunnel interface")
+    cli.add_argument("--test-proxy", action="store_true", help="test --proxy-uri through the forwarder (success and latency), then exit")
+    cli.add_argument("--arti", help="with --network arti: path to an arti binary you installed (default: arti on PATH)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
@@ -758,6 +777,10 @@ def main(argv=None) -> int:
             bad = sum(status == "FAIL" for status, _, _ in rows)
             print(f"\n{len(rows)} rows, {bad} FAIL")
             return 1 if bad else 0
+        legacy = (args.port is not None or args.print_prefs or args.emit_lock_cfg) and not (args.network or args.proxy_uri or args.test_proxy)
+        if not legacy:                                  # no --port: pick the network (flags, picker, or Arti) and start
+            import network_mode
+            return network_mode.run(args)
         if args.port is None:
             cli.error("--port is required: OPSEC Mode never runs without a proxy")
         if args.print_prefs:

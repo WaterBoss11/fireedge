@@ -267,3 +267,19 @@ python3 gecko/monero_rpc.py --url http://127.0.0.1:18083/json_rpc prepare --to <
 - **Unsigned only.** `transfer` always sends `do_not_relay=true`. Carry `txset.hex` to your offline wallet, review the destination and amount there, and sign there. If the wallet answers with signed data instead of an `unsigned_txset`, it is not view-only: the reply is discarded and the call fails. This client cannot prove the wallet is view-only; start it with a view-only wallet.
 - **Fresh subaddresses.** Each `new-address` is checked (valid mainnet subaddress, non-zero index) and a repeat is an error.
 - **[NEEDS LOCAL RUN]:** against a real `monero-wallet-rpc` (the tests use a mock): Digest handshake details, the shape of `unsigned_txset` replies from a real view-only wallet, `get_transfers` fields, and IPv6 `::1` (skipped in CI where there is no IPv6 loopback).
+
+## Network modes (`opsec_launcher.py`)
+
+`python3 gecko/opsec_launcher.py` picks how FoxEdge reaches the internet: a dark picker when run interactively (tkinter and a display),
+otherwise Tor/Arti. Flags skip the picker: `--network arti|proxy|vpn`, `--proxy-uri URI`, `--no-vpn-check`, `--test-proxy`, `--no-splash`.
+`CI=true` and `FOXEDGE_NO_SPLASH=1` also mean "no GUI, Arti". The old `--port ... --kind ...` form is unchanged.
+
+- **arti** (default): the existing Arti flow and exit-71 watchdog.
+- **proxy**: `socks5://`, `http://` or `https://` (also `host:port` and `host:port:user:pass`). FoxEdge runs a forwarder bound to
+  `127.0.0.1:<random port>` that logs in to the upstream proxy; Firefox only ever sees that loopback port (no auth popups, remote DNS,
+  fail-closed). The login lives in memory only. Prefer `--proxy-uri -` (stdin) or `FOXEDGE_PROXY_URI` over a command-line argument,
+  which other local users can see. `--test-proxy` checks the proxy and reports latency. While FoxEdge runs, any local process can use
+  that loopback port (as with Tor's own SOCKS port).
+- **vpn**: no browser proxy; the OS routes. By default FoxEdge refuses to start unless a tunnel interface (`tun`, `wg`, `utun`, or a
+  Windows TAP/WireGuard adapter) is up. That proves an interface exists, not that your traffic uses it, and Firefox is not stopped if
+  the VPN drops: turn on the VPN's kill switch.
