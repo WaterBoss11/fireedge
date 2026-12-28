@@ -1,0 +1,110 @@
+# [NEW DRAFT] Manual real-binary Linux check: Mozilla's .deb Firefox ESR (not Snap) under Xvfb, and optionally a real Arti.
+# Run it from the Actions tab or the GitHub mobile app. Read-only token, no secrets, no OIDC, nothing is published or signed.
+name: Linux live verify (Firefox ESR)
+on:
+  workflow_dispatch:
+    inputs:
+      run_arti_smoke:
+        description: 'Also build Arti with cargo and smoke-test the OPSEC launcher (slow on a cold cache)'
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: linux-live-verify-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  XPI_SHA256: 255b3e9080a4bfac9629bb22ac3322e6620fe68777b234ba2db04d24fcc60e1d
+  LOG_DIR: ${{ github.workspace }}/_fe-live-logs
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Install Xvfb and Firefox ESR from Mozilla's APT repository (.deb, not Snap)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb gnupg ca-certificates curl
+          sudo install -d -m 0755 /etc/apt/keyrings
+          curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$RUNNER_TEMP/mozilla.asc"
+          # Mozilla publishes this fingerprint; refuse any other key.
+          fpr="$(gpg --batch --with-colons --show-keys "$RUNNER_TEMP/mozilla.asc" | awk -F: '/^fpr:/ {print $10; exit}')"
+          [ "$fpr" = "35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3" ] || { echo "Unexpected Mozilla signing key: $fpr" >&2; exit 1; }
+          sudo gpg --batch --dearmor -o /etc/apt/keyrings/packages.mozilla.org.gpg "$RUNNER_TEMP/mozilla.asc"
+          echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.gpg] https://packages.mozilla.org/apt mozilla main" | sudo tee /etc/apt/sources.list.d/mozilla.list >/dev/null
+          printf 'Package: *\nPin: origin packages.mozilla.org\nPin-Priority: 1000\n' | sudo tee /etc/apt/preferences.d/mozilla >/dev/null
+          sudo apt-get update -q
+          sudo apt-get install -y -q firefox-esr
+          dpkg -s firefox-esr | grep -E '^(Package|Version|Status)'
+          apt-cache policy firefox-esr | head -4
+          ! snap list firefox-esr >/dev/null 2>&1 || { echo "Firefox ESR is a Snap; refusing" >&2; exit 1; }
+          firefox-esr --version
+      - name: Confirm the review add-on is the pinned file
+        run: |
+          echo "$XPI_SHA256  dist/FireEdge-Wallet-Review.xpi" | sha256sum -c -
+          python3 scripts/bundle_wallet.py --verify
+      - name: Real Firefox verification (fe_live_verify.py, all phases)
+        run: |
+          set -euo pipefail
+          mkdir -p "$LOG_DIR"
+          python3 -m venv /tmp/fe-venv
+          /tmp/fe-venv/bin/pip install --quiet lz4
+          set -o pipefail
+          xvfb-run -a /tmp/fe-venv/bin/python scripts/fe_live_verify.py --phase all --firefox "$(which firefox-esr)" --repo "$GITHUB_WORKSPACE" --expect-sha256 "$XPI_SHA256" 2>&1 | tee "$LOG_DIR/fe_live_verify.log"
+      - name: Gecko and release-manifest unit tests (the IPv6 ::1 test is reported, not hidden)
+        run: |
+          set -o pipefail
+          python3 -B -m unittest discover -s gecko -v 2>&1 | tee "$LOG_DIR/unittest-gecko.log" | tail -n 40
+          python3 -B scripts/test_make_release_manifest.py 2>&1 | tee "$LOG_DIR/unittest-manifest.log"
+          grep -i "skipped" "$LOG_DIR/unittest-gecko.log" || true
+      - name: Cache cargo
+        if: ${{ inputs.run_arti_smoke }}
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830
+        with:
+          path: |
+            ~/.cargo/bin
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: arti-cargo-${{ runner.os }}-v1
+      - name: Install Arti and print its real CLI flags
+        if: ${{ inputs.run_arti_smoke }}
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q build-essential pkg-config libssl-dev libsqlite3-dev
+          command -v arti >/dev/null || cargo install --locked arti
+          { arti --version; arti help proxy; } 2>&1 | tee "$LOG_DIR/arti-cli.log"
+          # Flags gecko/arti_runner.py relies on: `arti proxy -c <config> -p <port>`
+          for flag in '-c, --config' '-p, --socks-port'; do grep -q -- "$flag" "$LOG_DIR/arti-cli.log" || echo "::warning::arti help proxy has no '$flag' line; check gecko/arti_runner.py"; done
+      - name: OPSEC launcher smoke test with real Arti (bounded)
+        if: ${{ inputs.run_arti_smoke }}
+        run: |
+          set -uo pipefail
+          out="$LOG_DIR/arti-smoke.log"; : > "$out"
+          before="$(ls -d /tmp/foxedge-opsec-* 2>/dev/null | wc -l)"
+          # Run the real runner (it starts arti, then Firefox), then kill arti and expect exit 71 (proxy lost) and a wiped profile.
+          xvfb-run -a python3 gecko/arti_runner.py --firefox "$(which firefox-esr)" --arti "$(which arti)" >>"$out" 2>&1 &
+          runner=$!
+          for _ in $(seq 1 150); do grep -q "arti ready" "$out" && pgrep -x firefox-esr >/dev/null && break; sleep 1; done
+          grep -q "arti ready" "$out" || { echo "FAIL: arti never became ready"; tail -n 30 "$out"; kill "$runner" 2>/dev/null; exit 1; }
+          sleep 5
+          pkill -KILL -x arti || true
+          wait_ok=0; for _ in $(seq 1 60); do kill -0 "$runner" 2>/dev/null || { wait_ok=1; break; }; sleep 1; done
+          [ "$wait_ok" = 1 ] || { echo "FAIL: runner still alive 60 s after arti died"; kill -KILL "$runner"; pkill -KILL -x firefox-esr; exit 1; }
+          wait "$runner"; code=$?
+          after="$(ls -d /tmp/foxedge-opsec-* 2>/dev/null | wc -l)"
+          echo "runner exit code: $code (expected 71); leftover profiles: $((after - before)) (expected 0)" | tee -a "$out"
+          pgrep -x firefox-esr >/dev/null && { echo "FAIL: Firefox still running"; exit 1; }
+          [ "$code" = 71 ] && [ "$after" = "$before" ] && echo "PASS: killing arti stopped Firefox with 71 and wiped the profile"
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: linux-live-verify-logs
+          path: ${{ env.LOG_DIR }}
+          retention-days: 7
+          if-no-files-found: warn
