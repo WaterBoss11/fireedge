@@ -186,7 +186,7 @@ def expected_offsets(zone):
     return {"winter": at("2026-12-28T12:00:00"), "summer": at("2026-07-01T12:00:00")}
 
 
-def probe(args, qa, name, prefs, env_tz):
+def probe(args, qa, name, prefs, env_tz, navigated=False):
     port, profile = fv.free_port(), qa / f"profile-tz-{name}"
     profile.mkdir(exist_ok=True)
     prefs = {**prefs, "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
@@ -195,7 +195,13 @@ def probe(args, qa, name, prefs, env_tz):
     b = fv.Browser(str(args.firefox), profile, port, extra_env=env)
     try:
         b.m.call("Marionette:SetContext", {"value": "content"})
-        return page_probe(b)
+        blank = page_probe(b)
+        if not navigated:
+            return blank
+        # What a user actually sees is a navigated page (the launcher's start page is a real file: document), so the real-flow rows judge that;
+        # the initial about:blank document is reported next to it (it can lag behind the pref on a loaded runner, see the hostile-TZ diagnosis).
+        b.m.call("WebDriver:Navigate", {"url": "data:text/html,<h1>rfp</h1>"})
+        return {**page_probe(b), "initial_about_blank_offset": blank["offset"], "initial_about_blank_zone": blank["zone"]}
     finally:
         b.quit()
 
@@ -296,7 +302,7 @@ def section2(args, qa):
             run(["tzutil", "/s", "Eastern Standard Time"])
             row("INFO", "2.system timezone set for the real-flow UTC test", run(["tzutil", "/g"])[1].strip())
             for name, prefs in (("tor", opsec.build_prefs("tor", "127.0.0.1", 9)), ("custom-no-tz", opsec.build_prefs("socks5", "127.0.0.1", 9))):
-                got = probe(args, qa, "sys-" + name, prefs, None)
+                got = probe(args, qa, "sys-" + name, prefs, None, navigated=True)
                 ok = got["offset"] == 0 and got["jan"] == 0 and got["jul"] == 0
                 row("PASS" if ok else "FAIL", f"2.{name}: TZ stripped, system tz = US Eastern -> page still sees UTC+0 (RFP)", json.dumps(got))
         except Exception as error:  # noqa: BLE001
