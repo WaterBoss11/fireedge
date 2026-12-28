@@ -57,7 +57,22 @@ pub fn identity(pid: u32) -> Identity {
             None => Identity::Gone,
         }
     }
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(all(unix, not(target_os = "linux")))]
+    {
+        // No creation time here (macOS has no /proc), but "no such process" is still a certain answer: a dead session is then swept like on
+        // Linux. Anything else (alive, or not ours to signal) stays Unknown, which the sweep treats as possibly running (fail closed).
+        match i32::try_from(pid)
+            .ok()
+            .and_then(rustix::process::Pid::from_raw)
+        {
+            Some(p) => match rustix::process::test_kill_process(p) {
+                Err(rustix::io::Errno::SRCH) => Identity::Gone,
+                _ => Identity::Unknown,
+            },
+            None => Identity::Unknown,
+        }
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         let _ = pid;
         Identity::Unknown
