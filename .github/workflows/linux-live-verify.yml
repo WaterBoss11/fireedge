@@ -33,7 +33,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends xvfb gnupg ca-certificates curl
+          sudo apt-get install -y -q --no-install-recommends xvfb gnupg ca-certificates curl python3-tk
           sudo install -d -m 0755 /etc/apt/keyrings
           curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$RUNNER_TEMP/mozilla.asc"
           # Mozilla publishes this fingerprint; refuse any other key.
@@ -77,6 +77,9 @@ jobs:
           python3 -B -m unittest discover -s gecko -v 2>&1 | tee "$LOG_DIR/unittest-gecko.log" | tail -n 40
           python3 -B scripts/test_make_release_manifest.py 2>&1 | tee "$LOG_DIR/unittest-manifest.log"
           grep -i "skipped" "$LOG_DIR/unittest-gecko.log" || true
+          # The startup splash really drawn by tkinter under Xvfb (CI=true makes the launcher itself skip it; this runs the helper directly).
+          CI= xvfb-run -a python3 -B -m unittest discover -s gecko -p test_splash.py -v 2>&1 | tee "$LOG_DIR/unittest-splash.log" | tail -n 25
+          grep -q "test_child_draws_and_exits_when_its_pipe_closes.*ok" "$LOG_DIR/unittest-splash.log" || echo "::warning::the real splash render test did not run (tkinter missing?)"
       - name: Cache cargo
         if: ${{ inputs.run_arti_smoke }}
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830

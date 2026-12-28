@@ -51,7 +51,6 @@ OPSEC_PREFS = {
     "browser.cache.offline.enable": False,
     "places.history.enabled": False,
     "browser.formfill.enable": False,
-    "browser.sessionstore.max_tabs_undo": 0,
     "browser.sessionstore.max_windows_undo": 0,
     "browser.sessionstore.resume_from_crash": False,
     "browser.sessionstore.privacy_level": 2,
@@ -99,6 +98,8 @@ OPSEC_OVERRIDES = {
     "browser.safebrowsing.downloads.enabled": False,
     "browser.safebrowsing.downloads.remote.enabled": False,
     "browser.safebrowsing.blockedURIs.enabled": False,
+    # low-RAM tuning keeps 3 closed tabs undoable for the Daily Driver; OPSEC remembers none
+    "browser.sessionstore.max_tabs_undo": 0,
 }
 # The static start page shown in OPSEC Mode: the shared newtab files, copied into the profile with data-mode="opsec".
 NEWTAB = HERE.parent / "newtab"
@@ -323,6 +324,145 @@ def run_firefox(firefox: str, profile: Path, extra_args=(), popen=subprocess.Pop
         _stop(child)
 
 
+# ---------------------------------------------------------------- startup splash (stdlib tkinter, separate helper process)
+SPLASH_BG, SPLASH_FG, SPLASH_MUTED, SPLASH_ACCENT = "#0B0E14", "#E6EAF2", "#7D8799", "#FF8A3D"
+SPLASH_STAGES = ("Starting Arti\u2026", "Locking proxy\u2026", "Launching FoxEdge\u2026")
+SPLASH_MAX_SECONDS = 180          # the helper closes itself even if the launcher dies without closing its pipe
+
+
+def splash_skip_reason(no_splash: bool = False, environ=None, platform: str | None = None, tk_available=None) -> str | None:
+    """Why the splash must not be shown, or None. Never raises: any doubt means no splash, so CI and xvfb-run never hang."""
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    if no_splash:
+        return "--no-splash"
+    if str(environ.get("CI", "")).strip().lower() in ("1", "true", "yes"):
+        return "CI is set"
+    if str(environ.get("FOXEDGE_NO_SPLASH", "")).strip() not in ("", "0"):
+        return "FOXEDGE_NO_SPLASH is set"
+    if platform.startswith("linux") and not (environ.get("DISPLAY") or environ.get("WAYLAND_DISPLAY")):
+        return "no display"
+    if tk_available is None:
+        try:
+            import tkinter  # noqa: F401
+            tk_available = True
+        except Exception:                                # ImportError, or a broken Tcl/Tk install
+            tk_available = False
+    if not tk_available:
+        return "tkinter is not available"
+    return None
+
+
+class Splash:
+    """A frameless dark card in its own process (tkinter must own its main thread). The launcher sends one status line at a time
+    over a pipe; closing the pipe, or `close()`, ends it. Every failure is swallowed: a splash must never block or break a launch."""
+
+    def __init__(self, popen=subprocess.Popen):
+        self.popen, self.child = popen, None
+
+    def start(self, text: str = SPLASH_STAGES[0]) -> "Splash":
+        try:
+            self.child = self.popen([sys.executable, "-B", str(HERE / "opsec_launcher.py"), "--splash-child"], shell=False,
+                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self.status(text)
+        except (OSError, ValueError):
+            self.child = None
+        return self
+
+    def status(self, text: str) -> None:
+        if self.child is None:
+            return
+        try:
+            self.child.stdin.write((text.replace("\n", " ") + "\n").encode("utf-8"))
+            self.child.stdin.flush()
+        except (OSError, ValueError, AttributeError):
+            self.child = None
+
+    def close(self, grace: float = 0.0) -> None:
+        """Ask the card to go away (after `grace` seconds, so it can cover the browser window appearing); never waits for it."""
+        child, self.child = self.child, None
+        if child is None:
+            return
+        try:
+            if grace > 0:
+                child.stdin.write(f"\x00close {grace}\n".encode("ascii"))
+                child.stdin.close()
+            else:
+                child.stdin.close()
+                child.kill()
+        except (OSError, ValueError, AttributeError):
+            pass
+        if grace <= 0:
+            try:
+                child.wait(timeout=2)
+            except (OSError, ValueError, subprocess.SubprocessError):
+                pass
+
+
+def make_splash(no_splash: bool = False, environ=None, platform: str | None = None, tk_available=None, popen=subprocess.Popen):
+    """A started Splash, or None when it must be skipped (see splash_skip_reason)."""
+    if splash_skip_reason(no_splash, environ, platform, tk_available) is not None:
+        return None
+    splash = Splash(popen).start()
+    return splash if splash.child is not None else None
+
+
+def splash_child() -> int:
+    """The helper process: draw the card, read status lines from stdin, exit on EOF, on a close request, or after SPLASH_MAX_SECONDS."""
+    import queue
+    import threading
+    import tkinter
+    lines: "queue.Queue[str | None]" = queue.Queue()
+
+    def reader():
+        for raw in sys.stdin.buffer:
+            lines.put(raw.decode("utf-8", "replace").rstrip("\n"))
+        lines.put(None)
+    threading.Thread(target=reader, daemon=True).start()
+    root = tkinter.Tk()
+    root.withdraw()
+    root.overrideredirect(True)
+    root.configure(bg=SPLASH_BG)
+    width, height = 440, 230
+    root.geometry(f"{width}x{height}+{(root.winfo_screenwidth() - width) // 2}+{(root.winfo_screenheight() - height) // 2}")
+    try:
+        root.attributes("-topmost", True)
+    except tkinter.TclError:
+        pass
+    tkinter.Label(root, text="FoxEdge", bg=SPLASH_BG, fg=SPLASH_FG, font=("Helvetica", 38, "bold")).pack(pady=(46, 4))
+    tkinter.Label(root, text="Private by default", bg=SPLASH_BG, fg=SPLASH_MUTED, font=("Helvetica", 11)).pack()
+    label = tkinter.Label(root, text=SPLASH_STAGES[0], bg=SPLASH_BG, fg=SPLASH_MUTED, font=("Helvetica", 11))
+    label.pack(pady=(26, 8))
+    bar = tkinter.Canvas(root, width=260, height=3, bg="#1B2130", highlightthickness=0)
+    bar.pack()
+    chunk = bar.create_rectangle(0, 0, 70, 3, fill=SPLASH_ACCENT, width=0)
+    state = {"x": -70, "deadline": time.monotonic() + SPLASH_MAX_SECONDS, "close_at": None}
+
+    def tick():
+        now = time.monotonic()
+        try:
+            while True:
+                line = lines.get_nowait()
+                if line is None:
+                    state["close_at"] = now
+                elif line.startswith("\x00close "):
+                    state["close_at"] = now + min(10.0, max(0.0, float(line.split()[1])))
+                else:
+                    label.config(text=line)
+        except queue.Empty:
+            pass
+        if (state["close_at"] is not None and now >= state["close_at"]) or now >= state["deadline"]:
+            root.destroy()
+            return
+        state["x"] = state["x"] + 6 if state["x"] < 260 else -70
+        bar.coords(chunk, state["x"], 0, state["x"] + 70, 3)
+        root.after(25, tick)
+    root.deiconify()
+    root.after(25, tick)
+    root.mainloop()
+    return 0
+
+
 REGISTRY_POLICY_KEYS = (("HKLM", r"SOFTWARE\Policies\Mozilla\Firefox"), ("HKCU", r"SOFTWARE\Policies\Mozilla\Firefox"))
 
 
@@ -508,9 +648,19 @@ def zero_leak_audit(kind: str, host: str, port, firefox: str | None = None, user
 
 
 def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subprocess.Popen, watchdog=None,
-           burn_window: bool = False, ui_popen=subprocess.Popen) -> int:
+           burn_window: bool = False, ui_popen=subprocess.Popen, splash=None) -> int:
     """Build, run, and ALWAYS wipe. Returns Firefox's exit code, or 70 if the wipe failed.
     burn_window=True also shows the always-on-top Burn & Close window (a separate process, stopped before the wipe)."""
+    try:
+        return _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash)
+    finally:
+        if splash is not None:
+            splash.close()                              # a no-op once it was handed over (browser started); instant on any abort
+
+
+def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window, ui_popen, splash) -> int:
+    if splash is not None:
+        splash.status(SPLASH_STAGES[1])
     prefs = build_prefs(kind, host, port)               # nothing exists on disk yet if this raises
     injected = policy_findings(firefox)
     if injected:
@@ -531,6 +681,14 @@ def launch(firefox: str, kind: str, host: str, port, extra_args=(), popen=subpro
         if burn_window:
             ui = ui_popen([sys.executable, str(HERE / "opsec_ui.py"), "--burn-window", str(profile)], shell=False,
                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if splash is not None:
+            splash.status(SPLASH_STAGES[2])
+            started = popen
+
+            def popen(*a, **k):                         # hand the card over once the browser process exists
+                child = started(*a, **k)
+                splash.close(grace=2.5)
+                return child
         code = run_firefox(firefox, profile, extra_args, popen, watchdog)
         loaded = scan_profile_extensions(profile)
         if loaded:
@@ -575,9 +733,13 @@ def main(argv=None) -> int:
                      help="check privacy.json + OPSEC + proxy prefs hold together, and the install injects no extensions")
     cli.add_argument("--user-js", type=Path, help="with --zero-leak-audit: also audit this user.js against the combined prefs")
     cli.add_argument("--burn-window", action="store_true", help="show an always-on-top Burn & Close window while OPSEC runs")
+    cli.add_argument("--no-splash", action="store_true", help="never show the startup splash (also: CI=true, FOXEDGE_NO_SPLASH=1)")
+    cli.add_argument("--splash-child", action="store_true", help=argparse.SUPPRESS)
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
+    if args.splash_child:
+        return splash_child()
     try:
         if args.burn:
             return opsec_ui.main(["--burn"])
@@ -611,7 +773,8 @@ def main(argv=None) -> int:
         if not firefox or not os.access(firefox, os.X_OK):
             print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
             return 2
-        return launch(firefox, args.kind, args.host, args.port, burn_window=args.burn_window)
+        return launch(firefox, args.kind, args.host, args.port, burn_window=args.burn_window,
+                      splash=make_splash(args.no_splash))
     except (ValueError, OSError) as error:
         print(f"Refusing to start: {error}", file=sys.stderr)
         return 2

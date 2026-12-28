@@ -57,5 +57,12 @@
   "privacy.globalprivacycontrol.pbmode.enabled": true,
   "beacon.enabled": false,
   "browser.send_pings": false,
-  "network.predictor.enable-prefetch": false
+  "network.predictor.enable-prefetch": false,
+  "browser.preferences.defaultPerformanceSettings.enabled": false,
+  "dom.ipc.processCount.webIsolated": 1,
+  "dom.ipc.processCount": 2,
+  "browser.sessionhistory.max_total_viewers": 0,
+  "browser.cache.memory.capacity": 32768,
+  "browser.sessionstore.max_tabs_undo": 3,
+  "browser.tabs.unloadOnLowMemory": true
 }

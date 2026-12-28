@@ -118,7 +118,8 @@ class Prefs(unittest.TestCase):
 
     def test_overrides_are_exactly_the_intended_differences(self):
         daily = opsec.load_privacy()
-        self.assertEqual(set(opsec.OPSEC_OVERRIDES), {"browser.safebrowsing." + n for n in self.SAFE_BROWSING})
+        self.assertEqual(set(opsec.OPSEC_OVERRIDES), {"browser.safebrowsing." + n for n in self.SAFE_BROWSING}
+                         | {"browser.sessionstore.max_tabs_undo"})
         differing = {k for k in set(daily) & set(self.PREFS) if (daily[k], type(daily[k])) != (self.PREFS[k], type(self.PREFS[k]))}
         self.assertEqual(differing, set(opsec.OPSEC_OVERRIDES), "OPSEC may differ from privacy.json only where declared")
         self.assertEqual(opsec.daily_layer().keys() & opsec.OPSEC_OVERRIDES.keys(), set())

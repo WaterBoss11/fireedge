@@ -108,7 +108,7 @@ class SafeBrowsingSplit(unittest.TestCase):
         final = opsec.build_prefs("tor", "127.0.0.1", 9050)
         for key in self.KEYS:
             self.assertIs(final[key], False, key)
-        self.assertEqual(set(opsec.OPSEC_OVERRIDES), set(self.KEYS))
+        self.assertEqual(set(opsec.OPSEC_OVERRIDES), set(self.KEYS) | {"browser.sessionstore.max_tabs_undo"})
         rows = opsec.zero_leak_audit("tor", "127.0.0.1", 9050, system_paths=())
         self.assertEqual([r for r in rows if r[0] == "FAIL"], [])
 

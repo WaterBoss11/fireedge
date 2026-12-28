@@ -23,4 +23,5 @@ if __name__ == '__main__':
     run('node', 'gecko/test-payment.mjs')
     run('node', 'gecko/test-ledger.mjs')
     run('node', '--test', 'tests/newtab.test.cjs')
+    run('node', '--test', 'tests/tab-freezer.test.cjs')
     run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'gecko', '-v')

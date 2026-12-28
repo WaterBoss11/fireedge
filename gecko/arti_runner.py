@@ -186,8 +186,17 @@ class Arti:
 
 def run(firefox: str, arti: str | None = None, port: int | None = None, timeout: float = 120.0,
         popen=subprocess.Popen, launch=opsec.launch, grace: float = 10.0, addresses=non_loopback_addresses,
-        burn_window: bool = False) -> int:
-    """Start arti, wait for it, run the OPSEC browser on it, tear everything down. Never goes direct."""
+        burn_window: bool = False, splash=None) -> int:
+    """Start arti, wait for it, run the OPSEC browser on it, tear everything down. Never goes direct.
+    `splash` (opsec.Splash or None) shows the boot stages; it is closed on every exit path."""
+    try:
+        return _run(firefox, arti, port, timeout, popen, launch, grace, addresses, burn_window, splash)
+    finally:
+        if splash is not None:
+            splash.close()
+
+
+def _run(firefox, arti, port, timeout, popen, launch, grace, addresses, burn_window, splash) -> int:
     binary = find_arti(arti)
     old = {}
 
@@ -202,6 +211,8 @@ def run(firefox: str, arti: str | None = None, port: int | None = None, timeout:
             print(f"arti ready on 127.0.0.1:{proxy_process.port}", file=sys.stderr)
             opsec.SESSION_EXTRAS.update(arti=getattr(proxy_process.child, "pid", None), arti_dir=str(proxy_process.folder))
             extra = {"burn_window": True} if burn_window else {}
+            if splash is not None:
+                extra["splash"] = splash
             code = launch(firefox, "tor", "127.0.0.1", proxy_process.port, watchdog=proxy_process.has_exited, **extra)
             if proxy_process.has_exited() and code == 0:
                 code = ARTI_LOST
@@ -221,13 +232,15 @@ def main(argv=None) -> int:
     cli.add_argument("--socks-port", help="loopback SOCKS5 port for arti (default: a free ephemeral port)")
     cli.add_argument("--ready-timeout", type=float, default=120.0)
     cli.add_argument("--burn-window", action="store_true", help="show an always-on-top Burn & Close window")
+    cli.add_argument("--no-splash", action="store_true", help="never show the startup splash (also: CI=true, FOXEDGE_NO_SPLASH=1)")
     args = cli.parse_args(argv)
     firefox = args.firefox or shutil.which("firefox")
     if not firefox or not os.access(firefox, os.X_OK):
         print("Firefox binary not found or not executable; pass --firefox PATH.", file=sys.stderr)
         return 2
     try:
-        return run(firefox, args.arti, args.socks_port, args.ready_timeout, burn_window=args.burn_window)
+        return run(firefox, args.arti, args.socks_port, args.ready_timeout, burn_window=args.burn_window,
+                   splash=opsec.make_splash(args.no_splash))
     except ArtiError as error:
         print(f"Not starting the browser: {error}", file=sys.stderr)
         return 2
