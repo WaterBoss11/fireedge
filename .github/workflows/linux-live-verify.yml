@@ -37,7 +37,7 @@ jobs:
           sudo install -d -m 0755 /etc/apt/keyrings
           curl -fsSL https://packages.mozilla.org/apt/repo-signing-key.gpg -o "$RUNNER_TEMP/mozilla.asc"
           # Mozilla publishes this fingerprint; refuse any other key.
-          fpr="$(gpg --batch --with-colons --show-keys "$RUNNER_TEMP/mozilla.asc" | awk -F: '/^fpr:/ {print $10; exit}')"
+          fpr="$(gpg --batch --with-colons --show-keys "$RUNNER_TEMP/mozilla.asc" | awk -F: '!seen && /^fpr:/ {print $10; seen=1}')"
           [ "$fpr" = "35BAA0B33E9EB396F59CA838C0BA5CE6DC6315A3" ] || { echo "Unexpected Mozilla signing key: $fpr" >&2; exit 1; }
           sudo gpg --batch --dearmor -o /etc/apt/keyrings/packages.mozilla.org.gpg "$RUNNER_TEMP/mozilla.asc"
           echo "deb [signed-by=/etc/apt/keyrings/packages.mozilla.org.gpg] https://packages.mozilla.org/apt mozilla main" | sudo tee /etc/apt/sources.list.d/mozilla.list >/dev/null
@@ -45,7 +45,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q firefox-esr
           dpkg -s firefox-esr | grep -E '^(Package|Version|Status)'
-          apt-cache policy firefox-esr | head -4
+          apt-cache policy firefox-esr
           ! snap list firefox-esr >/dev/null 2>&1 || { echo "Firefox ESR is a Snap; refusing" >&2; exit 1; }
           firefox-esr --version
       - name: Confirm the review add-on is the pinned file
