@@ -1,0 +1,62 @@
+# [NEW DRAFT] Manual, read-only Windows live QA on a real Firefox ESR (dedicated install dir) with loopback/local fixtures only.
+# Reports PASS / FAIL / WARN / SKIP with raw evidence; patches nothing. No secrets, no third-party leak sites, nothing published or signed.
+name: Windows live verify (Firefox ESR)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: windows-live-verify-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  live:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      QA: ${{ runner.temp }}\foxedge-win-qa
+      ESR_DIR: ${{ runner.temp }}\foxedge-esr
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Environment
+        run: |
+          $PSVersionTable.PSVersion.ToString(); (Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber | Format-List | Out-String)
+          python --version; python -m pip install --quiet lz4 tzdata
+          Get-Command arti, tshark, mullvad -ErrorAction SilentlyContinue | Format-Table Name, Source
+          Get-Service npcap -ErrorAction SilentlyContinue
+      - name: Install Firefox ESR (dedicated scratch directory, silent)
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force $env:QA | Out-Null
+          $setup = Join-Path $env:QA 'Firefox-ESR-Setup.exe'
+          Invoke-WebRequest -Uri 'https://download.mozilla.org/?product=firefox-esr-latest-ssl&os=win64&lang=en-US' -OutFile $setup
+          (Get-AuthenticodeSignature $setup | Select-Object Status, @{n='Signer';e={$_.SignerCertificate.Subject}} | Format-List | Out-String)
+          Start-Process -FilePath $setup -ArgumentList '/S', "/InstallDirectoryPath=$env:ESR_DIR", '/DesktopShortcut=false', '/StartMenuShortcut=false', '/TaskbarShortcut=false', '/MaintenanceService=false' -Wait
+          Test-Path "$env:ESR_DIR\firefox.exe"
+          "Firefox ESR version: $((Get-Item "$env:ESR_DIR\firefox.exe").VersionInfo.ProductVersion)"
+          if (-not (Test-Path "$env:ESR_DIR\firefox.exe")) { throw 'Firefox ESR did not install' }
+      - name: Frozen artifacts
+        run: |
+          git rev-parse --short HEAD
+          git status --short
+      - name: Windows live QA (read-only; arti is not compiled here, so live Arti is reported SKIP)
+        run: |
+          New-Item -ItemType Directory -Force "$env:QA\logs" | Out-Null
+          python -B scripts/windows_live_qa.py --firefox "$env:ESR_DIR\firefox.exe" --qa "$env:QA" 2>&1 | Tee-Object -FilePath "$env:QA\logs\windows-live-qa.log"
+          $code = $LASTEXITCODE
+          "```" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:QA\logs\windows-live-qa.log" | Select-String -Pattern '^(PASS|FAIL|WARN|SKIP|INFO) ' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          "```" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit $code
+      - name: Upload the logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: windows-live-verify-logs
+          path: ${{ runner.temp }}\foxedge-win-qa\logs
+          retention-days: 7
+          if-no-files-found: warn

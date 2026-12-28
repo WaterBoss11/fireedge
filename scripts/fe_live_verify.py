@@ -751,6 +751,16 @@ def phase_d(args, root, repo):
         first = b.m.call("WebDriver:GetWindowHandles")
         original = f"http://127.0.0.1:{pages.port}/a"
         b.m.call("WebDriver:Navigate", {"url": f"http://127.0.0.1:{pages.port}/seed"})        # plants the SameSite=Strict cookie
+        # positive control: a SAME-ORIGIN navigation to /a must carry the cookie, so its later absence on the cross-site wake is meaningful
+        b.m.script("window.wrappedJSObject.location.href='/a?control'")
+        control = []
+        for _ in range(40):
+            control = [h for h in pages.hits if h[0] == "/a?control"]
+            if control:
+                break
+            time.sleep(0.25)
+        check(bool(control) and "fe_strict=1" in control[-1][2] and control[-1][1] == "same-origin",
+              "D6a positive control: the same-origin request to /a DID send fe_strict=1 (SameSite=Strict cookie is stored and works)", json.dumps(control))
         b.m.call("WebDriver:Navigate", {"url": f"http://localhost:{pages.port}/x"})          # cross-site page that script-navigates to /a
         for _ in range(40):
             if original in tab_urls(b):
@@ -795,7 +805,7 @@ def phase_d(args, root, repo):
             wake_requests = len(site)
             leaked = [h for h in site if "fe_strict" in h[2] or h[1] == "same-origin"]
             check(wake_requests >= 1 and not leaked,
-                  f"D6 wake_request_count={wake_requests} (>=1 required; no-store + unload page): the SameSite=Strict cookie is NOT sent and the "
+                  f"D6b wake_request_count={wake_requests} (>=1 required; no-store + unload page): the SameSite=Strict cookie is NOT sent and the "
                   "navigation is not same-origin", json.dumps(site))
     except (MarionetteError, OSError, KeyError, TypeError, ValueError) as error:
         record("FAIL", "D tab freezer phase", f"{type(error).__name__}: {str(error)[:160]}")
