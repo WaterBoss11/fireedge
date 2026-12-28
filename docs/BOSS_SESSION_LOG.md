@@ -70,3 +70,18 @@ Phase 1 starts from this commit with a clean tree.
 - `userSettings: [["autoUpdate", "false"]]` live test: with it, first-start requests to uBO's list/PSL hosts dropped from 8 to **0** (2/2 local runs); ad fixture still blocked; no-uBO control unchanged; Services.policies ACTIVE.
   Adopted: the guard accepts exactly that string pair (the boolean form is refused), `lockdown.render(with_ubo=True)` emits it, `ubo_live_check.py` now FAILS if any list host is contacted. Stale-list trade-off documented.
 - `docs/UBO_UPDATE_POLICY.md`: GHSA facts recorded as supplied by the owner (not independently reachable from this session); `check-ubo-version.yml` note says scheduling starts only once it is on the default branch.
+
+## Phase 2: profiles engine and backend abstraction
+
+- Files: `profiles/{schema,store,proc,wipe,cli,__init__}.py`, `backends/{capabilities,plan,chromium,__init__}.py`, `gecko/test_profiles.py` (28), `gecko/test_backends.py` (20).
+- Metadata lives in the OS app-data dir (`%LOCALAPPDATA%\FoxEdge`, `~/Library/Application Support/FoxEdge`, `$XDG_DATA_HOME/foxedge`; `FOXEDGE_DATA_DIR` overrides); a store rooted inside the repository is refused.
+- Schema: unknown keys refused (cookies/passwords/keys cannot be stored), ids `[a-z0-9-]{1,40}` and names reject traversal, separators, `..`, control characters and Windows device names;
+  `proxy_ref` is only `env:NAME` or `keychain:LABEL`; cross-field rules (Tor => no tz/uBO; wallet => firefox-esr, uBO off).
+- Store: temp + fsync + rename (+ directory fsync), 0600; pid + start-time locks (a recycled pid is not "live"; unknown start time counts as live); ephemeral sessions are per-launch dirs wiped on release;
+  `sweep` removes only dead, >60 s old, recognised session dirs and never a persistent_opt_in profile; `delete` needs `confirm=True` and a stopped profile; every delete goes through a link-safe wipe (symlink/junction canary tests).
+- Presets: Disposable Browsing, Tor Ephemeral, Wallet Vault. `tz` is left null in Disposable Browsing on purpose (a default zone would be a guess; set it to your proxy's exit zone). The Wallet Vault preset carries TESTNET ONLY / BROADCAST DISABLED badges.
+- Backends: production `firefox-esr` and `tor-arti` (launch plans built as `opsec_launcher` arguments; the proxy login stays in the environment, never argv); `chrome`/`edge` are policy-JSON generators only,
+  gated behind `--experimental-backends` (`profiles/cli.py policy`), with uBO Lite ids `ddkjiahejlhfcafbddmgiahcphecmpfh` / `cimighlppcgcoapaliogpjjdehbnofhn` and MV2 notes marked "supplied, not re-verified".
+  Chrome/Edge policy names were not validated against a running browser; the output says so.
+- Not done: the Python profile engine is not yet wired into `opsec_launcher.py` (`--profile ID`); the launcher still takes flags. Windows `proc.probe` (GetProcessTimes) and the Windows junction path of `wipe` are untested on Windows (CI only runs the POSIX paths).
+- Gates: `python3 -B -m unittest discover -s gecko` -> 472 tests OK (7 skipped).
