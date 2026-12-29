@@ -93,8 +93,9 @@ def main():
             return 1
         title = load_local_page(m, scratch) if m else None
         row(title == "foxedge-job-ok", "A: Firefox ESR under the Job Object loads a local page in a content process", repr(title))
-        prefs = m.script("return Services.prefs.getBoolPref('privacy.resistFingerprinting') + ',' + Services.prefs.getIntPref('network.proxy.type');") if m else None
-        row(prefs is not None, "A: chrome-context script works", repr(prefs))
+        m.call("Marionette:SetContext", {"value": "chrome"})
+        prefs = m.script("return Services.prefs.getBoolPref('privacy.resistFingerprinting') + ',' + Services.prefs.getIntPref('network.proxy.type');")
+        row(prefs == "true,1", "A: the launcher's prefs are live in the running browser (RFP on, manual proxy)", repr(prefs))
         try:
             m.call("Marionette:Quit", {"flags": ["eForceQuit"]})
         except (fv.MarionetteError, OSError, ValueError):
