@@ -831,8 +831,11 @@ def section9(args, qa):
     prefs = {**opsec.build_prefs("socks5", "127.0.0.1", fwd.port), "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
     (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()))
     b = None
+    step = "start Firefox"
     try:
         b = fv.Browser(str(args.firefox), profile, port)
+        b.m.call("WebDriver:SetTimeouts", {"pageLoad": 30000, "script": 30000})      # a hang fails in 30 s with a named step, not as a bare 120 s socket timeout
+        step = "navigate to the page through the upstream proxy"
         row("PASS" if prefs.get("network.proxy.allow_bypass") is False else "FAIL", "9.0 allow_bypass=false in the generated prefs", prefs.get("network.proxy.allow_bypass"))
         b.m.call("WebDriver:Navigate", {"url": f"http://127.0.0.1:{page.server_address[1]}/before"})
         row("PASS" if "/before" in hits and up.requests else "FAIL", "9.1 a page loads through the upstream proxy", f"page hits={hits} upstream saw={up.requests[:3]}")
@@ -841,16 +844,18 @@ def section9(args, qa):
         errors = {}
         for label, url in (("fresh IP", "http://203.0.113.7:81/x"), ("fresh name", "http://fresh-host-never-seen.invalid/x"),
                            ("loopback canary", f"http://127.0.0.1:{canary.server_address[1]}/direct")):
+            step = f"navigate to {label}"
             try:
                 b.m.call("WebDriver:Navigate", {"url": url})
                 errors[label] = "NO ERROR (page loaded)"
             except fv.MarionetteError as error:
-                errors[label] = fv.neterror(str(error)) or str(error)[:120]
-        row("PASS" if all(v != "NO ERROR (page loaded)" for v in errors.values()) and not canary_hits else "FAIL",
+                # A page-load TIMEOUT is not evidence of a proxy refusal: keep it distinguishable so it can never count as "failed closed".
+                errors[label] = fv.neterror(str(error)) or ("NO PROXY ERROR (inconclusive): " + str(error)[:100])
+        row("PASS" if all(not v.startswith("NO ") for v in errors.values()) and not canary_hits else "FAIL",
             "9.2 after the upstream dies, fresh DNS/TCP requests fail closed with a proxy error and never reach a direct target",
             f"errors={errors} direct canary hits={canary_hits} forwarder alive={fwd_alive_before}")
     except Exception as error:  # noqa: BLE001
-        row("FAIL", "9 fail-closed drop test", repr(error)[:400])
+        row("FAIL", f"9 fail-closed drop test (step: {step})", repr(error)[:400])
     finally:
         if b:
             b.quit()
