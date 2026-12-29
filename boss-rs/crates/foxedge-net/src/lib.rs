@@ -1,9 +1,11 @@
 //! Network safety: which process owns a loopback listener, exclusive loopback binds, and the Arti config generator.
-//! `unsafe` exists only in `windows.rs` (iphlpapi/ToolHelp32/process-times FFI), each block with a `// SAFETY:` comment.
+//! `unsafe` exists only in `windows.rs` (iphlpapi/ToolHelp32/process-times/registry FFI) and `job.rs` (Job Object FFI), each block with a `// SAFETY:` comment.
 #![cfg_attr(not(windows), forbid(unsafe_code))]
 
 pub mod arti;
 pub mod bind;
+pub mod gpo;
+pub mod job;
 #[cfg(target_os = "linux")]
 pub mod linux;
 pub mod ownership;

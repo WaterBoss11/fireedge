@@ -11,6 +11,10 @@ use windows_sys::Win32::Networking::WinSock::{AF_INET, AF_INET6};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
+use windows_sys::Win32::System::Registry::{
+    HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_WOW64_64KEY, RegCloseKey,
+    RegOpenKeyExW,
+};
 use windows_sys::Win32::System::Threading::{
     GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
 };
@@ -105,4 +109,24 @@ pub fn identity_of(pid: u32) -> Option<ProcId> {
 
 pub fn listener_owned_by(root: ProcId, port: u16) -> Ownership {
     ownership::decide(root, listener_pids(port).as_deref(), &process_table())
+}
+
+/// Does `hive` (HKLM or HKCU) hold the key `path`? Only "not found" counts as absent; access denied means it exists. Never reads values, never writes.
+pub fn registry_key_exists(hive: &str, path: &str) -> bool {
+    let root = if hive == "HKLM" {
+        HKEY_LOCAL_MACHINE
+    } else {
+        HKEY_CURRENT_USER
+    };
+    let wide: Vec<u16> = path.encode_utf16().chain(std::iter::once(0)).collect();
+    let mut key: HKEY = std::ptr::null_mut();
+    // SAFETY: `wide` is a NUL-terminated UTF-16 string that outlives the call, `key` is a valid out pointer, and the predefined root handle is always valid.
+    let status =
+        unsafe { RegOpenKeyExW(root, wide.as_ptr(), 0, KEY_READ | KEY_WOW64_64KEY, &mut key) };
+    if status == 0 {
+        // SAFETY: `key` was just opened successfully and is closed exactly once.
+        unsafe { RegCloseKey(key) };
+        return true;
+    }
+    status != 2 // ERROR_FILE_NOT_FOUND is the only "absent"; ERROR_ACCESS_DENIED (5) and anything else is treated as present
 }

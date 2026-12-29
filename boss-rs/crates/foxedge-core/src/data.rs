@@ -48,3 +48,10 @@ pub fn ubo_lite(backend: &str) -> Option<&'static str> {
 pub fn update_url(backend: &str) -> Option<&'static str> {
     doc()["update_url"][backend].as_str()
 }
+
+/// The user.js the Python launcher writes for `variant` ("tor", "socks5", "socks5-tz", "vpn", optionally "+ubo"), with `port` as the SOCKS port.
+pub fn user_js(variant: &str, port: u16) -> Option<String> {
+    let template = doc()["user_js"][variant].as_str()?;
+    let sentinel = doc()["sentinel_port"].as_u64()?;
+    Some(template.replace(&format!(", {sentinel});"), &format!(", {port});")))
+}

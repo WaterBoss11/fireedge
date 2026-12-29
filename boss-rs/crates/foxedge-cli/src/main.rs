@@ -11,7 +11,9 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
+mod launch;
 mod store;
+mod wipe_all;
 
 #[derive(Parser)]
 #[command(
@@ -134,6 +136,35 @@ enum Cmd {
         #[arg(long)]
         created: Option<u64>,
     },
+    /// Launch Firefox ESR natively (Tor/Arti, or a loopback socks5 proxy) inside a kill-on-close Job Object. See `launch` module docs for scope.
+    Launch {
+        #[arg(long)]
+        arti: Option<PathBuf>,
+        #[arg(long)]
+        proxy_uri: Option<String>,
+        /// How long to wait for Arti's SOCKS listener.
+        #[arg(long, default_value_t = 180)]
+        ready_timeout: u64,
+        /// Extra arguments for Firefox (after --).
+        #[arg(last = true)]
+        firefox_args: Vec<String>,
+    },
+    /// Wipe All FoxEdge Data: stop sessions, delete persistent profiles, metadata and scratch. Exit 2 without --confirm-wipe, 70 on a partial wipe.
+    WipeAll {
+        #[arg(long)]
+        confirm_wipe: bool,
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
+        #[arg(long, hide = true)]
+        temp_dir: Option<PathBuf>,
+    },
+    /// Burn Session: stop every running FoxEdge session (creation-time verified) and wipe their ephemeral profiles. Persistent profiles survive.
+    Burn {
+        #[arg(long, hide = true)]
+        temp_dir: Option<PathBuf>,
+    },
+    /// Windows Group Policy check (read-only): warns when HKLM/HKCU Mozilla Firefox policy keys exist. Exit 0 clean, 1 warning.
+    CheckGpo,
     /// Profile store CRUD (same layout as profiles/store.py).
     #[command(subcommand)]
     Profile(store::ProfileCmd),
@@ -316,6 +347,68 @@ fn run_cmd(cmd: &Cmd, cli: &Cli) -> ExitCode {
                 }
                 Err(e) => fail(e, 1),
             }
+        }
+        Cmd::Launch {
+            arti,
+            proxy_uri,
+            ready_timeout,
+            firefox_args,
+        } => {
+            let Some(firefox) = cli.firefox.clone() else {
+                return fail("launch needs --firefox PATH", 2);
+            };
+            ExitCode::from(launch::run(&launch::Opts {
+                network: cli.network.clone().unwrap_or_else(|| "arti".into()),
+                firefox,
+                arti: arti.clone(),
+                proxy_uri: proxy_uri.clone(),
+                tz: cli.tz.clone(),
+                with_ubo: cli.with_ubo,
+                profile_dir: cli.profile_dir.clone().map(PathBuf::from),
+                persist: cli.persist,
+                json_events: cli.json_events,
+                ready_timeout: std::time::Duration::from_secs(*ready_timeout),
+                extra_args: firefox_args.clone(),
+            }))
+        }
+        Cmd::WipeAll {
+            confirm_wipe,
+            data_dir,
+            temp_dir,
+        } => {
+            let data = data_dir
+                .clone()
+                .unwrap_or_else(|| store::Store::new(cli.data_dir.clone()).root());
+            let base = temp_dir.clone().unwrap_or_else(std::env::temp_dir);
+            match wipe_all::wipe_all(&data, &base, *confirm_wipe) {
+                Err(e) => fail(format!("Refused: {e}"), wipe_all::EXIT_REFUSED),
+                Ok(report) => {
+                    print_json(&report);
+                    if report["ok"] == json!(true) {
+                        ExitCode::SUCCESS
+                    } else {
+                        ExitCode::from(wipe_all::EXIT_PARTIAL)
+                    }
+                }
+            }
+        }
+        Cmd::Burn { temp_dir } => {
+            let base = temp_dir.clone().unwrap_or_else(std::env::temp_dir);
+            let stopped = wipe_all::burn(&base);
+            let report =
+                foxedge_sweep::sweep(&base, &foxedge_net::identity, std::time::SystemTime::now());
+            print_json(
+                &json!({"processes_stopped": stopped, "removed": report.removed.iter().map(|p| p.display().to_string()).collect::<Vec<_>>()}),
+            );
+            ExitCode::SUCCESS
+        }
+        Cmd::CheckGpo => {
+            let found = foxedge_net::gpo::check();
+            for w in &found {
+                eprintln!("WARNING: {w}");
+            }
+            print_json(&json!({"warnings": found}));
+            ExitCode::from(u8::from(!found.is_empty()))
         }
         Cmd::ProfileValidate { file } => {
             match read_json(file).and_then(|d| profile::validate(&d)) {

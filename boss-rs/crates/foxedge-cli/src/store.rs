@@ -44,17 +44,31 @@ fn id_ok(id: &str) -> bool {
 
 impl Store {
     pub fn new(root: Option<PathBuf>) -> Self {
+        // Same rules as profiles/store.py app_data_dir (found by review: this used APPDATA while Python uses LOCALAPPDATA).
         let root = root.unwrap_or_else(|| {
-            let home = |k: &str| std::env::var_os(k).map(PathBuf::from);
-            if cfg!(windows) {
-                home("APPDATA").unwrap_or_default().join("FoxEdge")
+            let var = |k: &str| {
+                std::env::var_os(k)
+                    .filter(|v| !v.is_empty())
+                    .map(PathBuf::from)
+            };
+            let home =
+                || var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
+            if let Some(dir) = var("FOXEDGE_DATA_DIR") {
+                dir
+            } else if cfg!(windows) {
+                var("LOCALAPPDATA")
+                    .unwrap_or_else(|| home().join("AppData").join("Local"))
+                    .join("FoxEdge")
             } else {
-                home("XDG_DATA_HOME")
-                    .unwrap_or_else(|| home("HOME").unwrap_or_default().join(".local/share"))
+                var("XDG_DATA_HOME")
+                    .unwrap_or_else(|| home().join(".local/share"))
                     .join("foxedge")
             }
         });
         Store { root }
+    }
+    pub fn root(&self) -> PathBuf {
+        self.root.clone()
     }
     fn dir(&self, id: &str) -> Result<PathBuf, String> {
         if id_ok(id) {

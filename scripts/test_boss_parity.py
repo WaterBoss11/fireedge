@@ -443,6 +443,97 @@ class Parity(unittest.TestCase):
                 self.assertEqual(code, 3, impl)
                 self.assertEqual(victim.read_text(), "precious", f"{impl}: wrote through the symlink")
 
+    # ---------------------------------------------------------------- two-tier wipe, GPO, native launch refusals
+    def _wipe_tree(self, tmp):
+        data = Path(tmp) / "FoxEdge"
+        (data / "profiles" / "p1" / "data").mkdir(parents=True)
+        (data / "profiles" / "p1" / "data" / ".foxedge-opsec-persistent").write_text("x")
+        (data / "sessions").mkdir()
+        scratch = Path(tmp) / "tmp"
+        (scratch / "foxedge-opsec-abc").mkdir(parents=True)
+        (scratch / "other-app").mkdir()
+        canary = Path(tmp) / "canary"
+        canary.mkdir()
+        (canary / "keep.txt").write_text("keep")
+        if os.name == "nt":
+            subprocess.run(["cmd", "/c", "mklink", "/J", str(data / "profiles" / "evil"), str(canary)], check=True, capture_output=True)
+        else:
+            os.symlink(canary, data / "profiles" / "evil")
+        return data, scratch, canary
+
+    def _wipe_all(self, impl, data, scratch, confirm=True):
+        env = {**os.environ, "TMP": str(scratch), "TEMP": str(scratch), "TMPDIR": str(scratch)}      # the wipe must only ever see this scratch temp
+        flags = ["--confirm-wipe"] if confirm else []
+        if impl == "python":
+            return subprocess.run([sys.executable, "-B", str(ROOT / "gecko" / "opsec_launcher.py"), "--wipe-all", *flags, "--data-dir", str(data)],
+                                  capture_output=True, text=True, timeout=120, env=env)
+        return run("wipe-all", *flags, "--data-dir", data, env=env)
+
+    def test_wipe_all_without_confirmation_exits_2_and_deletes_nothing_in_both(self):
+        for impl in ("python", "rust"):
+            with tempfile.TemporaryDirectory() as tmp:
+                data, scratch, canary = self._wipe_tree(tmp)
+                r = self._wipe_all(impl, data, scratch, confirm=False)
+                self.assertEqual(r.returncode, 2, f"{impl}: {r.stderr}")
+                self.assertTrue((data / "profiles" / "p1").exists(), impl)
+
+    def test_wipe_all_deletes_ours_and_never_follows_a_link_in_both(self):
+        for impl in ("python", "rust"):
+            with tempfile.TemporaryDirectory() as tmp:
+                data, scratch, canary = self._wipe_tree(tmp)
+                r = self._wipe_all(impl, data, scratch)
+                self.assertEqual(r.returncode, 0, f"{impl}: {r.stdout} {r.stderr}")
+                report = json.loads(r.stdout.strip().splitlines()[-1])
+                self.assertTrue(report["ok"], impl)
+                self.assertEqual(report["persistent_profiles"], 1, impl)
+                self.assertEqual((canary / "keep.txt").read_text(), "keep", f"{impl}: followed a link into the canary")
+                self.assertFalse((data / "profiles" / "p1").exists(), impl)
+                self.assertFalse((scratch / "foxedge-opsec-abc").exists(), impl)
+                self.assertTrue((scratch / "other-app").exists(), f"{impl}: removed an unrelated folder")
+
+    def test_wipe_all_refuses_wrong_roots_in_both(self):
+        for impl in ("python", "rust"):
+            with tempfile.TemporaryDirectory() as tmp:
+                data, scratch, canary = self._wipe_tree(tmp)
+                for bad in (scratch, Path(tmp) / "canary"):
+                    r = self._wipe_all(impl, bad, scratch)
+                    self.assertEqual(r.returncode, 2, f"{impl} {bad}: {r.stdout} {r.stderr}")
+                self.assertTrue((canary / "keep.txt").exists(), impl)
+                self.assertTrue((scratch / "other-app").exists(), impl)
+
+    @unittest.skipUnless(os.name == "nt", "registry check is Windows-only")
+    def test_gpo_check_agrees_between_python_and_rust_on_this_machine(self):
+        sys.path.insert(0, str(ROOT / "gecko"))
+        import gpo_check
+        py = gpo_check.findings()
+        r = run("check-gpo")
+        self.assertEqual(r.returncode, 1 if py else 0, r.stderr)
+        self.assertEqual(len(json.loads(r.stdout)["warnings"]), len(py))
+
+    def test_native_launch_refusals_match_the_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            fake = Path(tmp) / ("firefox.exe" if os.name == "nt" else "firefox")
+            fake.write_text("x")
+            fake.chmod(0o755)
+            cases = [(["--network", "arti", "--tz", "America/New_York"], 2), (["--network", "arti", "--persist", "--profile-dir", str(Path(tmp) / "p")], 2),
+                     (["--network", "arti", "--with-ubo"], 2), (["--network", "proxy", "--persist"], 2), (["--network", "vpn"], 5),
+                     (["--network", "proxy"], 5)]
+            for flags, want in cases:
+                r = run(*flags, "--firefox", fake, "launch", "--ready-timeout", "1")
+                self.assertEqual(r.returncode, want, f"{flags}: {r.stderr}")
+            for uri in ("socks5://user:pw@127.0.0.1:1080", "socks5://10.1.2.3:1080", "http://127.0.0.1:8080"):
+                r = run("--network", "proxy", "--firefox", fake, "launch", "--proxy-uri", uri)
+                self.assertEqual(r.returncode, 5, f"{uri}: {r.stderr}")
+                self.assertNotIn("pw", r.stderr, "a proxy login must never be echoed")
+            for flags, want in []:
+                r = run(*flags, "--firefox", fake, "launch")
+                self.assertEqual(r.returncode, want, f"{flags}: {r.stderr}")
+            r = run("--network", "arti", "--json-events", "--firefox", fake, "launch", "--ready-timeout", "1", "--arti", Path(tmp) / "no-such-arti")
+            events = [json.loads(line) for line in r.stdout.splitlines() if line.strip()]
+            self.assertTrue(events and all(e["v"] == 1 for e in events))
+            self.assertEqual(events[-1]["step"], "session")
+            self.assertTrue(any(e["state"] == "fail" for e in events), events)
+
     # ---------------------------------------------------------------- wipe / sweep
     def _make_profile(self, base: Path, name: str, marker: str, canary: Path | None):
         p = base / name
