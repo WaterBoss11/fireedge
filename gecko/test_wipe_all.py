@@ -94,9 +94,10 @@ class WipeAll(unittest.TestCase):
     def test_a_locked_file_gives_a_partial_report_not_success(self):
         locked = self.data / "profiles" / "p1" / "profile.json"
         real_unlink = os.unlink
+        same = lambda a, b: os.path.normcase(os.path.realpath(a)) == os.path.normcase(os.path.realpath(b))      # Windows: 8.3 short names (RUNNER~1) vs long
 
         def unlink(path, *a, **k):
-            if Path(path) == locked:
+            if same(path, locked):
                 raise PermissionError(13, "The process cannot access the file because it is being used by another process")
             return real_unlink(path, *a, **k)
         original = w.os.unlink

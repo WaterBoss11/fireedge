@@ -47,7 +47,8 @@ def find_profile(since: float, timeout=60):
 
 
 def start(cli, firefox, events=False, wait_marionette=True):
-    args = [str(cli), "--network", "proxy", "--firefox", str(firefox)] + (["--json-events"] if events else [])
+    # The workflow stages pinned uBO into this ESR first, so the policy guard (correctly) refuses a launch that did not opt in: use --with-ubo.
+    args = [str(cli), "--network", "proxy", "--with-ubo", "--firefox", str(firefox)] + (["--json-events"] if events else [])
     args += ["launch", "--proxy-uri", "socks5://127.0.0.1:9", "--", "-marionette", "-headless", "-remote-allow-system-access", "about:blank"]
     t0 = time.time()
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
