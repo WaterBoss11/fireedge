@@ -34,6 +34,7 @@ import tempfile
 import time
 
 import daily_profile
+import gpo_check
 import opsec_ui
 import proxy
 from systools import which_safe
@@ -924,6 +925,9 @@ def _launch(firefox, kind, host, port, extra_args, popen, watchdog, burn_window,
     if injected:
         raise ValueError("this Firefox install would inject extensions into OPSEC Mode; remove the install-wide extension "
                          "policy (the Daily Driver gets its add-ons per profile via gecko/daily_profile.py). " + " | ".join(injected))
+    for warning in gpo_check.findings():
+        print("WARNING: " + warning, file=sys.stderr)
+        events.warn("validate", warning)
     old = {}
     names = [getattr(signal, n) for n in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK") if hasattr(signal, n)]
 
@@ -1169,6 +1173,11 @@ def main(argv=None) -> int:
     cli.add_argument("--persist", action="store_true", help="with --profile-dir and a custom-proxy/VPN network: keep the folder on exit (persistent_opt_in). Never with Tor/Arti.")
     cli.add_argument("--json-events", action="store_true", help="write launch progress as newline-delimited JSON on stdout (human text stays on stderr)")
     cli.add_argument("--burn", action="store_true", help="Burn & Close every running OPSEC session (kill Firefox and Arti, wipe), then exit")
+    cli.add_argument("--wipe-all", action="store_true", help="Wipe All FoxEdge Data: stop sessions, delete persistent profiles, metadata and scratch (needs --confirm-wipe)")
+    cli.add_argument("--confirm-wipe", action="store_true", help="required with --wipe-all")
+    cli.add_argument("--remove-policies", action="store_true", help="with --wipe-all and --firefox: also delete that install's distribution/policies.json")
+    cli.add_argument("--clear-clipboard", action="store_true", help="with --burn: also empty the clipboard (Windows)")
+    cli.add_argument("--data-dir", type=Path, help="FoxEdge data folder for --wipe-all (default: the app-data folder)")
     cli.add_argument("--sweep", action="store_true", help="remove stale ephemeral profiles from a killed run, then exit")
     args = cli.parse_args(argv)
     if args.splash_child:
@@ -1200,10 +1209,32 @@ def _main_with_events(cli, args) -> int:
         events.exit(code)
 
 
+def _remove_policies(args) -> int:
+    """--remove-policies (explicit only): delete this install's distribution/policies.json after a fully successful wipe. Nothing else in the install."""
+    if not args.remove_policies:
+        return 0
+    if not args.firefox:
+        print("--remove-policies needs --firefox PATH", file=sys.stderr)
+        return 2
+    target = Path(os.path.realpath(args.firefox)).parent / "distribution" / "policies.json"
+    if target.is_file() and not target.is_symlink():
+        target.unlink()
+        print(f"removed {target}", file=sys.stderr)
+    return 0
+
+
 def _main(cli, args) -> int:
     try:
+        if args.wipe_all:
+            import wipe_all
+            return wipe_all.main(["--wipe-all", *(["--confirm-wipe"] if args.confirm_wipe else []), *(["--data-dir", str(args.data_dir)] if args.data_dir else [])]
+                                 ) or _remove_policies(args)
         if args.burn:
-            return opsec_ui.main(["--burn"])
+            code = opsec_ui.main(["--burn"])
+            if args.clear_clipboard:
+                import wipe_all
+                print("clipboard: " + wipe_all.clear_clipboard(), file=sys.stderr)
+            return code
         if args.sweep:
             for path in sweep():
                 print("removed", path)

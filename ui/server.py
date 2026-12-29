@@ -30,6 +30,11 @@ import profiles                                     # noqa: E402
 from backends import REGISTRY, CapabilityError, check_profile       # noqa: E402
 from backends import plan as planner                # noqa: E402
 import tzmap                                        # noqa: E402
+import gpo_check                                    # noqa: E402
+import wipe_all                                     # noqa: E402
+
+WIPE_NOTE = ("Wipe clears FoxEdge's own local files and state. It is best effort on SSDs and copy-on-write filesystems (use BitLocker for at-rest protection) "
+             "and does not erase the Windows pagefile, hibernation file or shadow copies, or logs held by a VPN, proxy or website.")
 
 STATIC = {
     "/": ("app/index.html", "text/html; charset=utf-8"),
@@ -140,10 +145,35 @@ class App:
             "network": {"platform": "windows" if windows else sys.platform, "zones": zones,
                         "windows_note": "Windows' C runtime only knows US daylight-saving rules. Other zones are disabled here because the session clock could be an hour wrong." if windows else None},
             "diagnostics": {"firefox": self.firefox or None, "firefox_ok": bool(self.firefox and os.access(self.firefox, os.X_OK)),
-                            "data_dir": str(self.store.root), "sweepable": self._sweepable()},
+                            "data_dir": str(self.store.root), "sweepable": self._sweepable(),
+                            "gpo_warnings": gpo_check.findings(), "persistent_profiles": self._persistent_count(),
+                            "wallet_vault_in_memory": False,
+                            "wipe_note": WIPE_NOTE},
             "wallet": {"mainnet_broadcast": False, "signing": False, "badges": ["TESTNET ONLY", "BROADCAST DISABLED", "SIMULATED"],
                        "chains": [{k: c.get(k) for k in ("id", "name", "tier", "status", "networks", "capabilities")} for c in chains["chains"]]},
         }
+
+    def _persistent_count(self):
+        try:
+            return sum(1 for p in self.store.profiles_dir.iterdir() if (p / "data" / ".foxedge-opsec-persistent").exists())
+        except OSError:
+            return 0
+
+    def wipe_all(self, server, body):
+        """Tier-2 wipe. Needs the exact word WIPE. Cancels every run, wipes, then ROTATES the bearer token: the old one is dead from the next request on."""
+        if body.get("confirm") != "WIPE":
+            return 400, {"error": "type WIPE to confirm"}
+        for run in list(self.runs.values()):
+            run.cancel()
+        try:
+            report = wipe_all.wipe_all(self.store.root, True)
+        except wipe_all.WipeRefused as error:
+            return 409, {"error": str(error)}
+        with self.lock:
+            self.runs.clear()                               # event buffers are dropped with the runs
+        server.token = secrets.token_urlsafe(32)            # never shown to anyone: the page must be reopened from a new launch
+        report["token_invalidated"] = True
+        return (200 if report["ok"] else 207), report
 
     def _sweepable(self):
         try:
@@ -296,6 +326,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/cancel":
                 run = app.runs.get(str(body.get("run")))
                 return self._send(200 if run else 404, {"cancelled": bool(run and run.cancel())})
+            if path == "/api/wipe-all":
+                code, doc = app.wipe_all(self.server, body)
+                return self._send(code, doc)
             if path == "/api/sweep":
                 code, doc = app.sweep()
                 return self._send(code, doc)

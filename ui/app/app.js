@@ -21,6 +21,28 @@
   const pill = (tone, text, title) => h('span', { class: 'pill ' + tone, title }, icon(TONE_ICON[tone] || 'i-circle'), text);
   const say = (t) => { document.getElementById('live').textContent = t; };
 
+  function wipeCard(d) {
+    const input = h('input', { type: 'text', id: 'wipe-confirm', autocomplete: 'off', 'aria-label': 'Type WIPE to confirm', placeholder: 'WIPE' });
+    const out = h('div', { id: 'wipe-report', role: 'status' });
+    const btn = h('button', { class: 'btn danger', id: 'wipe-button', type: 'button', disabled: true }, 'Wipe All FoxEdge Data');
+    input.addEventListener('input', () => { btn.disabled = input.value !== 'WIPE'; });
+    btn.addEventListener('click', async () => {
+      btn.disabled = true;
+      try {
+        const r = await api('/api/wipe-all', { confirm: input.value });
+        token = null;                                               // the server rotated the token: this page cannot talk to it any more
+        out.replaceChildren(h('p', {}, (r.ok ? 'Wiped. ' : 'PARTIAL wipe: some items could not be removed. ') + `${r.deleted.length} items removed, ${r.bytes_freed} bytes. Clipboard: ${r.clipboard}. `),
+          h('p', { class: 'sub' }, 'Memory: ' + r.zeroization), ...(r.failed || []).map((f) => h('p', { class: 'note red' }, f.path + ': ' + f.reason)),
+          h('p', { class: 'sub' }, 'This page is now disconnected (its token was rotated). Start the UI again to continue.'));
+      } catch (e) { out.replaceChildren(h('p', { class: 'note red' }, 'Wipe failed: ' + e.message)); }
+    });
+    const warn = [];
+    if (d.persistent_profiles) warn.push(h('p', { class: 'note amber' }, `${d.persistent_profiles} persistent profile(s) exist and will be deleted.`));
+    warn.push(h('p', { class: 'note amber' }, 'An in-memory Wallet v2 vault, if one is open in a browser session, is lost when its session is stopped.'));
+    return h('article', { class: 'card', 'aria-label': 'Wipe all' }, h('h2', {}, 'Wipe All FoxEdge Data'), ...warn,
+      h('p', { class: 'sub' }, d.wipe_note), h('label', {}, 'Type WIPE to enable', input), btn, out);
+  }
+
   async function api(path, body) {
     const opt = { headers: { Authorization: 'Bearer ' + token }, cache: 'no-store' };
     if (body !== undefined) { opt.method = 'POST'; opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
@@ -140,6 +162,8 @@
       h('article', { class: 'card' }, h('div', { class: 'card-head' }, icon('i-lock', 'lg'), h('h2', { class: 'grow' }, 'Wallet v2 (architecture)')),
         h('div', { class: 'chips' }, w.badges.map((b) => pill('amber', b)), pill('red', 'MAINNET DISABLED')),
         h('p', { class: 'sub' }, 'No signing and no broadcasting exist in this build. Addresses and unsigned transactions are testnet-only previews.'))));
+    if ((d.gpo_warnings || []).length) wrap.prepend(h('div', { class: 'note amber', role: 'status' }, ...d.gpo_warnings.map((m) => h('p', {}, m))));
+    wrap.append(wipeCard(d));
     const t1 = h('div', { class: 'grid' }), t2 = h('div', { class: 'chips' });
     for (const c of w.chains) {
       if (c.tier === 1) t1.append(h('article', { class: 'card', 'aria-label': c.name }, h('div', { class: 'card-head' }, h('h2', { class: 'grow' }, c.name), pill('amber', c.status.replace('-', ' '))),

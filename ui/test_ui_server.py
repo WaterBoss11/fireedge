@@ -262,5 +262,45 @@ class RealLauncher(unittest.TestCase):
         srv.server_close()
 
 
+class WipeAllRoute(Base):
+    """Tier-2 wipe through the UI: needs the exact word WIPE, and the bearer token is dead right after."""
+    def setUp(self):
+        super().setUp()
+        self._scratch = tempfile.mkdtemp()
+        self._saved = tempfile.tempdir
+        tempfile.tempdir = self._scratch                    # the wipe must only ever see this scratch temp, never the real one
+
+    def tearDown(self):
+        tempfile.tempdir = self._saved
+        super().tearDown()
+
+    def test_wrong_confirmation_does_nothing(self):
+        for body in ({}, {"confirm": "wipe"}, {"confirm": "WIPE "}, {"confirm": True}):
+            status, doc = self.req("POST", "/api/wipe-all", body)[:2]
+            self.assertEqual(status, 400, body)
+        self.assertTrue((self.store.profiles_dir).exists())
+        self.assertEqual(self.req("GET", "/api/state")[0], 200)
+
+    def test_wipe_report_then_the_old_token_is_rejected(self):
+        (Path(self._scratch) / "foxedge-opsec-leftover").mkdir()
+        status, doc = self.req("POST", "/api/wipe-all", {"confirm": "WIPE"})[:2]
+        self.assertEqual(status, 200, doc)
+        self.assertTrue(doc["ok"] and doc["token_invalidated"])
+        self.assertFalse((Path(self._scratch) / "foxedge-opsec-leftover").exists())
+        self.assertEqual(self.req("GET", "/api/state")[0], 401, "the old token must be dead")
+        self.assertEqual(self.req("POST", "/api/launch", {"profile_id": "x"})[0], 401)
+
+    def test_wipe_requires_auth_origin_and_json_like_every_other_post(self):
+        self.assertEqual(self.req("POST", "/api/wipe-all", {"confirm": "WIPE"}, auth=False)[0], 401)
+        self.assertEqual(self.req("POST", "/api/wipe-all", {"confirm": "WIPE"}, origin=False)[0], 403)
+        self.assertTrue(self.store.profiles_dir.exists())
+
+    def test_state_carries_the_honesty_note_and_gpo_list(self):
+        d = json.loads(self.req("GET", "/api/state")[1])["diagnostics"] if isinstance(self.req("GET", "/api/state")[1], (bytes, str)) else self.req("GET", "/api/state")[1]["diagnostics"]
+        self.assertIn("BitLocker", d["wipe_note"])
+        self.assertIn("pagefile", d["wipe_note"])
+        self.assertIsInstance(d["gpo_warnings"], list)
+
+
 if __name__ == "__main__":
     unittest.main()

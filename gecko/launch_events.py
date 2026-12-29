@@ -101,6 +101,11 @@ class _Emitter:
             doc["error"] = sanitize(message or detail)
         self._write(doc)
 
+    def warn(self, step: str, detail: str) -> None:
+        """An amber warning that does not fail anything: state "info" with level "warn"."""
+        if self.stream is not None:
+            self._write({"step": step, "state": "info", "level": "warn", "detail": sanitize(detail)})
+
     def fail_current(self, message: str) -> None:
         """Called once from the top-level handler: the step that was still running is the one that failed."""
         if self.stream is not None and not self.failed:
