@@ -112,10 +112,11 @@ class Marionette:
 
 def neterror(message):
     """'Reached error page: about:neterror?e=proxyConnectFailure&u=...' -> 'proxyConnectFailure'."""
-    marker = "about:neterror?e="
-    if marker not in message:
-        return None
-    return message.split(marker, 1)[1].split("&", 1)[0]
+    # about:httpsonlyerror is Firefox's HTTPS-first page for a connection that could not be made (still a refused connection, not a timeout).
+    for marker in ("about:neterror?e=", "about:httpsonlyerror?e="):
+        if marker in message:
+            return message.split(marker, 1)[1].split("&", 1)[0]
+    return None
 
 
 class Browser:

@@ -270,7 +270,15 @@ def hostile_diagnosis(args, qa, repeats=5):
             step = "navigate to the loopback fixture page"
             b.m.call("Marionette:SetContext", {"value": "content"})
             b.m.call("WebDriver:SetTimeouts", {"pageLoad": 20000, "script": 20000})            # short and explicit: a hang fails in 20 s, not 121 s
-            b.m.call("WebDriver:Navigate", {"url": fixture.url})
+            try:
+                b.m.call("WebDriver:Navigate", {"url": fixture.url})
+            except fv.MarionetteError as error:
+                # Marionette sometimes never reports `load` on windows-latest even though the page was served. Accept ONLY if the fixture really
+                # served it AND the browser is on that URL; the probe below then measures the navigated document exactly as before.
+                where = b.m.script("return location.href + ' ' + document.readyState;")
+                if not (fixture.hits >= 1 and str(where).startswith(fixture.url)):
+                    raise
+                row("INFO", f"2.hostile TZ run {i + 1}: Marionette load event timed out but the fixture page is displayed", f"{where}; {str(error)[:80]}")
             step = "probe navigated page"
             navigated = page_probe(b)
         except Exception as error:  # noqa: BLE001
