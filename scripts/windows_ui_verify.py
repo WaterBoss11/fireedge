@@ -131,6 +131,22 @@ def main() -> int:
         for r in list(srv.app.runs.values()):
             r.cancel()
         time.sleep(1.0)
+        # Wipe All: wrong confirmation is refused, the exact word wipes, and the old bearer token is dead afterwards.
+        scratch_tmp = tmp / "scratch-temp"
+        scratch_tmp.mkdir()
+        tempfile.tempdir = str(scratch_tmp)                                   # the wipe only ever sees this scratch temp, never the runner's
+        try:
+            row(request(port, token, "POST", "/api/wipe-all", {"confirm": "wipe"})[0] in (400, 422), "Wipe All with a wrong confirmation is refused")
+            row((tmp / "d" / "profiles").exists(), "...and deleted nothing")
+            code_w, doc_w = request(port, token, "POST", "/api/wipe-all", {"confirm": "WIPE"})
+            row(code_w in (200, 207) and isinstance(doc_w, dict), "Wipe All with the exact word WIPE is accepted", (code_w, str(doc_w)[:160]))
+            row(not (tmp / "d" / "profiles").exists() or not any((tmp / "d" / "profiles").iterdir()), "...FoxEdge profiles are gone")
+            new_token = srv.token
+            row(new_token != token, "the UI bearer token was rotated")
+            row(request(port, token, "GET", "/api/state")[0] in (401, 403), "the OLD token is rejected after the wipe (401/403)")
+            row(request(port, new_token, "GET", "/api/state")[0] == 200, "the new token works")
+        finally:
+            tempfile.tempdir = None
     finally:
         srv.shutdown()
         srv.server_close()

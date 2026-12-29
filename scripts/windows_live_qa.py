@@ -207,11 +207,46 @@ CANDIDATES = (("MST7", "America/Phoenix"), ("JST-9", "Asia/Tokyo"), ("IST-5:30",
               ("GMT0BST", "Europe/London"), ("CET-1CEST", "Europe/Paris"), ("AEST-10AEDT", "Australia/Sydney"), ("AKST9AKDT", "America/Anchorage"))
 
 
+class _Fixture:
+    def __init__(self):
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        import threading
+        outer = self
+        self.hits = 0
+
+        class H(BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.hits += 1
+                body = b"<!doctype html><meta charset=utf-8><title>rfp</title><h1>rfp</h1>"
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.url = f"http://127.0.0.1:{self.server.server_address[1]}/"
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+
+def _loopback_fixture():
+    return _Fixture()
+
+
 def hostile_diagnosis(args, qa, repeats=5):
     """Tor/Arti prefs with a hostile TZ forced into Firefox's environment (the launcher never does this; it strips TZ). Repeated, and
     measured on BOTH the initial about:blank document and a freshly navigated page, with the live RFP pref printed each time."""
     hostile = "CST6CDT" if WIN else "America/Chicago"
     results = []
+    fixture = _loopback_fixture()           # a tiny local HTTP page: replaces the `data:` navigation that hung Marionette for 121 s on windows-latest
     for i in range(repeats):
         port, profile = fv.free_port(), qa / f"profile-hostile-{i}"
         shutil.rmtree(profile, ignore_errors=True)
@@ -229,12 +264,20 @@ def hostile_diagnosis(args, qa, repeats=5):
             step = "probe about:blank"
             b.m.call("Marionette:SetContext", {"value": "content"})
             blank = page_probe(b)
-            step = "navigate to data: page"
-            b.m.call("WebDriver:Navigate", {"url": "data:text/html,<h1>rfp</h1>"})
+            step = "navigate to the loopback fixture page"
+            b.m.call("Marionette:SetContext", {"value": "content"})
+            b.m.call("WebDriver:SetTimeouts", {"pageLoad": 20000, "script": 20000})            # short and explicit: a hang fails in 20 s, not 121 s
+            b.m.call("WebDriver:Navigate", {"url": fixture.url})
             step = "probe navigated page"
             navigated = page_probe(b)
         except Exception as error:  # noqa: BLE001
             row("FAIL", f"2.hostile TZ run {i + 1}: Firefox probe failed at step '{step}' after {time.time() - started:.0f}s", repr(error)[:300])
+            if b is not None:
+                try:
+                    code = b.proc.poll()
+                    print(f"      firefox exit code: {code}; fixture served {fixture.hits} request(s); profile {profile}", flush=True)
+                except Exception:  # noqa: BLE001
+                    pass
             continue
         finally:
             if b:
@@ -243,6 +286,7 @@ def hostile_diagnosis(args, qa, repeats=5):
         results.append((leak(blank), leak(navigated)))
         row("INFO", f"2.hostile TZ run {i + 1}: pref={json.dumps(pref)}",
             f"about:blank -> offset {blank['offset']} zone {blank['zone']} '{blank['str']}' | navigated page -> offset {navigated['offset']} zone {navigated['zone']} '{navigated['str']}'")
+    fixture.close()
     blank_leaks = sum(a for a, _ in results)
     nav_leaks = sum(b for _, b in results)
     if not results:

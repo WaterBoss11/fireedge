@@ -1,0 +1,32 @@
+# DISABLED TEMPLATE. Not a workflow: it lives under docs/, GitHub does not run it.
+# Certum "Open Source Code Signing": the private key stays on Certum's smart card or SimplySign cloud token. No key, secret, serial or account value
+# is included or invented here. Their client, login flow and terms MUST be re-checked on Certum's own pages before this is enabled.
+# Expect SmartScreen warnings until the signed file has built reputation: signing removes "unknown publisher", it does not grant instant trust.
+name: windows-sign-certum (template, disabled)
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_run_id: { description: "Run id that produced the unsigned foxedge-cli.exe artifact", required: true }
+permissions: { contents: read }
+jobs:
+  sign:
+    if: false                                        # DISABLED BY DEFAULT
+    runs-on: windows-latest        # a cloud token usually needs an interactive login: you may need a self-hosted runner you control instead
+    environment: release-signing                     # protect with required reviewers
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { run-id: "${{ inputs.artifact_run_id }}", github-token: "${{ github.token }}", path: unsigned }
+      - name: Sign with signtool through Certum's own client
+        shell: pwsh
+        run: |
+          # YOU fill this in from Certum's documentation after validation. Typical shape (verify!):
+          #   signtool sign /fd SHA256 /tr <timestamp-url-from-certum> /td SHA256 /sha1 $env:CERTUM_THUMBPRINT unsigned\foxedge-cli.exe
+          # CERTUM_THUMBPRINT is a repository/environment VARIABLE you create; never commit it, a PIN or an OTP seed.
+          throw "template: not configured"
+      - name: Verify (fail on anything but Valid)
+        shell: pwsh
+        run: |
+          Get-ChildItem unsigned -Filter *.exe | ForEach-Object {
+            $s = Get-AuthenticodeSignature $_.FullName
+            if ($s.Status -ne 'Valid') { throw "$($_.Name): $($s.Status)" }
+          }

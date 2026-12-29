@@ -82,6 +82,22 @@ jobs:
           Get-Content "$env:QA\logs\ui-unittests.log" | Select-Object -Last 4 | Out-File -Append $env:GITHUB_STEP_SUMMARY
           '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
           if ($code -ne 0 -or $unit -ne 0) { exit 1 }
+      - name: Native launcher (foxedge-cli.exe) on real Firefox ESR - Job Object teardown, NDJSON events, GPO check
+        if: always()
+        run: |
+          New-Item -ItemType Directory -Force "$env:QA\logs" | Out-Null
+          Push-Location boss-rs
+          rustc -vV | Select-String 'host:'
+          cargo build --release -p foxedge-cli 2>&1 | Tee-Object -FilePath "$env:QA\logs\cli-build.log"
+          if ($LASTEXITCODE -ne 0) { throw 'foxedge-cli build failed' }
+          Pop-Location
+          python -B scripts/windows_job_verify.py --cli "$PWD\boss-rs\target\release\foxedge-cli.exe" --firefox "$env:ESR_DIR\firefox.exe" 2>&1 | Tee-Object -FilePath "$env:QA\logs\job-object.log"
+          $code = $LASTEXITCODE
+          '### Native launcher + Job Object (real Firefox ESR)' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content "$env:QA\logs\job-object.log" | Select-String -Pattern '^(PASS|FAIL|INFO) |rows,' | ForEach-Object { $_.Line } | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          '```' | Out-File -Append $env:GITHUB_STEP_SUMMARY
+          exit $code
       - name: Upload the logs
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
