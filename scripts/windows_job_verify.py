@@ -51,8 +51,14 @@ def start(cli, firefox, events=False, wait_marionette=True):
     args += ["launch", "--proxy-uri", "socks5://127.0.0.1:9", "--", "-marionette", "-headless", "-remote-allow-system-access", "about:blank"]
     t0 = time.time()
     proc = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
-    profile = find_profile(t0)
+    profile = find_profile(t0, timeout=45 if proc.poll() is None else 1)
     marionette = None
+    if profile is None:
+        if proc.poll() is None:
+            proc.kill()
+        out, err = proc.communicate(timeout=30)
+        print(f"INFO  launcher gave no profile; exit {proc.returncode}\n--- stdout ---\n{out[-1500:]}\n--- stderr ---\n{err[-1500:]}", flush=True)
+        return proc, None, None, t0
     if wait_marionette and profile is not None:
         marionette = fv.Marionette(2828, wait=90)
         marionette.call("WebDriver:NewSession", {"capabilities": {"alwaysMatch": {}}})
@@ -81,6 +87,9 @@ def main():
         # ---- A: graceful
         proc, profile, m, _ = start(args.cli, args.firefox, events=True)
         row(profile is not None, "A: the launcher created a FoxEdge profile and session record")
+        if m is None:
+            row(False, "A: Marionette session (cannot continue)")
+            return 1
         title = load_local_page(m, scratch) if m else None
         row(title == "foxedge-job-ok", "A: Firefox ESR under the Job Object loads a local page in a content process", repr(title))
         prefs = m.script("return Services.prefs.getBoolPref('privacy.resistFingerprinting') + ',' + Services.prefs.getIntPref('network.proxy.type');") if m else None
@@ -105,6 +114,9 @@ def main():
 
         # ---- B: force-kill the launcher only
         proc, profile, m, _ = start(args.cli, args.firefox)
+        if m is None:
+            row(False, "B: Marionette session (cannot continue)")
+            return 1
         title = load_local_page(m, scratch) if m else None
         row(title == "foxedge-job-ok", "B: second session loads a local page")
         before = firefox_processes(install)

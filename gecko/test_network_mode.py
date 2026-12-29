@@ -10,6 +10,7 @@ import socket
 import struct
 import sys
 import tempfile
+import gc
 import threading
 import unittest
 import unittest.mock as mock
@@ -626,13 +627,21 @@ class RealPicker(unittest.TestCase):
     def build(self, tester=None):
         import tkinter
         root = tkinter.Tk()
+        app = nm.PickerApp(root, tester)
+
         def cleanup():
             try:
                 root.destroy()                                   # already destroyed by Launch/Cancel: nothing to do
             except tkinter.TclError:
                 pass
+            # Tk variables must be finalised on THIS (the Tk) thread: if the picker's worker thread drops the last reference, Python calls
+            # Variable.__del__ there and Tcl aborts the whole process ("Tcl_AsyncDelete: async handler deleted by the wrong thread").
+            for name, value in list(vars(app).items()):
+                if isinstance(value, tkinter.Variable):
+                    delattr(app, name)
+            gc.collect()
         self.addCleanup(cleanup)
-        return root, nm.PickerApp(root, tester)
+        return root, app
 
     def test_default_is_arti_and_launch_returns_the_choice(self):
         root, app = self.build()

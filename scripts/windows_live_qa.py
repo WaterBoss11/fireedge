@@ -251,7 +251,10 @@ def hostile_diagnosis(args, qa, repeats=5):
         port, profile = fv.free_port(), qa / f"profile-hostile-{i}"
         shutil.rmtree(profile, ignore_errors=True)
         profile.mkdir()
-        prefs = {**opsec.build_prefs("tor", "127.0.0.1", 9), "marionette.port": port, "browser.shell.checkDefaultBrowser": False}
+        prefs = {**opsec.build_prefs("tor", "127.0.0.1", 9), "marionette.port": port, "browser.shell.checkDefaultBrowser": False,
+                 # TEST-ONLY: the real profile sends even loopback through the proxy (no_proxies_on "", hijacking allowed), which is why the page
+                 # fixture was unreachable. Exempt ONLY this fixture's 127.0.0.1 so a navigation can happen; RFP/FPP/TZ prefs are untouched.
+                 "network.proxy.no_proxies_on": "127.0.0.1", "network.proxy.allow_hijacking_localhost": False}
         (profile / "user.js").write_text("".join(f"user_pref({json.dumps(k)}, {json.dumps(v)});\n" for k, v in prefs.items()), encoding="utf-8")
         b = None
         step, started = "start Firefox", time.time()
